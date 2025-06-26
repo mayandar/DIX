@@ -28,8 +28,8 @@ if __name__ == '__main__':
         """
         cty = args.Country
         dix = DIX(cty, False)
-        myurl = "https://desinventar-api.undrr.org/api/" #"http://localhost:8081/" #
-        head = {'Content-Type':'application/json', 'Authorization': 'Bearer {}'.format("cj7pmujA1Zu99H1ZBhsr")} #{'Content-Type':'application/json'} #
+        myurl = "http://localhost:8081/" # DesInventar API
+        head = {'Content-Type':'application/json'} #
         logging.info(f'[{cty}]: Starting ETL process {datetime.now()}')
         for reg in dix.getRegion():
             if reg:
