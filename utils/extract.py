@@ -1,4 +1,4 @@
-import os
+#import os
 import pandas as pd
 import requests
 import logging
@@ -6,9 +6,9 @@ import logging
 # Logger initialization
 logging.basicConfig(format='[%(levelname)s]: %(message)s', level=logging.INFO)
 
-## (step 0) Connect DIX DB. Verified table REGIONS for region_rules::
-##  -> get http://localhost:8081/effectslist?country=CTY
-##  -> add new rows for HUMANEFF, SECTORS, ASSETS. update HIPS setting event_rules:: =hzd_label
+##  Get the API endpoint from DesInventar for datacards
+##  -> add new rows for HUMANEFF, SECTORS, ASSETS. Use HIPS setting event_rules:: =hzd_label, Geography List 
+##     and List of Effect (predefined by DI and by the Region) 
 def extract_datacards(url, head, reg, nextpage):
     cty = reg.lower()
     if nextpage != "nonext":
@@ -23,6 +23,7 @@ def extract_datacards(url, head, reg, nextpage):
     return pd.DataFrame()
     
 
+# Get the API endpoint from DesInventar for Geography List
 def extract_geo(dix, url, head, reg):
     logging.info(f"[{reg}]: Setup DB: Geography")
     cty = reg.lower()
@@ -38,6 +39,7 @@ def extract_geo(dix, url, head, reg):
         print(f"Error fetching GEOGRAPHY JSON from URL: {e}")
     return pd.DataFrame()
 
+# Get the API endpoint from DesInventar for Effects List
 def extract_effects(dix, url, head, reg):
     logging.info(f"[{reg}]: Setup DB: Effects")
     cty = reg.lower()
@@ -53,6 +55,7 @@ def extract_effects(dix, url, head, reg):
         print(f"Error fetching EFFECTS JSON from URL: {e}")
     return pd.DataFrame()
 
+# Get the API endpoint from DesInventar for List of Hazards
 def extract_hazards(dix, url, head, reg):
     logging.info(f"[{reg}]: Setup DB: Hazards")
     cty = reg.lower()
