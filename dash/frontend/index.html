@@ -1,0 +1,140 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Disaster Damages Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<!-- OpenLayers -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@8.2.0/ol.css">
+<script src="https://cdn.jsdelivr.net/npm/ol@8.2.0/dist/ol.js"></script>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <h1>Disaster Damages Dashboard</h1>
+  <div class="metric-selector">
+    <label for="metricSelect">Metric:</label>
+    <select id="metricSelect">
+      <option value="total">Total</option>
+      <option value="damaged">Damaged</option>
+      <option value="destroyed">Destroyed</option>
+      <option value="economic">Economic (USD)</option>
+    </select>
+    <label for="granularitySelect">Granularity:</label>
+    <select id="granularitySelect">
+      <option value="year" selected>Year</option>
+      <option value="month" >Month</option>
+      <option value="day">Day</option>
+    </select>
+    <span id="assetControl" class="asset-control">
+      <label>Assets:</label>
+      <div class="asset-dropdown">
+        <button type="button" id="assetToggle" class="asset-toggle">Select assets ▾</button>
+        <div id="assetList" class="asset-list asset-dropdown-panel hidden">
+          <p class="hint">Select a sector to list assets.</p>
+        </div>
+      </div>
+    </span>
+  </div>
+  </td>
+  </tr>
+  </table>
+</header>
+
+<div class="layout">
+
+  <!-- ===== LEFT: FILTER PANEL (TREES) ===== -->
+  <aside class="filters-panel">
+
+    <div class="filter-block">
+      <div class="filter-tabs">
+        <button type="button" class="filter-tab active" data-tab="human">Human</button>
+        <button type="button" class="filter-tab" data-tab="sectors">Sectors</button>
+      </div>
+      <div id="tab-human" class="tab-panel active">
+        <div id="humanTree" class="tree"></div>
+      </div>
+      <div id="tab-sectors" class="tab-panel">
+        <div id="sectorTree" class="tree"></div>
+      </div>
+    </div>
+
+    <div class="filter-block">
+      <h3>Hazards (HIPs)</h3>
+      <div id="hipsTree" class="tree"></div>
+    </div>
+
+    <div class="filter-block">
+      <h3>Geography</h3>
+      <div id="geoTree" class="tree"></div>
+    </div>
+
+    <div class="filter-block">
+      <h3>Time Period <span class="hint">(From – To)</span></h3>
+      <div class="date-range">
+        <label>From <input type="date" id="dateFrom"></label>
+        <label>To <input type="date" id="dateTo"></label>
+      </div>
+      <p class="hint">Applied on "Apply Filters" to charts and map. The time slider animates the map through this period.</p>
+    </div>
+
+    <div class="filter-block">
+      <button id="applyFiltersBtn" class="btn-primary">Apply Filters</button>
+      <button id="resetFiltersBtn" class="btn-secondary">Reset</button>
+    </div>
+  </aside>
+
+  <!-- ===== CENTER: MAP + TIME SLIDER ===== -->
+  <main class="main-panel">
+    <div id="map" class="map"></div>
+    <div id="mapLegend" class="map-legend"></div>
+
+    <div class="time-slider-block">
+      <div class="time-slider-header">
+        <span id="timeSliderLabel">All dates</span>
+        <button id="playBtn" title="Play/Pause">▶</button>
+      </div>
+      <input type="range" id="timeSlider" min="0" max="0" value="0" step="1">
+      <div class="time-slider-range">
+        <span id="timeMin"></span>
+        <span id="timeMax"></span>
+      </div>
+    </div>
+  </main>
+
+  <!-- ===== RIGHT: CHARTS ===== -->
+  <aside class="charts-panel">
+    <div class="chart-card">
+      <h4>By Sector</h4>
+      <canvas id="chartBySector"></canvas>
+    </div>
+    <div class="chart-card">
+      <h4>By Hazard (HIPs)</h4>
+      <canvas id="chartByHazard"></canvas>
+    </div>
+    <div class="chart-card">
+      <h4>Time Series</h4>
+      <canvas id="chartTimeseries"></canvas>
+    </div>
+    <div class="chart-card">
+      <h4>Top Geographies</h4>
+      <canvas id="chartByGeo"></canvas>
+    </div>
+  </aside>
+
+</div>
+
+<script src="js/api.js"></script>
+<script src="js/tree.js"></script>
+<script src="js/map.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/timeslider.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
