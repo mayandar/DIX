@@ -1,0 +1,2 @@
+# Files the Rust services embed (include_str!) keep LF line endings on every checkout
+api/** text eol=lf
