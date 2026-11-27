@@ -1,0 +1,29 @@
+[package]
+name = "dix-rpt"
+description = "dix Reports service: reports, formulas, calculators, scenarios, analytics, exports and AI drafts, REST + MCP"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "dix-rpt"
+path = "src/main.rs"
+
+[dependencies]
+dix-common.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+chrono.workspace = true
+csv.workspace = true
+deadpool-postgres.workspace = true
+fancy-regex.workspace = true
+futures.workspace = true
+indexmap.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+uuid.workspace = true

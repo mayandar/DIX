@@ -180,6 +180,16 @@ fn text_to(ty: &Type, s: &str, out: &mut BytesMut) -> Result<IsNull, BoxErr> {
             Err(_) => parse_naive_dt(t)?.and_utc().to_sql(ty, out),
         },
         Type::JSON | Type::JSONB => serde_json::from_str::<Value>(s)?.to_sql(ty, out),
+        Type::UUID => {
+            let hex: String = t.chars().filter(|c| *c != '-').collect();
+            if hex.len() != 32 {
+                return Err(format!("invalid input syntax for type uuid: \"{t}\"").into());
+            }
+            for i in 0..16 {
+                out.extend_from_slice(&[u8::from_str_radix(&hex[2 * i..2 * i + 2], 16).map_err(|_| format!("invalid input syntax for type uuid: \"{t}\""))?]);
+            }
+            Ok(IsNull::No)
+        }
         // an enum value (dmg.rec_status...) goes as its label
         _ if matches!(ty.kind(), postgres_types::Kind::Enum(_)) => {
             out.extend_from_slice(s.as_bytes());
@@ -232,7 +242,12 @@ impl ToSql for P {
             },
             P::Text(s) => text_to(ty, s, out),
             P::Json(v) => match *ty {
-                Type::JSON | Type::JSONB => v.to_sql(ty, out),
+                // psycopg's Jsonb: PostgreSQL normalizes the value as jsonb before a json column stores it
+                Type::JSON => {
+                    out.extend_from_slice(jsonb_text(v).as_bytes());
+                    Ok(IsNull::No)
+                }
+                Type::JSONB => v.to_sql(ty, out),
                 _ if is_textual(ty) => match v {
                     Value::Null => Ok(IsNull::Yes),
                     Value::String(s) => s.as_str().to_sql(&Type::TEXT, out),
@@ -302,6 +317,21 @@ impl ToSql for P {
     }
 
     to_sql_checked!();
+}
+
+/// The text PostgreSQL writes for a jsonb value: object keys by length then bytes (the last of
+/// repeated keys kept), ", " and ": " separators.
+pub fn jsonb_text(v: &Value) -> String {
+    match v {
+        Value::Object(m) => {
+            let mut keys: Vec<&String> = m.keys().collect();
+            keys.sort_by(|a, b| a.len().cmp(&b.len()).then(a.as_bytes().cmp(b.as_bytes())));
+            let items: Vec<String> = keys.iter().map(|k| format!("{}: {}", serde_json::to_string(k).unwrap_or_default(), jsonb_text(&m[*k]))).collect();
+            format!("{{{}}}", items.join(", "))
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(jsonb_text).collect::<Vec<_>>().join(", ")),
+        other => serde_json::to_string(other).unwrap_or_default(),
+    }
 }
 
 /// psycopg placeholders to PostgreSQL's: `%s` -> `$1, $2...`, `%%` -> `%` (a lone `%` stays).
@@ -400,6 +430,18 @@ fn pad_micros(s: &str) -> Option<String> {
     (digits < 6 && digits > 0).then(|| format!("{}{}{}", &s[..dot + 1 + digits], "0".repeat(6 - digits), &s[dot + 1 + digits..]))
 }
 
+fn as_floats(v: &mut Value) {
+    match v {
+        Value::Number(n) if !n.is_f64() => {
+            if let Some(f) = n.as_f64().and_then(serde_json::Number::from_f64) {
+                *n = f;
+            }
+        }
+        Value::Array(a) => a.iter_mut().for_each(as_floats),
+        _ => {}
+    }
+}
+
 /// Rows of a SELECT (or of DML ... RETURNING) as JSON objects, on any client or transaction.
 pub async fn all_on<C: GenericClient>(c: &C, sql: &str, params: &[P]) -> DbResult<Vec<Row>> {
     // the statement's own column types: which columns hold timestamps
@@ -410,12 +452,24 @@ pub async fn all_on<C: GenericClient>(c: &C, sql: &str, params: &[P]) -> DbResul
         .filter(|col| matches!(*col.type_(), Type::TIMESTAMP | Type::TIMESTAMPTZ))
         .map(|col| col.name().to_string())
         .collect();
+    // float columns stay floats (Python writes 5.0; PostgreSQL's JSON writes 5)
+    let floats: Vec<String> = inner
+        .columns()
+        .iter()
+        .filter(|col| matches!(*col.type_(), Type::FLOAT4 | Type::FLOAT8 | Type::FLOAT4_ARRAY | Type::FLOAT8_ARRAY))
+        .map(|col| col.name().to_string())
+        .collect();
     let stmt = c.prepare_cached(&as_json_rows(sql, params)).await?;
     let rows = c.query(&stmt, &refs(params)).await?;
     rows.iter()
         .map(|r| {
             let text: &str = r.get(0);
             let mut row = serde_json::from_str::<Row>(text)?;
+            for name in &floats {
+                if let Some(v) = row.get_mut(name) {
+                    as_floats(v);
+                }
+            }
             for name in &stamps {
                 if let Some(Value::String(v)) = row.get_mut(name)
                     && let Some(padded) = pad_micros(v)

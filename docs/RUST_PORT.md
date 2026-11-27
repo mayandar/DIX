@@ -17,7 +17,7 @@ schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schema
 | `api/geo` | `dix-geo` | 9004 | **done** - 80/80 parity cases, writes and auth checked |
 | `api/ref` | `dix-ref` | 9001 | **done** - 86/86 parity cases, writes, CSV import and a real dasymetric estimate checked |
 | `api/dmg` | `dix-dmg` | 9002 | **done** - 171/171 parity cases, writes, Excel export (cell by cell) checked |
-| `api/rpt` | `dix-rpt` | 9003 | to do |
+| `api/rpt` | `dix-rpt` | 9003 | **done** - 199/199 parity cases, authoring writes, exports and import checked |
 | `api/dsm` | `dix-dsm` | 9005 | **done** - 36/36 parity cases, layer create/delete checked |
 | `api/dash` | `dix-dash` | 9000 | to do |
 
@@ -61,6 +61,14 @@ Porting traps found so far (dix-common handles the first four):
 - The MCP SDK hides the text of an exception raised inside a tool ("Error executing tool X");
   only argument errors are explained. dix-common does the same.
 - Enum parameters (`%s::dmg.rec_status`) go as their label; lists holding None go as `P::OptTextArr`.
+- psycopg's `Jsonb(...)` makes PostgreSQL normalize a value as jsonb (keys by length, then bytes)
+  before a `json` column stores it: `P::Json` writes that same text (`db::jsonb_text`).
+- Float columns are returned as floats (`5.0`, as Python writes them), not as PostgreSQL's JSON `5`.
+- pydantic runs a model validator only when the model's own fields are valid, and reports it together
+  with the other problems (rpt `checked`); its smart unions prefer the member of the input's own type.
+- Reports' formula DSL keeps Python's arithmetic (int / float, `//`, `%`, `**`, banker's `round`,
+  compensated `sum`) in `formula_eval.rs`; its assistant talks to the DIX MCP servers as a plain
+  JSON-RPC client and to Anthropic / OpenAI / Ollama over their HTTP APIs.
 - Some Python answers are not stable themselves (parallel sums of `real` columns): such fields are
   left out of the comparison (`"ignore"` in the cases file).
 

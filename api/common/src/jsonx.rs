@@ -61,6 +61,16 @@ pub fn py_float_repr(f: f64) -> String {
 
 /// Python's json.dumps(v) with its defaults: ", " and ": " separators, non-ASCII escaped.
 pub fn py_dumps(v: &Value) -> String {
+    py_dumps_with(v, true)
+}
+
+/// json.dumps(v, ensure_ascii=False): the same, non-ASCII characters kept.
+pub fn py_dumps_unicode(v: &Value) -> String {
+    py_dumps_with(v, false)
+}
+
+fn py_dumps_with(v: &Value, ascii: bool) -> String {
+    let py_dumps = |x: &Value| py_dumps_with(x, ascii);
     match v {
         Value::Null => "null".into(),
         Value::Bool(b) => (if *b { "true" } else { "false" }).into(),
@@ -80,7 +90,7 @@ pub fn py_dumps(v: &Value) -> String {
                     '\t' => out.push_str(r"\t"),
                     '\u{8}' => out.push_str(r"\b"),
                     '\u{c}' => out.push_str(r"\f"),
-                    c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+                    c if (c as u32) < 0x20 || (ascii && (c as u32) > 0x7e) => {
                         let mut buf = [0u16; 2];
                         for u in c.encode_utf16(&mut buf) {
                             out.push_str(&format!(r"\u{u:04x}"));

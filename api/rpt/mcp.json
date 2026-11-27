@@ -1,0 +1,359 @@
+{
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Reports available for a region.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     }
+    },
+    "type": "object",
+    "title": "list_reportsArguments"
+   },
+   "name": "list_reports"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "A report with its sections, queries, results, scenarios and citations.",
+   "inputSchema": {
+    "properties": {
+     "rep_id": {
+      "title": "Rep Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rep_id"
+    ],
+    "type": "object",
+    "title": "get_reportArguments"
+   },
+   "name": "get_report"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Formula functions (economic loss, unit conversions, Sendai indicators...).",
+   "inputSchema": {
+    "properties": {},
+    "type": "object",
+    "title": "list_functionsArguments"
+   },
+   "name": "list_functions"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Evaluate a function with real reference data ($REF uses the best-fit place and year).",
+   "inputSchema": {
+    "properties": {
+     "fnc_id": {
+      "title": "Fnc Id",
+      "type": "string"
+     },
+     "args": {
+      "additionalProperties": true,
+      "title": "Args",
+      "type": "object"
+     },
+     "geo_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Id"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year"
+     }
+    },
+    "required": [
+     "fnc_id",
+     "args"
+    ],
+    "type": "object",
+    "title": "evaluate_functionArguments"
+   },
+   "name": "evaluate_function"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Calculators (typed inputs chaining one or more functions).",
+   "inputSchema": {
+    "properties": {},
+    "type": "object",
+    "title": "list_calculatorsArguments"
+   },
+   "name": "list_calculators"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Run a calculator with its inputs.",
+   "inputSchema": {
+    "properties": {
+     "calc_id": {
+      "title": "Calc Id",
+      "type": "string"
+     },
+     "inputs": {
+      "additionalProperties": true,
+      "title": "Inputs",
+      "type": "object"
+     }
+    },
+    "required": [
+     "calc_id",
+     "inputs"
+    ],
+    "type": "object",
+    "title": "run_calculatorArguments"
+   },
+   "name": "run_calculator"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Analytics methods and their parameters.",
+   "inputSchema": {
+    "properties": {},
+    "type": "object",
+    "title": "list_analysis_methodsArguments"
+   },
+   "name": "list_analysis_methods"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Run an analytics method (logged in rp_analysis_runs).",
+   "inputSchema": {
+    "properties": {
+     "method": {
+      "title": "Method",
+      "type": "string"
+     },
+     "params": {
+      "additionalProperties": true,
+      "title": "Params",
+      "type": "object"
+     }
+    },
+    "required": [
+     "method",
+     "params"
+    ],
+    "type": "object",
+    "title": "run_analysisArguments"
+   },
+   "name": "run_analysis"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Compute a scenario's table (Date, Place, Value: a function over one query, with the chosen references) without storing anything.",
+   "inputSchema": {
+    "properties": {
+     "sce_id": {
+      "title": "Sce Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "sce_id"
+    ],
+    "type": "object",
+    "title": "run_scenarioArguments"
+   },
+   "name": "run_scenario"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One report result's rows, recomputed now, as labelled columns.",
+   "inputSchema": {
+    "properties": {
+     "res_id": {
+      "title": "Res Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "res_id"
+    ],
+    "type": "object",
+    "title": "result_dataArguments"
+   },
+   "name": "result_data"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "A whole report as Markdown with every result recomputed now (first 50 rows per result).",
+   "inputSchema": {
+    "properties": {
+     "rep_id": {
+      "title": "Rep Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "rep_id"
+    ],
+    "type": "object",
+    "title": "report_markdownArguments"
+   },
+   "name": "report_markdown"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Search report, section, citation, function, calculator and reference text (semantic or full-text).",
+   "inputSchema": {
+    "properties": {
+     "text": {
+      "title": "Text",
+      "type": "string"
+     },
+     "rep_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Rep Id"
+     },
+     "types": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Types"
+     },
+     "limit": {
+      "default": 10,
+      "title": "Limit",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "text"
+    ],
+    "type": "object",
+    "title": "search_reportsArguments"
+   },
+   "name": "search_reports"
+  }
+ ],
+ "resourceTemplates": [
+  {
+   "description": "A full report.",
+   "mimeType": "application/json",
+   "name": "report",
+   "uriTemplate": "report://{rep_id}"
+  }
+ ],
+ "noCache": [
+  "list_reports",
+  "get_report",
+  "list_functions",
+  "evaluate_function",
+  "list_calculators",
+  "run_calculator",
+  "run_analysis",
+  "run_scenario",
+  "result_data",
+  "report_markdown",
+  "search_reports"
+ ],
+ "maxChars": {
+  "report_markdown": 120000
+ }
+}

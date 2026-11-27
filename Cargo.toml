@@ -6,7 +6,7 @@
 
 [workspace]
 resolver = "3"
-members = ["api/common", "api/geo", "api/dsm", "api/ref", "api/dmg"]
+members = ["api/common", "api/geo", "api/dsm", "api/ref", "api/dmg", "api/rpt"]
 
 [workspace.package]
 version = "0.1.0"
@@ -31,6 +31,7 @@ jsonwebtoken = "9"
 regex = "1"
 fancy-regex = "0.14"
 unicode-normalization = "0.1"
+uuid = { version = "1", features = ["v4"] }
 csv = "1"
 postgres-types = { version = "0.2", features = ["with-chrono-0_4", "with-serde_json-1"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

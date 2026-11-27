@@ -1,0 +1,890 @@
+[
+{
+"rpc": "tools/list"
+},
+{
+"rpc": "resources/templates/list"
+},
+{
+"rest": "GET /health"
+},
+{
+"rest": "GET /rpt/v1/reports"
+},
+{
+"rest": "GET /rpt/v1/reports?reg_id=ETH"
+},
+{
+"rest": "GET /rpt/v1/reports/nope"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_79c3be9bb7"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_79c3be9bb7/export?format=json",
+"ignore": [
+"exported_at"
+]
+},
+{
+"rest": "GET /rpt/v1/reports/rep_79c3be9bb7/export?format=csv"
+},
+{
+"rest": "GET /rpt/v1/sections/rep_79c3be9bb7_sct_3f8de7ccb8/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e_r_5d7a564b47/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e_r_5d7a564b47"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e_r_679f30f9e7/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e_r_679f30f9e7"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e_r_849ba04ebd/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e_r_849ba04ebd"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_79c3be9bb7_sct_3f8de7ccb8_q_ada81b7f4e"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_79c3be9bb7_sct_3f8de7ccb8_sc_e76b221361"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_79c3be9bb7_sct_3f8de7ccb8_sc_e76b221361/run"
+},
+{
+"tool": "run_scenario",
+"args": {
+"sce_id": "rep_79c3be9bb7_sct_3f8de7ccb8_sc_e76b221361"
+}
+},
+{
+"rest": "GET /rpt/v1/sections/rep_79c3be9bb7_sct_dbe67f7d84/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae_r_97117287bd/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae_r_97117287bd"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae_r_f915d0fa89/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae_r_f915d0fa89"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_79c3be9bb7_sct_dbe67f7d84_q_f566f2fbae"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_79c3be9bb7_sct_dbe67f7d84_sc_6334be221a"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_79c3be9bb7_sct_dbe67f7d84_sc_6334be221a/run"
+},
+{
+"tool": "run_scenario",
+"args": {
+"sce_id": "rep_79c3be9bb7_sct_dbe67f7d84_sc_6334be221a"
+}
+},
+{
+"tool": "get_report",
+"args": {
+"rep_id": "rep_79c3be9bb7"
+}
+},
+{
+"rest": "GET /rpt/v1/reports/rep_a344acd75f"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_a344acd75f/export?format=json",
+"ignore": [
+"exported_at"
+]
+},
+{
+"rest": "GET /rpt/v1/reports/rep_a344acd75f/export?format=csv"
+},
+{
+"rest": "GET /rpt/v1/sections/rep_a344acd75f_sct_8e63dbd450/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a_r_b7c877d857/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a_r_b7c877d857"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a_r_cbc2b3e253/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a_r_cbc2b3e253"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_a344acd75f_sct_8e63dbd450_q_062cdcf76a"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_a344acd75f_sct_8e63dbd450_sc_3c122c30b0"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_a344acd75f_sct_8e63dbd450_sc_3c122c30b0/run"
+},
+{
+"tool": "run_scenario",
+"args": {
+"sce_id": "rep_a344acd75f_sct_8e63dbd450_sc_3c122c30b0"
+}
+},
+{
+"tool": "get_report",
+"args": {
+"rep_id": "rep_a344acd75f"
+}
+},
+{
+"rest": "GET /rpt/v1/reports/rep_816fc2c8d7"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_816fc2c8d7/export?format=json",
+"ignore": [
+"exported_at"
+]
+},
+{
+"rest": "GET /rpt/v1/reports/rep_816fc2c8d7/export?format=csv"
+},
+{
+"rest": "GET /rpt/v1/sections/rep_816fc2c8d7_sct_6b2396a272/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf_r_27e3eaa775/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf_r_27e3eaa775"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf_r_9999b02c89/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf_r_9999b02c89"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_816fc2c8d7_sct_6b2396a272_q_aae1ef7caf"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_816fc2c8d7_sct_6b2396a272_sc_7b64b7a084"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_816fc2c8d7_sct_6b2396a272_sc_7b64b7a084/run"
+},
+{
+"tool": "run_scenario",
+"args": {
+"sce_id": "rep_816fc2c8d7_sct_6b2396a272_sc_7b64b7a084"
+}
+},
+{
+"rest": "GET /rpt/v1/sections/rep_816fc2c8d7_sct_b55bb902d8/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8_r_5509b3c302/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8_r_5509b3c302"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8_r_f3abebae45/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8_r_f3abebae45"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_816fc2c8d7_sct_b55bb902d8_q_696ca836c8"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_816fc2c8d7_sct_b55bb902d8_sc_9ad8ca54c0"
+},
+{
+"rest": "GET /rpt/v1/scenarios/rep_816fc2c8d7_sct_b55bb902d8_sc_9ad8ca54c0/run"
+},
+{
+"tool": "run_scenario",
+"args": {
+"sce_id": "rep_816fc2c8d7_sct_b55bb902d8_sc_9ad8ca54c0"
+}
+},
+{
+"rest": "GET /rpt/v1/sections/rep_816fc2c8d7_sct_28e40e31c9/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674_r_293fdf8617/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674_r_293fdf8617"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_816fc2c8d7_sct_28e40e31c9_q_f2bb1fe674"
+},
+{
+"tool": "get_report",
+"args": {
+"rep_id": "rep_816fc2c8d7"
+}
+},
+{
+"rest": "GET /rpt/v1/reports/rep_9254bbc843"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_9254bbc843/export?format=json",
+"ignore": [
+"exported_at"
+]
+},
+{
+"rest": "GET /rpt/v1/reports/rep_9254bbc843/export?format=csv"
+},
+{
+"rest": "GET /rpt/v1/sections/rep_9254bbc843_sct_3e8c8928d2/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_9254bbc843_sct_3e8c8928d2_q_508d927956/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_9254bbc843_sct_3e8c8928d2_q_508d927956/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_9254bbc843_sct_3e8c8928d2_q_508d927956/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_9254bbc843_sct_3e8c8928d2_q_508d927956/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_9254bbc843_sct_3e8c8928d2_q_508d927956/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_9254bbc843_sct_3e8c8928d2_q_508d927956/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_9254bbc843_sct_3e8c8928d2_q_508d927956_r_3f0d7d2883/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_9254bbc843_sct_3e8c8928d2_q_508d927956_r_3f0d7d2883"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_9254bbc843_sct_3e8c8928d2_q_508d927956"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_9254bbc843_sct_3e8c8928d2_q_508d927956"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_9254bbc843_sct_3e8c8928d2_q_508d927956"
+},
+{
+"tool": "get_report",
+"args": {
+"rep_id": "rep_9254bbc843"
+}
+},
+{
+"rest": "GET /rpt/v1/reports/rep_ef433b83c3"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_ef433b83c3/export?format=json",
+"ignore": [
+"exported_at"
+]
+},
+{
+"rest": "GET /rpt/v1/reports/rep_ef433b83c3/export?format=csv"
+},
+{
+"rest": "GET /rpt/v1/sections/rep_ef433b83c3_sct_0272f787b4/draft-facts",
+"ignore": [
+"ms"
+]
+},
+{
+"rest": "GET /rpt/v1/queries/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8/data?kind=map"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8/data?kind=sector"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8/data?kind=distribution"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8/data?kind=hazard"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8/data?kind=timeseries"
+},
+{
+"rest": "GET /rpt/v1/queries/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8/data?kind=table"
+},
+{
+"rest": "GET /rpt/v1/results/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8_r_69542d7050/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8_r_69542d7050"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8_r_730334e86a/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8_r_730334e86a"
+}
+},
+{
+"rest": "GET /rpt/v1/results/rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8_r_97a51ea258/data"
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8_r_97a51ea258"
+}
+},
+{
+"rest": "GET /rpt/v1/functions/1001/scenario-options?qry_id=rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8"
+},
+{
+"rest": "GET /rpt/v1/functions/1000/scenario-options?qry_id=rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8"
+},
+{
+"rest": "GET /rpt/v1/functions/fnc_7ad7f3269a/scenario-options?qry_id=rep_ef433b83c3_sct_0272f787b4_q_1f86c973b8"
+},
+{
+"tool": "get_report",
+"args": {
+"rep_id": "rep_ef433b83c3"
+}
+},
+{
+"rest": "GET /rpt/v1/reports/rep_81e40095a5"
+},
+{
+"rest": "GET /rpt/v1/reports/rep_81e40095a5/export?format=json",
+"ignore": [
+"exported_at"
+]
+},
+{
+"rest": "GET /rpt/v1/reports/rep_81e40095a5/export?format=csv"
+},
+{
+"tool": "get_report",
+"args": {
+"rep_id": "rep_81e40095a5"
+}
+},
+{
+"rest": "GET /rpt/v1/queries/nope/data"
+},
+{
+"rest": "GET /rpt/v1/results/nope/data"
+},
+{
+"rest": "GET /rpt/v1/scenarios/nope/run"
+},
+{
+"rest": "GET /rpt/v1/functions"
+},
+{
+"rest": "GET /rpt/v1/functions/1001"
+},
+{
+"rest": "GET /rpt/v1/functions/nope"
+},
+{
+"rest": "POST /rpt/v1/functions/1001/evaluate",
+"body": {
+"args": {
+"destroyed": 10,
+"damaged": 25
+},
+"geo_id": "000460000100001",
+"year": 2020
+}
+},
+{
+"rest": "POST /rpt/v1/functions/1000/evaluate",
+"body": {
+"args": {
+"economic": 1000000
+},
+"geo_id": "00046",
+"year": 2015
+}
+},
+{
+"rest": "POST /rpt/v1/functions/1003/evaluate",
+"body": {
+"args": {
+"value": 3,
+"from": "ha",
+"to": "km2"
+}
+}
+},
+{
+"rest": "POST /rpt/v1/functions/1001/evaluate",
+"body": {
+"args": {},
+"geo_id": "000460000100001",
+"year": 2020
+}
+},
+{
+"rest": "POST /rpt/v1/functions/fnc_7ad7f3269a/evaluate",
+"body": {
+"args": {
+"deaths": 12,
+"missing": 3
+},
+"geo_id": "00046",
+"year": 2020
+}
+},
+{
+"rest": "POST /rpt/v1/functions/nope/evaluate",
+"body": {}
+},
+{
+"rest": "POST /rpt/v1/functions/test",
+"body": {
+"formula": {
+"inputs": {
+"a": "@($ARG('x') * 2)",
+"t": {
+"k": 1
+}
+},
+"lookups": {
+"b": "@($REF('pop', inputs.a, [2000..2003]))"
+},
+"finalCalculations": {
+"r": "@(round(avg(lookups.b) / inputs.a, 3))",
+"m": "@(max(lookups.b) // 3 % 7)",
+"c": "@(inputs.t['k'] + system.currentYear * 0)"
+}
+},
+"dummy_args": {
+"x": 5
+},
+"dummy_refs": {
+"pop": [
+1.5,
+2.25,
+4
+]
+},
+"current_year": 2026
+}
+},
+{
+"rest": "POST /rpt/v1/functions/test",
+"body": {
+"formula": {
+"inputs": {
+"a": "@(1 / 0)"
+}
+},
+"dummy_args": {},
+"dummy_refs": {}
+}
+},
+{
+"rest": "POST /rpt/v1/functions/test",
+"body": {
+"formula": {
+"inputs": {
+"a": "@($ARG('nope'))"
+}
+}
+}
+},
+{
+"rest": "POST /rpt/v1/functions/test",
+"body": {
+"formula": {
+"inputs": {
+"a": "@(foo.bar)"
+}
+}
+}
+},
+{
+"rest": "POST /rpt/v1/functions/test",
+"body": {
+"formula": {
+"inputs": {
+"a": "@(2 ** -1 + 7 // -2 + -7 % 3 + round(2.5) + abs(-3) + len('abc'))"
+}
+}
+}
+},
+{
+"rest": "POST /rpt/v1/functions/test",
+"body": {
+"formula": "x"
+}
+},
+{
+"rest": "GET /rpt/v1/calculators"
+},
+{
+"rest": "POST /rpt/v1/calculators/nope/run",
+"body": {}
+},
+{
+"rest": "GET /rpt/v1/analytics/methods"
+},
+{
+"rest": "POST /rpt/v1/analytics/impact_trend",
+"body": {
+"reg_id": "COL",
+"metric": "deaths",
+"year_from": 2000,
+"year_to": 2020
+},
+"ignore": [
+"run_id",
+"seconds"
+]
+},
+{
+"rest": "POST /rpt/v1/analytics/sendai_rates",
+"body": {
+"reg_id": "COL",
+"year_from": 2010,
+"year_to": 2015,
+"population_ref": "worldpop_population"
+},
+"ignore": [
+"run_id",
+"seconds"
+]
+},
+{
+"rest": "POST /rpt/v1/analytics/normalized_by_unit",
+"body": {
+"reg_id": "COL",
+"metric": "deaths",
+"level": 1,
+"year_from": 2010,
+"year_to": 2020,
+"population_ref": "rpop_dane"
+},
+"ignore": [
+"run_id",
+"seconds"
+]
+},
+{
+"rest": "POST /rpt/v1/analytics/impact_trend",
+"body": {
+"metric": "bogus"
+}
+},
+{
+"rest": "POST /rpt/v1/analytics/impact_trend",
+"body": {
+"foo": 1
+}
+},
+{
+"rest": "POST /rpt/v1/analytics/nope",
+"body": {}
+},
+{
+"rest": "GET /rpt/v1/analytics/runs/00000000-0000-0000-0000-000000000000"
+},
+{
+"rest": "GET /rpt/v1/ai/providers"
+},
+{
+"rest": "GET /rpt/v1/ai/runs/00000000-0000-0000-0000-000000000000"
+},
+{
+"rest": "GET /rpt/v1/search?q=floods"
+},
+{
+"rest": "GET /rpt/v1/search?q=a"
+},
+{
+"tool": "list_reports",
+"args": {}
+},
+{
+"tool": "list_functions"
+},
+{
+"tool": "list_calculators"
+},
+{
+"tool": "list_analysis_methods"
+},
+{
+"tool": "evaluate_function",
+"args": {
+"fnc_id": "1001",
+"args": {
+"destroyed": 1,
+"damaged": 2
+},
+"geo_id": "000460000100001",
+"year": 2021
+}
+},
+{
+"tool": "run_analysis",
+"args": {
+"method": "impact_trend",
+"params": {
+"reg_id": "DOM",
+"metric": "injured"
+}
+},
+"ignore": [
+"run_id",
+"seconds"
+]
+},
+{
+"tool": "result_data",
+"args": {
+"res_id": "nope"
+}
+},
+{
+"tool": "report_markdown",
+"args": {
+"rep_id": "nope"
+}
+},
+{
+"tool": "search_reports",
+"args": {
+"text": "housing"
+}
+},
+{
+"resource": "report://rep_816fc2c8d7"
+}
+]

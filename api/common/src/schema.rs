@@ -51,6 +51,15 @@ impl Schemas {
         if problems.is_empty() { Ok(out.unwrap_or(Value::Null)) } else { Err(ApiError::unprocessable(problems)) }
     }
 
+    /// A value checked against a component schema, outside a request (locations start at the
+    /// value itself): the coerced value, or every problem.
+    pub fn value(&self, schema: &str, value: Value) -> Result<Value, Vec<Value>> {
+        let s = json!({"$ref": format!("#/components/schemas/{schema}")});
+        let mut problems = vec![];
+        let out = self.check(&s, value, vec![], &mut problems);
+        if problems.is_empty() { Ok(out.unwrap_or(Value::Null)) } else { Err(problems) }
+    }
+
     fn resolve<'a>(&'a self, s: &'a Value) -> &'a Value {
         match s.get("$ref").and_then(Value::as_str) {
             Some(r) => &self.components[r.rsplit('/').next().unwrap_or("")],
@@ -65,6 +74,21 @@ impl Schemas {
                 return Some(Value::Null);
             }
             let members: Vec<&Value> = any.iter().filter(|x| x["type"] != "null").collect();
+            // pydantic's smart union: a member of exactly the input's type wins over coercion
+            let exact = |m: &Value| {
+                let t = self.resolve(m).get("type").and_then(Value::as_str).unwrap_or("");
+                matches!((t, &v), ("string", Value::String(_)) | ("boolean", Value::Bool(_)) | ("array", Value::Array(_)) | ("object", Value::Object(_)))
+                    || (t == "integer" && (v.is_i64() || v.is_u64()))
+                    || (t == "number" && v.is_number())
+            };
+            if let Some(m) = members.iter().find(|m| exact(m)) {
+                let mut p = vec![];
+                if let Some(x) = self.check(m, v.clone(), loc.clone(), &mut p)
+                    && p.is_empty()
+                {
+                    return Some(x);
+                }
+            }
             let mut last = vec![];
             for m in &members {
                 let mut p = vec![];
@@ -166,6 +190,13 @@ impl Schemas {
                             }
                             None => {
                                 out.insert(name.clone(), self.resolve(ps).get("default").or(ps.get("default")).cloned().unwrap_or(Value::Null));
+                            }
+                        }
+                    }
+                    if s.get("additionalProperties") == Some(&Value::Bool(true)) {
+                        for (k, x) in &m {
+                            if !props.contains_key(k) {
+                                out.insert(k.clone(), x.clone());
                             }
                         }
                     }

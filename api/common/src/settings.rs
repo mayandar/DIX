@@ -107,6 +107,11 @@ impl Settings {
         self.vars.get(&key.to_uppercase()).cloned().filter(|v| !v.is_empty())
     }
 
+    /// A setting as written, empty included (an empty value can mean "disabled").
+    pub fn raw(&self, key: &str) -> Option<String> {
+        self.vars.get(&key.to_uppercase()).cloned()
+    }
+
     pub fn get_or<T: FromStr>(&self, key: &str, default: T) -> T {
         self.get(key).and_then(|v| v.trim().parse().ok()).unwrap_or(default)
     }
