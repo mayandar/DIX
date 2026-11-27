@@ -14,6 +14,13 @@ DIX_4 source for porting: `C:\Users\mayan\DEVEL\DIX_4\analytics` (backend/app/ro
 frontend/, docs/data-model.md). Do not modify the `DIX` database or DIX_4 code unless the
 user asks; dix works on its own `my-dix` database.
 
+**Naming**: the project is `dix`; every installation is `<DIX_INSTANCE>-dix` (default `my-dix`): database
+`my-dix`, MCP servers `my-dix-<service>`, JWT issuer and skill `skills/my-dix`. Copied from DIX_5
+(`C:\Users\mayan\DEVEL\DIX_5`, never modified) on 2026-11-27.
+
+**Rust API**: the services' REST + MCP move to Rust (root `Cargo.toml`, `api/<svc>`); Python keeps the
+ETL, loaders, migrations and `dix-token`. Status and method: `docs/RUST_PORT.md`.
+
 ## Rules of the codebase
 
 - **One writer per schema.** geo -> Geography, ref -> Reference, dmg -> Damages,
