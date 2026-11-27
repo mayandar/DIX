@@ -227,22 +227,55 @@ enum Estimate {
 }
 
 /// Runs one estimate in the Python worker (rasterio): JSON request on stdin, answer on stdout.
+/// Kills a worker's process tree when dropped (a no-op once the worker has exited).
+struct WorkerTree(Option<u32>);
+
+impl Drop for WorkerTree {
+    fn drop(&mut self) {
+        let Some(pid) = self.0 else { return };
+        #[cfg(windows)]
+        let _ = std::process::Command::new("taskkill")
+            .args(["/PID", &pid.to_string(), "/T", "/F"])
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status();
+        #[cfg(not(windows))]
+        let _ = std::process::Command::new("kill").args(["-KILL", "--", &format!("-{pid}")]).status(); // its process group
+    }
+}
+
 async fn run_worker(c: &Core, request: Value) -> Result<Estimate, String> {
     let cmd = c.settings.get("REF_DASYMETRIC_CMD").unwrap_or_else(|| "uv run --no-sync python -m dix_ref.dasymetric_worker".into());
     let mut parts = cmd.split_whitespace();
     let program = parts.next().ok_or("REF_DASYMETRIC_CMD is empty")?;
-    let mut child = tokio::process::Command::new(program)
+    let mut command = tokio::process::Command::new(program);
+    #[cfg(unix)]
+    command.process_group(0);
+    let mut child = command
         .args(parts)
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::inherit())
-        .kill_on_drop(true)
         .spawn()
         .map_err(|e| format!("dasymetric worker could not start ({cmd}): {e}"))?;
+    // a worker stopped early (time limit, or the request dropped) is stopped with its whole tree while
+    // its launcher still lives: `uv run` and the venv launcher each start a child python
+    let mut tree = WorkerTree(child.id());
     let mut stdin = child.stdin.take().ok_or("no worker stdin")?;
     stdin.write_all(request.to_string().as_bytes()).await.map_err(|e| e.to_string())?;
     drop(stdin);
-    let out = child.wait_with_output().await.map_err(|e| e.to_string())?;
+    // under the dashboard's 180 s proxy timeout, so the caller gets this message rather than a 502
+    let limit = c.settings.get_or("REF_DASYMETRIC_TIMEOUT", 170u64);
+    let out = match tokio::time::timeout(std::time::Duration::from_secs(limit), child.wait_with_output()).await {
+        Ok(r) => {
+            tree.0 = None; // exited on its own
+            r.map_err(|e| e.to_string())?
+        }
+        Err(_) => {
+            let msg = format!("the estimate took over {limit} s and was stopped: ask for fewer or smaller footprints, or a lower max_pixels (REF_DASYMETRIC_TIMEOUT sets the limit)");
+            return Ok(Estimate::Failed(504, msg));
+        }
+    };
     let answer: Value = serde_json::from_slice(&out.stdout).map_err(|_| format!("dasymetric worker failed (exit {:?})", out.status.code()))?;
     if let Some(r) = answer.get("result") {
         return Ok(Estimate::Done(r.clone()));
@@ -311,6 +344,7 @@ async fn dasymetric(State(c): S, Path(ref_id): Path<String>, raw: Bytes) -> ApiR
     match run_worker(&c, req).await.map_err(ApiError::unavailable)? {
         Estimate::Done(v) => ok(v),
         Estimate::Failed(404, m) => Err(ApiError::not_found(m)),
+        Estimate::Failed(504, m) => Err(ApiError::new(axum::http::StatusCode::GATEWAY_TIMEOUT, m)),
         Estimate::Failed(_, m) => Err(ApiError::bad_request(m)),
     }
 }
