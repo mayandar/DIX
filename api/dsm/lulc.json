@@ -1,0 +1,107 @@
+{
+ "classes": [
+  "water",
+  "trees",
+  "flooded_vegetation",
+  "crops",
+  "built_area",
+  "bare_ground",
+  "snow_ice",
+  "clouds",
+  "rangeland"
+ ],
+ "schemes": {
+  "io-lulc": {
+   "1": "water",
+   "2": "trees",
+   "4": "flooded_vegetation",
+   "5": "crops",
+   "7": "built_area",
+   "8": "bare_ground",
+   "9": "snow_ice",
+   "10": "clouds",
+   "11": "rangeland"
+  },
+  "esa-worldcover": {
+   "10": "trees",
+   "20": "rangeland",
+   "30": "rangeland",
+   "40": "crops",
+   "50": "built_area",
+   "60": "bare_ground",
+   "70": "snow_ice",
+   "80": "water",
+   "90": "flooded_vegetation",
+   "95": "flooded_vegetation",
+   "100": "rangeland"
+  }
+ },
+ "presets": {
+  "population": {
+   "name": "Population (built area)",
+   "description": "People, houses, buildings: mostly built area, a little in farmland",
+   "weights": {
+    "built_area": 1.0,
+    "crops": 0.05,
+    "rangeland": 0.02,
+    "bare_ground": 0.01,
+    "trees": 0.005,
+    "flooded_vegetation": 0.005
+   }
+  },
+  "built": {
+   "name": "Built area",
+   "description": "Only built area (infrastructure, urban assets)",
+   "weights": {
+    "built_area": 1.0
+   }
+  },
+  "crops": {
+   "name": "Crops",
+   "description": "Crop area, production and losses",
+   "weights": {
+    "crops": 1.0
+   }
+  },
+  "agriculture": {
+   "name": "Agriculture",
+   "description": "Crops and pastures (agricultural GDP, rural livelihoods)",
+   "weights": {
+    "crops": 1.0,
+    "rangeland": 0.5
+   }
+  },
+  "livestock": {
+   "name": "Livestock",
+   "description": "Animals: rangeland, some in cropland",
+   "weights": {
+    "rangeland": 1.0,
+    "crops": 0.2
+   }
+  },
+  "forest": {
+   "name": "Forest",
+   "description": "Forest area and products",
+   "weights": {
+    "trees": 1.0
+   }
+  },
+  "land": {
+   "name": "Land (areal)",
+   "description": "Areal weighting on land (water, clouds and no data excluded)",
+   "weights": {
+    "trees": 1.0,
+    "flooded_vegetation": 1.0,
+    "crops": 1.0,
+    "built_area": 1.0,
+    "bare_ground": 1.0,
+    "snow_ice": 1.0,
+    "rangeland": 1.0
+   }
+  }
+ },
+ "modes": [
+  "spread",
+  "assign"
+ ]
+}

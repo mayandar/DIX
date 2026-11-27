@@ -58,6 +58,7 @@ pub enum P {
     Text(String),
     TextArr(Vec<String>),
     IntArr(Vec<i64>),
+    FloatArr(Vec<f64>),
     Json(Value),
 }
 
@@ -109,6 +110,11 @@ impl From<Vec<String>> for P {
 impl From<Vec<i64>> for P {
     fn from(v: Vec<i64>) -> Self {
         P::IntArr(v)
+    }
+}
+impl From<Vec<f64>> for P {
+    fn from(v: Vec<f64>) -> Self {
+        P::FloatArr(v)
     }
 }
 impl From<Value> for P {
@@ -251,6 +257,15 @@ impl ToSql for P {
                 }
                 _ => Err(bad(ty, "a list of integers")),
             },
+            P::FloatArr(items) => match *ty {
+                Type::FLOAT8_ARRAY => items.to_sql(ty, out),
+                Type::FLOAT4_ARRAY => items.iter().map(|x| *x as f32).collect::<Vec<f32>>().to_sql(ty, out),
+                Type::NUMERIC_ARRAY => {
+                    let v: Result<Vec<rust_decimal::Decimal>, _> = items.iter().map(|x| rust_decimal::Decimal::try_from(*x)).collect();
+                    v?.to_sql(ty, out)
+                }
+                _ => Err(bad(ty, "a list of numbers")),
+            },
         }
     }
 
@@ -297,14 +312,41 @@ fn refs(params: &[P]) -> Vec<&(dyn ToSql + Sync)> {
     params.iter().map(|p| p as &(dyn ToSql + Sync)).collect()
 }
 
+/// PostgreSQL writes timestamps with the trailing zeros of the microseconds trimmed (.12553);
+/// Python's isoformat keeps six digits (.125530): the same text as the Python services.
+fn pad_micros(s: &str) -> Option<String> {
+    let dot = s.find('.')?;
+    if s.as_bytes().get(10) != Some(&b'T') || dot < 19 {
+        return None;
+    }
+    let digits = s[dot + 1..].chars().take_while(|c| c.is_ascii_digit()).count();
+    (digits < 6 && digits > 0).then(|| format!("{}{}{}", &s[..dot + 1 + digits], "0".repeat(6 - digits), &s[dot + 1 + digits..]))
+}
+
 /// Rows of a SELECT (or of DML ... RETURNING) as JSON objects, on any client or transaction.
 pub async fn all_on<C: GenericClient>(c: &C, sql: &str, params: &[P]) -> DbResult<Vec<Row>> {
+    // the statement's own column types: which columns hold timestamps
+    let inner = c.prepare_cached(&placeholders(sql)).await?;
+    let stamps: Vec<String> = inner
+        .columns()
+        .iter()
+        .filter(|col| matches!(*col.type_(), Type::TIMESTAMP | Type::TIMESTAMPTZ))
+        .map(|col| col.name().to_string())
+        .collect();
     let stmt = c.prepare_cached(&as_json_rows(sql)).await?;
     let rows = c.query(&stmt, &refs(params)).await?;
     rows.iter()
         .map(|r| {
             let text: &str = r.get(0);
-            Ok(serde_json::from_str::<Row>(text)?)
+            let mut row = serde_json::from_str::<Row>(text)?;
+            for name in &stamps {
+                if let Some(Value::String(v)) = row.get_mut(name)
+                    && let Some(padded) = pad_micros(v)
+                {
+                    *v = padded;
+                }
+            }
+            Ok(row)
         })
         .collect()
 }
@@ -362,6 +404,14 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::placeholders;
+
+    #[test]
+    fn pads_microseconds() {
+        assert_eq!(super::pad_micros("2026-11-25T19:52:42.12553-05:00").unwrap(), "2026-11-25T19:52:42.125530-05:00");
+        assert_eq!(super::pad_micros("2026-11-25T19:52:42.1"), Some("2026-11-25T19:52:42.100000".into()));
+        assert!(super::pad_micros("2026-11-25T19:52:42-05:00").is_none());
+        assert!(super::pad_micros("2026-11-25T19:52:42.125530").is_none());
+    }
 
     #[test]
     fn converts_psycopg_placeholders() {

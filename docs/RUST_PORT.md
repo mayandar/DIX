@@ -18,7 +18,7 @@ schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schema
 | `api/ref` | `dix-ref` | 9001 | to do |
 | `api/dmg` | `dix-dmg` | 9002 | to do |
 | `api/rpt` | `dix-rpt` | 9003 | to do |
-| `api/dsm` | `dix-dsm` | 9005 | to do |
+| `api/dsm` | `dix-dsm` | 9005 | **done** - 36/36 parity cases, layer create/delete checked |
 | `api/dash` | `dix-dash` | 9000 | to do |
 
 `cargo build --release` -> `target/release/dix-<svc>.exe`; `dix-<svc> --stdio` serves MCP over stdio.
@@ -40,6 +40,14 @@ Settings come from `.env` + environment exactly as in Python (`GEO_PORT`, `DB_*`
 5. Run the Rust service on another port (`GEO_PORT=29004 target/debug/dix-geo`) and compare:
    `uv run python scripts/parity.py http://127.0.0.1:19004 http://127.0.0.1:29004 tests/parity/geo.json`.
    Writes are compared with throwaway regions (ZZ*) and cleaned up afterwards.
+
+Porting traps found so far (dix-common handles the first three):
+- PostgreSQL trims trailing zeros of microseconds in JSON (`.12553`); Python writes six digits
+  (`.125530`) - timestamp columns are padded.
+- Floats must be parsed exactly (serde_json `float_roundtrip`), or the last bit differs.
+- Python 3.12+ `sum()` of floats is compensated (Neumaier): use `jsonx::py_sum` wherever the Python
+  code calls `sum()`, plain `+=` where it adds in a loop; `jsonx::py_round` for `round()`.
+- pydantic's 422 for a missing body field shows the whole body as `input`.
 
 Known, accepted differences: whole numbers from `double precision` columns print as `5` (Python
 `5.0`) - same JSON value; an invalid OGC `datetime` is 400 (Python answered 500).

@@ -5,6 +5,27 @@
 
 use serde_json::{Map, Number, Value, json};
 
+/// Python's built-in sum() of floats: since Python 3.12 it is a compensated (Neumaier) sum, so a
+/// port must not add floats in a plain loop where the Python code calls sum().
+pub fn py_sum<I: IntoIterator<Item = f64>>(items: I) -> f64 {
+    let (mut total, mut c) = (0.0f64, 0.0f64);
+    for x in items {
+        let t = total + x;
+        if total.abs() >= x.abs() {
+            c += (total - t) + x;
+        } else {
+            c += (x - t) + total;
+        }
+        total = t;
+    }
+    if c != 0.0 && c.is_finite() { total + c } else { total }
+}
+
+/// Python's round(x, n): the exact value rounded to n decimals (half to even).
+pub fn py_round(x: f64, n: usize) -> f64 {
+    format!("{x:.n$}").parse().unwrap_or(x)
+}
+
 /// JSON-ready copy for tools: no null fields in objects, whole floats as integers.
 pub fn clean(value: Value) -> Value {
     match value {
@@ -104,6 +125,14 @@ pub fn without(rows: Vec<crate::db::Row>, fields: &[&str]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_sum_and_round() {
+        assert_eq!(py_sum([0.1; 10]), 1.0);
+        assert_eq!(py_sum([1e100, 1.0, -1e100]), 1.0);
+        assert_eq!(py_round(2.675, 2), 2.67);
+        assert_eq!(py_round(0.125, 2), 0.12);
+    }
 
     #[test]
     fn cleans_and_cuts() {

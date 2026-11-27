@@ -1,0 +1,179 @@
+{
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Dasymetric layers (layer_id, name, H3 resolution, land cover weights, source and year) of a region,\nor of every region when reg_id is omitted.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     }
+    },
+    "type": "object",
+    "title": "list_dasymetric_layersArguments"
+   },
+   "name": "list_dasymetric_layers"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Spreads values per admin unit ([{geo_id, value}], any admin level) over a layer's H3 hexagons in\nproportion to land cover weight. mode \"spread\" for counts (hexagons add up to the input), \"assign\" for\nrates or indices (weight-averaged). Returns the totals, how each place was spread and the `top` hexagons\nby value (h3 id, value, hectares, places).",
+   "inputSchema": {
+    "properties": {
+     "layer_id": {
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Values",
+      "type": "array"
+     },
+     "mode": {
+      "default": "spread",
+      "title": "Mode",
+      "type": "string"
+     },
+     "top": {
+      "default": 50,
+      "title": "Top",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "layer_id",
+     "values"
+    ],
+    "type": "object",
+    "title": "distribute_valuesArguments"
+   },
+   "name": "distribute_values"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Like distribute_values, but by weight preset (population, built, crops, agriculture, land...): the H3\nresolution is chosen by the area the places cover - the finest (up to max_res) whose hexagons stay within\nthe service's cap. `auto` in the answer says which resolution was used.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "title": "Reg Id",
+      "type": "string"
+     },
+     "preset": {
+      "title": "Preset",
+      "type": "string"
+     },
+     "values": {
+      "items": {
+       "additionalProperties": true,
+       "type": "object"
+      },
+      "title": "Values",
+      "type": "array"
+     },
+     "mode": {
+      "default": "spread",
+      "title": "Mode",
+      "type": "string"
+     },
+     "max_res": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Max Res"
+     },
+     "top": {
+      "default": 50,
+      "title": "Top",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "reg_id",
+     "preset",
+     "values"
+    ],
+    "type": "object",
+    "title": "distribute_values_autoArguments"
+   },
+   "name": "distribute_values_auto"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One hexagon of a layer: center, area, and per admin unit the hectares of each land cover class and\nthe weight that decides its share.",
+   "inputSchema": {
+    "properties": {
+     "layer_id": {
+      "title": "Layer Id",
+      "type": "string"
+     },
+     "h3": {
+      "title": "H3",
+      "type": "string"
+     }
+    },
+    "required": [
+     "layer_id",
+     "h3"
+    ],
+    "type": "object",
+    "title": "dasymetric_cellArguments"
+   },
+   "name": "dasymetric_cell"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Land cover classes and the weight presets layers are built with.",
+   "inputSchema": {
+    "properties": {},
+    "type": "object",
+    "title": "dasymetric_presetsArguments"
+   },
+   "name": "dasymetric_presets"
+  }
+ ],
+ "resourceTemplates": [],
+ "noCache": [],
+ "maxChars": {}
+}
