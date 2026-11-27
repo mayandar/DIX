@@ -42,7 +42,12 @@ impl Peers {
         let forwarded = headers.and_then(|h| h.get("authorization")).and_then(|v| v.to_str().ok()).map(str::to_string);
         let token = c.settings.get("RPT_PEER_TOKEN").map(|t| format!("Bearer {t}"));
         Peers {
-            http: reqwest::Client::builder().timeout(Duration::from_secs(60)).connect_timeout(Duration::from_secs(5)).build().unwrap_or_default(),
+            http: reqwest::Client::builder()
+                .timeout(Duration::from_secs(60))
+                .connect_timeout(Duration::from_secs(5))
+                .redirect(reqwest::redirect::Policy::none()) // as httpx
+                .build()
+                .unwrap_or_default(),
             geo: url(c, "RPT_GEO_URL", "http://127.0.0.1:9004"),
             refs: url(c, "RPT_REF_URL", "http://127.0.0.1:9001"),
             dmg: url(c, "RPT_DMG_URL", "http://127.0.0.1:9002"),

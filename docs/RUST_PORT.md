@@ -19,7 +19,7 @@ schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schema
 | `api/dmg` | `dix-dmg` | 9002 | **done** - 171/171 parity cases, writes, Excel export (cell by cell) checked |
 | `api/rpt` | `dix-rpt` | 9003 | **done** - 199/199 parity cases, authoring writes, exports and import checked |
 | `api/dsm` | `dix-dsm` | 9005 | **done** - 36/36 parity cases, layer create/delete checked |
-| `api/dash` | `dix-dash` | 9000 | to do |
+| `api/dash` | `dix-dash` | 9000 | **done** - proxy, static app, gzip, redirects and headers checked |
 
 `cargo build --release` -> `target/release/dix-<svc>.exe`; `dix-<svc> --stdio` serves MCP over stdio.
 Settings come from `.env` + environment exactly as in Python (`GEO_PORT`, `DB_*`, `DIX_INSTANCE`...).
@@ -74,3 +74,15 @@ Porting traps found so far (dix-common handles the first four):
 
 Known, accepted differences: whole numbers from `double precision` columns print as `5` (Python
 `5.0`) - same JSON value; an invalid OGC `datetime` is 400 (Python answered 500).
+
+## Still to do (as of 2026-11-27)
+
+- Make the Rust binaries the way dix runs: scripts/run_all.ps1 / .sh, Dockerfile (Rust build stage),
+  docker-compose, deploy/systemd, README, `.mcp.json` / stdio examples (`dix-<svc> --stdio`).
+- Retire the Python API code the Rust services replace: the dix_geo, dix_rpt and dix_dash packages;
+  api / main / mcp_server / ogc (+ dmg analysis, export; dsm spread; ref ui) of the others. Keep what
+  the loaders, ETL and migrations import (each package's config, queries; dmg rud; dsm grid, lulc;
+  ref csv_import, dasymetric + worker). Prune tests that use removed code (tests/test_services.py
+  service tests, test_unit.py analysis / reports / mcp_tools tests, test_dsm.py spread tests); keep
+  test_etl_pipeline by checking the ETL's writes through SQL or the Rust services instead.
+- Parity can still be run against DIX_5's Python services (pointed at my-dix) after the retirement.

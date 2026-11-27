@@ -169,7 +169,12 @@ pub fn build(parts: AppParts) -> Router {
         let p = ui_path.clone();
         app = app
             .route(&ui_path, get(move || async move { Redirect::temporary(&format!("{p}/")) }))
-            .nest_service(&format!("{ui_path}/"), ServeDir::new(dir).append_index_html_on_directories(true));
+            .nest_service(
+                &format!("{ui_path}/"),
+                Router::new()
+                    .fallback_service(ServeDir::new(dir).append_index_html_on_directories(true))
+                    .layer(axum::middleware::map_response(static_file)),
+            );
         public_prefixes.push(ui_path);
     }
 
@@ -193,6 +198,23 @@ pub fn build(parts: AppParts) -> Router {
         })
         .layer(axum::middleware::from_fn_with_state(auth, auth::middleware))
         .layer(cors)
+}
+
+/// Static files as Starlette's StaticFiles serves them: text types with their charset, a missing
+/// file as a JSON 404.
+pub async fn static_file(mut r: Response) -> Response {
+    if r.status() == axum::http::StatusCode::NOT_FOUND {
+        return (axum::http::StatusCode::NOT_FOUND, axum::Json(json!({"detail": "Not Found"}))).into_response();
+    }
+    let h = r.headers_mut();
+    if let Some(ct) = h.get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_string)
+        && (ct.starts_with("text/") || ct == "application/javascript")
+        && !ct.contains("charset")
+        && let Ok(v) = HeaderValue::from_str(&format!("{ct}; charset=utf-8"))
+    {
+        h.insert(header::CONTENT_TYPE, v);
+    }
+    r
 }
 
 pub fn init_logging(settings: &Settings, stdio: bool) {
