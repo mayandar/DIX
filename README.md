@@ -431,6 +431,23 @@ uv run dix-dsm-regions --regions PER,ECU --rebuild
 Any other GeoTIFF / VRT works (`--scheme esa-worldcover` for ESA WorldCover; any CRS, read through a WGS84
 warp); H3 resolutions up to 10, but a pixel should stay well under a hexagon (100 m pixels: 7 at most).
 
+**Vegetation disturbance** (`dix-dsm-opera`): layers from OPERA DIST-ALERT (NASA JPL, HLS 30 m, new
+observations every 2-4 days) that spread a value over where vegetation was lost, e.g. the damage of a
+landslide, flood or fire. NASA CMR finds the granules over the region; their VEG-DIST-STATUS and
+VEG-DIST-DATE layers come from LP DAAC with an Earthdata Login token (free account at
+urs.earthdata.nasa.gov > Generate Token, valid 60 days) set as `EARTHDATA_TOKEN` in `.env`. Per MGRS tile a
+pixel takes its newest observation of the last `--lookback` days (clouds are filled from older granules);
+with `--since` only disturbance first detected from that day on counts (an event's footprint). Classes
+(scheme `opera-dist`): `undisturbed`, `dist_low_prov`, `dist_low_conf`, `dist_high_prov`, `dist_high_conf`
+(< 50 % / >= 50 % vegetation loss, provisional / confirmed). Layers: `disturbance`, `disturbance_confirmed`,
+`disturbance_severe` and `observed_land` (areal over observed vegetation); a unit without disturbance is
+spread by area. Downloads are cached in `data/opera/cache` (a rerun reads them from disk).
+
+```powershell
+uv run dix-dsm-opera --reg COL                          # current alerts, granules of the last 30 days
+uv run dix-dsm-opera --reg COL --since 2026-11-01 --until 2026-11-27 --res 6 7
+```
+
 **Resolution by area** (`POST /dsm/v1/regions/{reg}/distribute` with `preset` and `max_res`): among the
 preset's layers of the region, the finest H3 resolution up to `max_res` whose hexagons under the places
 (their area) stay within `DSM_MAX_CELLS` (60,000), else the coarsest; the answer's `auto` lists the cells

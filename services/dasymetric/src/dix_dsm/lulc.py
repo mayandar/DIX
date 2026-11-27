@@ -38,11 +38,17 @@ from rasterio.windows import Window, from_bounds
 
 log = logging.getLogger("dix_dsm.lulc")
 
-# Canonical classes, in the order of dsm.grid_cells.class_ha (1-based in SQL arrays)
+# Canonical classes, in the order of dsm.grid_cells.class_ha (1-based in SQL arrays). New classes are only
+# ever appended: a grid's stored arrays keep their positions (a shorter array reads 0 for later classes).
+# After the land cover classes come the vegetation disturbance classes of OPERA DIST-ALERT (opera.py):
+# vegetation observed without disturbance, and disturbance by vegetation loss (< 50 % / >= 50 %) and
+# confidence (provisional: one or a few detections; confirmed: repeated).
 CLASSES = ["water", "trees", "flooded_vegetation", "crops", "built_area", "bare_ground", "snow_ice", "clouds",
-           "rangeland"]
+           "rangeland",
+           "undisturbed", "dist_low_prov", "dist_low_conf", "dist_high_prov", "dist_high_conf"]
 CLASS_INDEX = {c: i for i, c in enumerate(CLASSES)}
-LAND = [c for c in CLASSES if c not in ("water", "clouds")]
+LAND = ["trees", "flooded_vegetation", "crops", "built_area", "bare_ground", "snow_ice", "rangeland"]
+DISTURBANCE = ["dist_low_prov", "dist_low_conf", "dist_high_prov", "dist_high_conf"]
 
 # Raster code -> canonical class, per product. 0 / unlisted codes = no data.
 SCHEMES: dict[str, dict[int, str]] = {
@@ -51,6 +57,9 @@ SCHEMES: dict[str, dict[int, str]] = {
     "esa-worldcover": {10: "trees", 20: "rangeland", 30: "rangeland", 40: "crops", 50: "built_area",
                        60: "bare_ground", 70: "snow_ice", 80: "water", 90: "flooded_vegetation",
                        95: "flooded_vegetation", 100: "rangeland"},
+    # the GeoTIFF dix-dsm-opera writes (its own codes, 0 = no data; see opera.recode)
+    "opera-dist": {1: "undisturbed", 2: "dist_low_prov", 3: "dist_low_conf", 4: "dist_high_prov",
+                   5: "dist_high_conf"},
 }
 # io-lulc legend colours (also written as the example GeoTIFF's colour table)
 COLORS = {1: "#419bdf", 2: "#397d49", 4: "#7a87c6", 5: "#e49635", 7: "#c4281b", 8: "#a59b8f", 9: "#a8ebff",
@@ -72,7 +81,25 @@ PRESETS: dict[str, dict] = {
     "forest": {"name": "Forest", "description": "Forest area and products", "weights": {"trees": 1.0}},
     "land": {"name": "Land (areal)", "description": "Areal weighting on land (water, clouds and no data excluded)",
              "weights": {c: 1.0 for c in LAND}},
+    # OPERA DIST-ALERT grids (scheme opera-dist): where vegetation was lost
+    "disturbance": {"name": "Vegetation disturbance",
+                    "description": "Vegetation loss (OPERA DIST-ALERT): confirmed severe loss first, provisional "
+                                   "and partial loss less",
+                    "weights": {"dist_high_conf": 1.0, "dist_low_conf": 0.4, "dist_high_prov": 0.3,
+                                "dist_low_prov": 0.1}},
+    "disturbance_confirmed": {"name": "Confirmed disturbance",
+                              "description": "Only confirmed vegetation loss (OPERA DIST-ALERT), severe loss first",
+                              "weights": {"dist_high_conf": 1.0, "dist_low_conf": 0.4}},
+    "disturbance_severe": {"name": "Severe disturbance",
+                           "description": "Only vegetation loss of 50 % or more (OPERA DIST-ALERT)",
+                           "weights": {"dist_high_conf": 1.0, "dist_high_prov": 0.5}},
+    "observed_land": {"name": "Observed vegetation (areal)",
+                      "description": "Areal weighting on the land OPERA DIST-ALERT observed (clouds, water and no "
+                                     "data excluded)",
+                      "weights": {c: 1.0 for c in ["undisturbed", *DISTURBANCE]}},
 }
+LULC_PRESETS = ["population", "built", "crops", "agriculture", "livestock", "forest", "land"]
+DIST_PRESETS = ["disturbance", "disturbance_confirmed", "disturbance_severe", "observed_land"]
 
 M_PER_DEG = 111_320.0
 GDAL_ENV = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff,.vrt",

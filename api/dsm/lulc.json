@@ -8,7 +8,12 @@
   "bare_ground",
   "snow_ice",
   "clouds",
-  "rangeland"
+  "rangeland",
+  "undisturbed",
+  "dist_low_prov",
+  "dist_low_conf",
+  "dist_high_prov",
+  "dist_high_conf"
  ],
  "schemes": {
   "io-lulc": {
@@ -34,6 +39,13 @@
    "90": "flooded_vegetation",
    "95": "flooded_vegetation",
    "100": "rangeland"
+  },
+  "opera-dist": {
+   "1": "undisturbed",
+   "2": "dist_low_prov",
+   "3": "dist_low_conf",
+   "4": "dist_high_prov",
+   "5": "dist_high_conf"
   }
  },
  "presets": {
@@ -97,6 +109,43 @@
     "bare_ground": 1.0,
     "snow_ice": 1.0,
     "rangeland": 1.0
+   }
+  },
+  "disturbance": {
+   "name": "Vegetation disturbance",
+   "description": "Vegetation loss (OPERA DIST-ALERT): confirmed severe loss first, provisional and partial loss less",
+   "weights": {
+    "dist_high_conf": 1.0,
+    "dist_low_conf": 0.4,
+    "dist_high_prov": 0.3,
+    "dist_low_prov": 0.1
+   }
+  },
+  "disturbance_confirmed": {
+   "name": "Confirmed disturbance",
+   "description": "Only confirmed vegetation loss (OPERA DIST-ALERT), severe loss first",
+   "weights": {
+    "dist_high_conf": 1.0,
+    "dist_low_conf": 0.4
+   }
+  },
+  "disturbance_severe": {
+   "name": "Severe disturbance",
+   "description": "Only vegetation loss of 50 % or more (OPERA DIST-ALERT)",
+   "weights": {
+    "dist_high_conf": 1.0,
+    "dist_high_prov": 0.5
+   }
+  },
+  "observed_land": {
+   "name": "Observed vegetation (areal)",
+   "description": "Areal weighting on the land OPERA DIST-ALERT observed (clouds, water and no data excluded)",
+   "weights": {
+    "undisturbed": 1.0,
+    "dist_low_prov": 1.0,
+    "dist_low_conf": 1.0,
+    "dist_high_prov": 1.0,
+    "dist_high_conf": 1.0
    }
   }
  },

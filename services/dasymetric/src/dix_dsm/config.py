@@ -12,6 +12,9 @@ class DsmSettings(CommonSettings):
     dsm_stac_url: str = "https://planetarycomputer.microsoft.com/api/stac/v1"
     dsm_sas_url: str = "https://planetarycomputer.microsoft.com/api/sas/v1"
     dsm_lulc_collection: str = "io-lulc-annual-v02"
+    # Earthdata Login token for `dix-dsm-opera` (OPERA DIST-ALERT from LP DAAC; urs.earthdata.nasa.gov >
+    # Generate Token, valid 60 days). Read from EARTHDATA_TOKEN.
+    earthdata_token: str | None = None
     # hexagons returned by one distribute call (the browser draws each one)
     dsm_max_cells: int = 60_000
 
