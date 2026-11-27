@@ -1,0 +1,746 @@
+{
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Find HIPs hazards by code, name or keyword (latest HIPs catalogue; search in English). lang (es, ...)\ngives the names in that language.",
+   "inputSchema": {
+    "properties": {
+     "query": {
+      "title": "Query",
+      "type": "string"
+     },
+     "limit": {
+      "default": 10,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object",
+    "title": "search_hipsArguments"
+   },
+   "name": "search_hips"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Hazardous events from GDACS (earthquakes EQ, tropical cyclones TC, floods FL, volcanoes VO, droughts DR,\nwildfires WF) with dates, alert level (Green/Orange/Red), severity and affected countries; filter by region(s),\ntype, alert, period (YYYY-MM-DD) and HIP. Newest first; `total` says how many match.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "event_type": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Event Type"
+     },
+     "alert_level": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Alert Level"
+     },
+     "date_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date From"
+     },
+     "date_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date To"
+     },
+     "hip_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hip Id"
+     },
+     "limit": {
+      "default": 20,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "type": "object",
+    "title": "list_eventsArguments"
+   },
+   "name": "list_events"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One hazardous event (event_id from list_events) with its source record, link and linked disaster records.",
+   "inputSchema": {
+    "properties": {
+     "event_id": {
+      "title": "Event Id",
+      "type": "string"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "required": [
+     "event_id"
+    ],
+    "type": "object",
+    "title": "get_eventArguments"
+   },
+   "name": "get_event"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "The causal network between specific hazards (edges: source causes target), each with its type and cluster.",
+   "inputSchema": {
+    "properties": {
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "type": "object",
+    "title": "hips_networkArguments"
+   },
+   "name": "hips_network"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One HIP: definition, path in the hierarchy, children and related hazards (names in lang).",
+   "inputSchema": {
+    "properties": {
+     "hip_id": {
+      "title": "Hip Id",
+      "type": "string"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "required": [
+     "hip_id"
+    ],
+    "type": "object",
+    "title": "get_hipArguments"
+   },
+   "name": "get_hip"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Published disaster records filtered by years, hazard (with sub-hazards) and place (with sub-units).",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "year_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year From"
+     },
+     "year_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year To"
+     },
+     "hip_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hip Id"
+     },
+     "geo_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Id"
+     },
+     "limit": {
+      "default": 20,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "type": "object",
+    "title": "list_recordsArguments"
+   },
+   "name": "list_records"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One record with its damages, human effects, disruptions, places and hazards.",
+   "inputSchema": {
+    "properties": {
+     "rec_uuid": {
+      "title": "Rec Uuid",
+      "type": "string"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "required": [
+     "rec_uuid"
+    ],
+    "type": "object",
+    "title": "get_recordArguments"
+   },
+   "name": "get_record"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Records, human-effect totals and economic loss (USD) grouped by year, hazard or admin unit.",
+   "inputSchema": {
+    "properties": {
+     "group_by": {
+      "default": "year",
+      "enum": [
+       "year",
+       "hazard",
+       "geography"
+      ],
+      "title": "Group By",
+      "type": "string"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "year_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year From"
+     },
+     "year_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year To"
+     },
+     "hip_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hip Id"
+     },
+     "geo_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Id"
+     },
+     "level": {
+      "default": 1,
+      "title": "Level",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "type": "object",
+    "title": "summarize_impactsArguments"
+   },
+   "name": "summarize_impacts"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Analysis targets, metrics, hazard levels, the region's admin levels and temporal buckets for analyze.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     }
+    },
+    "type": "object",
+    "title": "analysis_optionsArguments"
+   },
+   "name": "analysis_options"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "\nPublished disaster impacts totalled by any mix of hazard_level (1 Type, 2 Cluster, 3 Specific\nHazard), geo_level (0 country, 1, 2...) and temporal_bucket (year, decade, monthly...), largest first.\nTargets: assets (damaged/destroyed units or economic value per asset), human (people; headline\neffects unless humaneff_ids), sectors (disruption days), records (event count), economic (loss in\nusd/lcu), dsi (Disaster Severity Index 0-1, relative to the groups returned). With no level given,\ngroups by leaf geography. hips_ids and geo_ids include their descendants; dates are YYYY-MM-DD.\nlang (es, ...) gives hazard, sector and asset names in that language (English if not translated).\n",
+   "inputSchema": {
+    "properties": {
+     "target": {
+      "enum": [
+       "assets",
+       "human",
+       "sectors",
+       "records",
+       "economic",
+       "dsi"
+      ],
+      "title": "Target",
+      "type": "string"
+     },
+     "hazard_level": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hazard Level"
+     },
+     "geo_level": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Level"
+     },
+     "temporal_bucket": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Temporal Bucket"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "hips_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hips Ids"
+     },
+     "geo_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Ids"
+     },
+     "date_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date From"
+     },
+     "date_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date To"
+     },
+     "sector_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Sector Ids"
+     },
+     "asset_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Asset Ids"
+     },
+     "humaneff_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Humaneff Ids"
+     },
+     "metric": {
+      "default": "total",
+      "enum": [
+       "total",
+       "damaged",
+       "destroyed",
+       "economic"
+      ],
+      "title": "Metric",
+      "type": "string"
+     },
+     "currency": {
+      "default": "usd",
+      "enum": [
+       "usd",
+       "lcu"
+      ],
+      "title": "Currency",
+      "type": "string"
+     },
+     "limit": {
+      "default": 50,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "required": [
+     "target"
+    ],
+    "type": "object",
+    "title": "analyzeArguments"
+   },
+   "name": "analyze"
+  }
+ ],
+ "resourceTemplates": [
+  {
+   "description": "A disaster record with all its effects.",
+   "mimeType": "application/json",
+   "name": "record",
+   "uriTemplate": "record://{rec_uuid}"
+  }
+ ],
+ "noCache": [],
+ "maxChars": {}
+}

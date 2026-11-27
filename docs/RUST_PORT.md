@@ -16,7 +16,7 @@ schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schema
 | `api/common` (dix-common) | - | - | done: settings, db, auth, MCP, OGC + CQL2, validation, app |
 | `api/geo` | `dix-geo` | 9004 | **done** - 80/80 parity cases, writes and auth checked |
 | `api/ref` | `dix-ref` | 9001 | **done** - 86/86 parity cases, writes, CSV import and a real dasymetric estimate checked |
-| `api/dmg` | `dix-dmg` | 9002 | to do |
+| `api/dmg` | `dix-dmg` | 9002 | **done** - 171/171 parity cases, writes, Excel export (cell by cell) checked |
 | `api/rpt` | `dix-rpt` | 9003 | to do |
 | `api/dsm` | `dix-dsm` | 9005 | **done** - 36/36 parity cases, layer create/delete checked |
 | `api/dash` | `dix-dash` | 9000 | to do |
@@ -55,7 +55,14 @@ Porting traps found so far (dix-common handles the first four):
 - Floats must be parsed exactly (serde_json `float_roundtrip`), or the last bit differs.
 - Python 3.12+ `sum()` of floats is compensated (Neumaier): use `jsonx::py_sum` wherever the Python
   code calls `sum()`, plain `+=` where it adds in a loop; `jsonx::py_round` for `round()`.
-- pydantic's 422 for a missing body field shows the whole body as `input`.
+- pydantic's 422 for a missing body field shows the whole body as `input`. Bodies can be checked
+  against the recorded OpenAPI schemas (`schema::Schemas`), which gives FastAPI's 422 list and
+  pydantic's defaults.
+- The MCP SDK hides the text of an exception raised inside a tool ("Error executing tool X");
+  only argument errors are explained. dix-common does the same.
+- Enum parameters (`%s::dmg.rec_status`) go as their label; lists holding None go as `P::OptTextArr`.
+- Some Python answers are not stable themselves (parallel sums of `real` columns): such fields are
+  left out of the comparison (`"ignore"` in the cases file).
 
 Known, accepted differences: whole numbers from `double precision` columns print as `5` (Python
 `5.0`) - same JSON value; an invalid OGC `datetime` is 400 (Python answered 500).

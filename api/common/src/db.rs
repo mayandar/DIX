@@ -71,6 +71,8 @@ pub enum P {
     Float(f64),
     Text(String),
     TextArr(Vec<String>),
+    /// a list of strings with NULL elements (Python lists holding None)
+    OptTextArr(Vec<Option<String>>),
     IntArr(Vec<i64>),
     FloatArr(Vec<f64>),
     Json(Value),
@@ -178,6 +180,11 @@ fn text_to(ty: &Type, s: &str, out: &mut BytesMut) -> Result<IsNull, BoxErr> {
             Err(_) => parse_naive_dt(t)?.and_utc().to_sql(ty, out),
         },
         Type::JSON | Type::JSONB => serde_json::from_str::<Value>(s)?.to_sql(ty, out),
+        // an enum value (dmg.rec_status...) goes as its label
+        _ if matches!(ty.kind(), postgres_types::Kind::Enum(_)) => {
+            out.extend_from_slice(s.as_bytes());
+            Ok(IsNull::No)
+        }
         _ => Err(bad(ty, "text")),
     }
 }
@@ -252,6 +259,13 @@ impl ToSql for P {
                 Type::INT8_ARRAY => {
                     let v: Result<Vec<i64>, _> = items.iter().map(|s| s.trim().parse::<i64>()).collect();
                     v?.to_sql(ty, out)
+                }
+                _ => Err(bad(ty, "a list of strings")),
+            },
+            P::OptTextArr(items) => match *ty {
+                Type::TEXT_ARRAY | Type::VARCHAR_ARRAY | Type::BPCHAR_ARRAY | Type::NAME_ARRAY => {
+                    let v: Vec<Option<&str>> = items.iter().map(|x| x.as_deref()).collect();
+                    v.to_sql(ty, out)
                 }
                 _ => Err(bad(ty, "a list of strings")),
             },

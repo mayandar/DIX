@@ -11,6 +11,7 @@ pub mod i18n;
 pub mod jsonx;
 pub mod mcp;
 pub mod ogc;
+pub mod schema;
 pub mod settings;
 pub mod sql;
 pub mod web;

@@ -144,7 +144,11 @@ impl McpServer {
         {
             return Ok(text.clone());
         }
-        let value = self.tools.call(name, args).await.map_err(|e| format!("Error executing tool {name}: {e}"))?;
+        // as the Python SDK: argument errors are explained, a failure inside the tool is not
+        let value = self.tools.call(name, args).await.map_err(|e| {
+            tracing::warn!("tool {name} failed: {e}");
+            format!("Error executing tool {name}")
+        })?;
         let text = jsonx::to_text(value, *self.max_chars_for.get(name).unwrap_or(&self.max_chars));
         if use_cache {
             let mut c = self.cache.lock().unwrap();

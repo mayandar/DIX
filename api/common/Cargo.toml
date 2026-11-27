@@ -17,6 +17,7 @@ form_urlencoded.workspace = true
 futures.workspace = true
 hex.workspace = true
 jsonwebtoken.workspace = true
+regex.workspace = true
 postgres-types.workspace = true
 reqwest.workspace = true
 rust_decimal.workspace = true
