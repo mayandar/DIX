@@ -1,0 +1,895 @@
+<!DOCTYPE html>
+<!-- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+     Description: Single-page dashboard markup (dix, served by dix-dash on
+     port 9000): filter panels, map, charts, reports UI, token dialog; loads
+     libraries and the app scripts. -->
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Disaster Damages Dashboard</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="icon" type="image/x-icon" href="/favicon.ico?v=5">
+
+<!-- OpenLayers -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@8.2.0/ol.css">
+<script src="https://cdn.jsdelivr.net/npm/ol@8.2.0/dist/ol.js"></script>
+
+<!-- Chart.js -->
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+<!-- zoom and pan of the Time Series chart (hammer.js: touch pinch and drag) -->
+<script src="https://cdn.jsdelivr.net/npm/hammerjs@2.0.8/hammer.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-zoom@2.0.1/dist/chartjs-plugin-zoom.min.js"></script>
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<div class="layout" id="dashboardLayout">
+
+  <!-- ===== LEFT: FILTER PANEL (TREES) ===== -->
+  <aside class="filters-panel" id="filtersPanel">
+
+    <h3 class="filter-section-title" data-i18n="targets">Targets</h3>
+
+    <div class="filter-block">
+      <div class="target-list" id="targetList">
+        <label class="target-option"><input type="radio" name="target" value="sectors"> <span data-i18n="target_sectors">Sectors</span> <span class="target-hint" data-i18n="target_sectors_hint">(disruption, days)</span></label>
+        <label class="target-option"><input type="radio" name="target" value="assets"> <span data-i18n="target_assets">Assets</span></label>
+        <label class="target-option"><input type="radio" name="target" value="human"> <span data-i18n="target_human">Human Effect</span></label>
+        <label class="target-option"><input type="radio" name="target" value="economic"> <span data-i18n="target_economic">Total Economic Damage</span></label>
+        <label class="target-option" title="Zhao et al. (2024) Disaster Severity Index - a weighted composite of affected population, deaths/missing, crop and housing damage, and direct economic loss, Max-Min normalized across the current results"><input type="radio" name="target" value="dsi" checked> <span data-i18n="target_dsi">Disaster Severity Index</span> <a href="https://doi.org/10.1016/j.ecolind.2024.112497" target="_blank" rel="noopener" class="target-source-link" title="Zhao et al. (2024), Ecological Indicators 166, 112497 - opens in a new tab" data-i18n="target_dsi_source">[source]</a></label>
+      </div>
+    </div>
+
+    <div class="filter-block filter-block--scroll" id="sectorBlock" hidden>
+      <div id="sectorTree" class="tree"></div>
+    </div>
+
+    <div class="filter-block filter-block--scroll" id="assetBlock" hidden>
+      <div id="assetList" class="asset-list">
+        <p class="hint" data-i18n="select_sector_hint">Select a sector to list assets.</p>
+      </div>
+    </div>
+
+    <div class="filter-block filter-block--scroll" id="humanEffectBlock" hidden>
+      <div id="humanEffectTree" class="tree"></div>
+    </div>
+
+    <div class="filter-block" id="economicBlock" hidden>
+      <div class="target-list">
+        <label class="target-option"><input type="radio" name="currency" value="usd" checked> <span data-i18n="currency_usd">USD</span></label>
+        <label class="target-option"><input type="radio" name="currency" value="lcu"> <span data-i18n="currency_lcu">Local Currency (LCU)</span></label>
+      </div>
+      <p class="hint" data-i18n="filtered_by_hint">Filtered by Hazards/Geography/Date below.</p>
+    </div>
+
+    <div class="filter-block" id="targetNoSubpanelHint">
+      <p class="hint" data-i18n="filtered_by_hint">Filtered by Hazards/Geography/Date below.</p>
+    </div>
+
+    <h3 class="filter-section-title" data-i18n="options">Options</h3>
+
+    <div class="filter-block filter-block--scroll">
+      <p class="hint" data-i18n="hazards">Hazards</p>
+      <div id="hipsTree" class="tree"></div>
+    </div>
+
+    <div class="filter-block filter-block--scroll">
+      <!-- The icon picks the geography on the map (geopick.js): draw a shape or click units. -->
+      <div class="hint-row">
+        <p class="hint" data-i18n="geography">Geography</p>
+        <button type="button" id="geoPickBtn" class="geo-pick-btn" aria-pressed="false" data-i18n-title="geo_pick_open" title="Select the geography on the map">
+          <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M9 4v14M15 6v14" fill="none" stroke="currentColor" stroke-width="1.2"/><circle cx="16.5" cy="11" r="3.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="2 1.4"/></svg>
+        </button>
+      </div>
+      <input type="search" id="geoSearchInput" class="search-input" data-i18n-placeholder="geography_search_placeholder" placeholder="Filter geography…" autocomplete="off" aria-label="Filter geography">
+      <div id="geoTree" class="tree"></div>
+    </div>
+
+    <div class="filter-block">
+      <div class="date-range-inputs">
+        <label for="dateFromInput" data-i18n="from">From</label>
+        <input type="text" id="dateFromInput" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+        <label for="dateToInput" data-i18n="to">To</label>
+        <input type="text" id="dateToInput" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+      </div>
+    </div>
+
+    <div class="filter-block">
+      <button id="resetFiltersBtn" class="btn-secondary" data-i18n="reset">Reset</button>
+    </div>
+  </aside>
+
+  <!-- ===== TOP: RESULTS TOP BAR - #1 totalization controls, #2 Reports
+       button (spans both the map and charts columns, above them). ===== -->
+  <div class="results-top-bar" id="resultsTopBar">
+    <div class="rtb-totals">
+      <span class="rtb-title" data-i18n="totalization">Totalization</span>
+      <div class="rtb-field">
+        <label for="hazardLevelSelect" data-i18n="hips">HIPS</label>
+        <select id="hazardLevelSelect">
+          <option value="" data-i18n="none_option">(none)</option>
+          <option value="1" data-i18n="hz_type">Type</option>
+          <option value="2" data-i18n="hz_cluster">Cluster</option>
+          <option value="3" data-i18n="hz_specific">Specific Hazard</option>
+        </select>
+      </div>
+      <div class="rtb-field">
+        <label for="geoLevelSelect" data-i18n="geographic_levels">Geographic levels</label>
+        <select id="geoLevelSelect">
+          <option value="" data-i18n="none_option">(none)</option>
+        </select>
+      </div>
+      <div class="rtb-field">
+        <label for="temporalBucketSelect" data-i18n="temporality">Temporality</label>
+        <select id="temporalBucketSelect">
+          <option value="" data-i18n="none_option">(none)</option>
+          <optgroup label="Period" data-i18n-label="tb_period">
+            <option value="year" data-i18n="tb_year">Year</option>
+            <option value="year_month" data-i18n="tb_year_month">Year-Month</option>
+            <option value="year_month_day" data-i18n="tb_year_month_day">Year-Month-Day</option>
+          </optgroup>
+          <optgroup label="Seasons" data-i18n-label="tb_seasons">
+            <option value="decade" data-i18n="tb_decade">Decade (10-year)</option>
+            <option value="quinquennium" data-i18n="tb_quinquennium">Quinquennium (5-year)</option>
+            <option value="quarterly" data-i18n="tb_quarterly">Quarterly (3-month)</option>
+            <option value="monthly" data-i18n="tb_monthly">Monthly</option>
+            <option value="pentad" data-i18n="tb_pentad">5-Day (pentad)</option>
+            <option value="day_of_year" data-i18n="tb_day_of_year">1-Day (day of year)</option>
+          </optgroup>
+        </select>
+      </div>
+      <!-- AI Prompt hidden until an AI provider key is affordable: remove `hidden` to bring it back
+           (also the "ai" step in tutorial.js). -->
+      <div class="rtb-field rtb-field--prompt" hidden>
+        <label for="aiPromptInput" data-i18n="ai_prompt_label">AI Prompt</label>
+        <input type="text" id="aiPromptInput" data-i18n-placeholder="ai_prompt_placeholder" placeholder="Ask in natural language…" autocomplete="off">
+        <span class="rtb-ai-message" id="aiPromptMessage" hidden></span>
+      </div>
+      <!-- Second variable: a Reference dataset with values in the selected region(s)
+           (Reference /ref/v1/regions/{reg}/references). Picking one turns the map into a
+           bivariate choropleth (target x reference) and adds it on a second chart axis. -->
+      <div class="rtb-field rtb-field--ref">
+        <label for="refVariableSelect" data-i18n="ref_variable_label">Reference</label>
+        <select id="refVariableSelect">
+          <option value="" data-i18n="none_option">(none)</option>
+        </select>
+        <label for="refYearSelect" class="visually-hidden" data-i18n="ref_year_label">Reference year</label>
+        <select id="refYearSelect" hidden></select>
+        <span class="rtb-ref-message" id="refMessage" hidden></span>
+      </div>
+    </div>
+    <!-- AI answer (Reports POST /rpt/v1/ai/ask: the model answers with the DIX MCP tools and may
+         return a dashboard view, applied here). Opened by the AI Prompt, closed with x or Escape. -->
+    <section id="aiPanel" class="ai-panel" hidden aria-labelledby="aiPanelTitle">
+      <header class="ai-panel-head">
+        <h2 id="aiPanelTitle" data-i18n="ai_answer">AI answer</h2>
+        <label for="aiProviderSelect" class="ai-provider-label" data-i18n="ai_provider">Model</label>
+        <select id="aiProviderSelect" class="lang-select"></select>
+        <button type="button" id="aiCopyBtn" class="btn-secondary" data-i18n="ai_copy">Copy</button>
+        <button type="button" id="aiCloseBtn" class="ai-close" aria-label="Close" title="Close">×</button>
+      </header>
+      <p class="ai-question" id="aiQuestion"></p>
+      <div class="ai-body" id="aiBody" aria-live="polite"></div>
+      <p class="ai-view-note" id="aiViewNote" hidden></p>
+      <section class="ai-query" id="aiQuery" hidden>
+        <h3 data-i18n="ai_query">Query</h3>
+        <dl id="aiQueryList"></dl>
+      </section>
+      <section class="ai-results" id="aiResults" hidden>
+        <h3 id="aiResultsTitle"></h3>
+        <div class="ai-results-scroll"><table class="rt-table"><thead id="aiResultsHead"></thead><tbody id="aiResultsBody"></tbody></table></div>
+        <button type="button" id="aiResultsGo" class="btn-secondary" data-i18n="ai_results_go">See all results in the dashboard</button>
+      </section>
+      <details class="ai-tools" id="aiTools" hidden><summary id="aiToolsSummary"></summary><ol id="aiToolsList"></ol></details>
+      <p class="ai-meta" id="aiMeta"></p>
+    </section>
+    <!-- Shown while any results-area fetch (map/charts/table) is in
+         flight - see app.js's showLoading()/hideLoading(). A full-screen,
+         centered overlay (not an inline indicator) deliberately blocks
+         interaction with the rest of the tool for that span - filter/
+         totalization changes made mid-fetch used to queue up against
+         data that was already stale by the time it rendered (see
+         mapRefreshToken/chartsRefreshToken/tableRefreshToken); this
+         makes "a fetch is in flight" visibly obvious rather than
+         something only noticeable after the fact. -->
+    <div class="loading-overlay" id="resultsLoading" hidden aria-live="polite">
+      <div class="loading-overlay-box">
+        <span class="rtb-spinner"></span>Loading…
+      </div>
+    </div>
+    <!-- #reportsNavHeader is relocated here (its at-rest home) in normal
+         mode, and to the top of #reportsCenter (left column) in Reports
+         mode - see reports.js. -->
+    <div class="reports-nav-header" id="reportsNavHeader">
+      <!-- Settings menu - Login (stubbed, see initSetupMenu()), Region,
+           Language, Theme, and the app version, consolidated under one
+           gear icon rather than loose top-bar controls. Travels with the
+           rest of #reportsNavHeader between normal/Reports mode, same as
+           before. -->
+      <div class="setup-menu-dropdown" id="setupMenu">
+        <button type="button" id="setupMenuBtn" class="theme-toggle-btn" title="Settings" aria-label="Settings">⚙️</button>
+        <div id="setupMenuPanel" class="reports-dropdown-panel setup-menu-panel" hidden>
+          <div class="setup-menu-row">
+            <button type="button" id="loginBtn" class="btn-secondary" data-i18n="login">Login</button>
+          </div>
+          <!-- Regions: one or several, analysed together (Damages takes reg_id=ETH,KEN). -->
+          <div class="setup-menu-row">
+            <label for="regionPickerBtn" data-i18n="regions">Regions</label>
+            <button type="button" id="regionPickerBtn" class="lang-select region-picker-btn"
+                    aria-expanded="false" aria-controls="regionPicker"></button>
+          </div>
+          <div id="regionPicker" class="region-picker" hidden>
+            <input type="search" id="regionSearch" class="region-search" data-i18n-placeholder="regions_search"
+                   placeholder="Search regions" aria-label="Search regions">
+            <div id="regionList" class="region-list" role="group" aria-label="Regions"></div>
+            <p id="regionMessage" class="region-message" hidden></p>
+            <div class="region-picker-actions">
+              <span id="regionCount" class="region-count"></span>
+              <button type="button" id="regionClearBtn" class="btn-secondary" data-i18n="regions_clear">Clear</button>
+              <button type="button" id="regionApplyBtn" class="btn-primary" data-i18n="regions_apply">Apply</button>
+            </div>
+          </div>
+          <div class="setup-menu-row">
+            <label for="languageSelect" data-i18n="language">Language</label>
+            <select id="languageSelect" class="lang-select" aria-label="Language" title="Language">
+              <option value="en">EN</option>
+              <option value="es">ES</option>
+            </select>
+          </div>
+          <div class="setup-menu-row">
+            <label for="themeToggleBtn" data-i18n="theme">Theme</label>
+            <button type="button" id="themeToggleBtn" class="theme-toggle-btn" title="Toggle day/night">🌙</button>
+          </div>
+          <div class="setup-menu-version" id="appVersionLabel">DIX Analytics v0.1</div>
+        </div>
+      </div>
+      <!-- Not i18n-tagged: reports.js overwrites this button's own
+           textContent directly (enterReportsMode()/exitReportsMode()),
+           independent of any static translation pass - the Reports
+           screen isn't part of this i18n pass yet (see i18n.js). -->
+      <button type="button" id="backToDashboardBtn" class="btn-secondary" hidden>&larr; Back to Query</button>
+      <button type="button" id="reportsToggleBtn" class="reports-toggle-btn">📄 Reports</button>
+    </div>
+  </div>
+
+  <!-- ===== CENTER: MAP ===== -->
+  <main class="main-panel" id="mainPanel">
+    <div id="map" class="map"></div>
+    <div id="mapControls" class="map-controls">
+      <div class="map-box-header">
+        <span class="map-box-title" data-i18n="map_classification">Classification</span>
+        <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide">&#9662;</button>
+      </div>
+      <div class="map-box-body">
+        <!-- Dasymetric hexagon layers (Dasymetric service, app.js initDsmLayerList()): the map's
+             values spread over H3 hexagons by land cover instead of filling the admin units -->
+        <div class="map-control-field" id="mapDsmField">
+          <label for="mapDsmSelect" data-i18n="map_dsm_layer" data-i18n-title="map_dsm_layer_t"
+                 title="Spread the values over H3 hexagons by land cover">Dasymetric</label>
+          <select id="mapDsmSelect">
+            <option value="" data-i18n="map_dsm_none">Admin units</option>
+          </select>
+        </div>
+        <div class="map-control-field">
+          <label for="mapClassificationSelect" data-i18n="map_classification">Classification</label>
+          <select id="mapClassificationSelect">
+            <option value="quantile" data-i18n="map_class_quantile">Quantile (Equal Frequency)</option>
+            <option value="jenks" selected data-i18n="map_class_jenks">Natural Breaks (Jenks)</option>
+            <option value="geometric" data-i18n="map_class_geometric">Geometric</option>
+            <option value="arithmetic" data-i18n="map_class_arithmetic">Arithmetic</option>
+          </select>
+        </div>
+        <div class="map-control-field">
+          <label for="mapClassesInput" data-i18n="map_ranges">Ranges</label>
+          <input type="number" id="mapClassesInput" min="3" max="7" value="5">
+        </div>
+        <div class="map-control-field">
+          <label for="mapColorInput" data-i18n="map_color">Color</label>
+          <input type="color" id="mapColorInput" value="#006837">
+        </div>
+        <div class="map-control-field">
+          <label for="mapTransparencyInput" data-i18n="map_transparency">Transparency</label>
+          <input type="range" id="mapTransparencyInput" min="0" max="90" step="5" value="0">
+          <span id="mapTransparencyValue" class="map-range-value">0%</span>
+        </div>
+      </div>
+    </div>
+    <div id="mapLayersBox" class="map-layers-box">
+      <div class="map-box-header">
+        <span class="map-box-title" data-i18n="map_layers">Layers</span>
+        <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide">&#9662;</button>
+      </div>
+      <div class="map-box-body">
+        <div class="map-layers-section-title" data-i18n="map_haz_events">Hazardous Events</div>
+        <div id="hazEventsList" class="map-layers-list">
+          <p class="hint" data-i18n="loading">Loading…</p>
+        </div>
+      </div>
+    </div>
+    <!-- Background map (map.js BASE_MAPS); the zoom buttons sit just above it, bottom left -->
+    <div id="mapBaseBox" class="map-base-box">
+      <label for="mapBaseSelect" data-i18n="map_base">Base map</label>
+      <select id="mapBaseSelect"></select>
+    </div>
+    <button type="button" id="spaMapBtn" class="tsa-open-btn spa-map-btn" data-i18n-title="spa_open" title="Spatial analysis">
+      <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 7l11-2M6 7l6 11M17 5l-5 13" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="7" r="2.6" fill="currentColor"/><circle cx="17" cy="5" r="2.6" fill="currentColor"/><circle cx="12" cy="18" r="2.6" fill="currentColor"/></svg>
+    </button>
+    <!-- Geography from the map (geopick.js): the level's boundaries, shapes to draw, the units matched. -->
+    <div id="geoPickBar" class="geo-pick-bar" hidden>
+      <div class="geo-pick-head">
+        <strong data-i18n="geo_pick_title">Geography from the map</strong>
+        <span id="geoPickLevel" class="geo-pick-level"></span>
+      </div>
+      <div class="geo-pick-tools" role="group">
+        <button type="button" data-tool="click" data-i18n-title="geo_pick_t_click" title="Click units to add or remove them">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M6 3l12 9-5.5 1 3.5 7-2.5 1.2-3.5-7L6 18z" fill="currentColor"/></svg></button>
+        <button type="button" data-tool="circle" data-i18n-title="geo_pick_t_circle" title="Circle: drag from the centre">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button type="button" data-tool="square" data-i18n-title="geo_pick_t_square" title="Square: drag from the centre">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="4.5" y="4.5" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"/></svg></button>
+        <button type="button" data-tool="polygon" data-i18n-title="geo_pick_t_polygon" title="Free polygon: click the corners, double-click to finish; hold Shift to draw freehand">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M4 9l7-5 9 4-3 11-10-1z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg></button>
+        <button type="button" id="geoPickClearBtn" class="geo-pick-text" data-i18n="geo_pick_clear">Clear</button>
+        <button type="button" id="geoPickDoneBtn" class="geo-pick-text geo-pick-done" data-i18n="geo_pick_done">Done</button>
+      </div>
+      <div id="geoPickInfo" class="geo-pick-info"></div>
+    </div>
+    <div id="mapLegend" class="map-legend"></div>
+    <div id="ogcUrlBox" class="ogc-url-box">
+      <label for="ogcUrlInput" data-i18n="ogc_url_label">OGC API Features URL (CQL2 filter)</label>
+      <div class="ogc-url-row">
+        <input type="text" id="ogcUrlInput" readonly>
+        <button type="button" id="ogcUrlCopyBtn" title="Copy URL" data-i18n="copy" data-i18n-title="copy_url">Copy</button>
+        <a id="ogcUrlOpenLink" class="ogc-url-open" href="#" target="_blank" rel="noopener" title="Open in new tab" data-i18n="open" data-i18n-title="open_new_tab">Open</a>
+      </div>
+    </div>
+    <!-- The movable separator between the map and the graphs (layout.js): dragged, or
+         moved with the arrow keys, it gives either side the room its own tools need;
+         a double click puts it back. -->
+    <div id="paneSplitter" class="pane-splitter" role="separator" aria-orientation="vertical" tabindex="0"
+         data-i18n-title="splitter_title" title="Drag to resize the map and the graphs; double click to reset"><span></span></div>
+  </main>
+
+  <!-- ===== RIGHT: CHARTS ===== -->
+  <aside class="charts-panel" id="chartsPanel">
+    <!-- How many records the current query matches; the link swaps the
+         charts for a paged table of those records (and back). The map is
+         never touched. See app.js's refreshRecords(). -->
+    <div class="records-bar" id="recordsBar">
+      <span id="recordsCount"></span>
+      <a href="#" id="recordsShowLink" data-i18n="records_show">Show records</a>
+      <a href="#" id="recordsBackLink" data-i18n="records_back" hidden>Back to charts</a>
+      <!-- every stored detail of the matching records as an Excel workbook (Damages .../records.xlsx) -->
+      <a href="#" id="recordsDownloadLink" data-i18n="records_download" hidden>Download Excel</a>
+      <span id="recordsDownloadMsg" class="records-download-msg"></span>
+    </div>
+    <div class="chart-card records-card" id="recordsCard">
+      <div class="records-wrap">
+        <table class="rt-table">
+          <thead id="recordsHead"></thead>
+          <tbody id="recordsBody"></tbody>
+        </table>
+      </div>
+      <div class="rt-pager">
+        <button type="button" id="recordsPrevBtn" class="btn-secondary" disabled data-i18n="pager_prev">&larr; Prev</button>
+        <span id="recordsPageInfo" class="rt-page-info"></span>
+        <button type="button" id="recordsNextBtn" class="btn-secondary" disabled data-i18n="pager_next">Next &rarr;</button>
+      </div>
+    </div>
+    <!-- data-focus: the card gets a button (layout.js) that gives it the whole graphs
+         column, where the graph's own tools have room; pressed again, the others return. -->
+    <!-- The icon right of the chart title (placed by charts.js) opens the spatial
+         analysis window (#spaPanel, spatial.js); so does the map's own button. -->
+    <div class="chart-card sp-card" data-focus="geography">
+      <canvas id="chartBySector"></canvas>
+      <button type="button" id="spaOpenBtn" class="tsa-open-btn" data-i18n-title="spa_open" title="Spatial analysis" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 7l11-2M6 7l6 11M17 5l-5 13" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="7" r="2.6" fill="currentColor"/><circle cx="17" cy="5" r="2.6" fill="currentColor"/><circle cx="12" cy="18" r="2.6" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <!-- The icon right of the chart title opens the multi-hazard analysis window
+         (#mhaPanel, multihazard.js); its graph (#mhaView) takes the card while it is open. -->
+    <div class="chart-card mh-card" data-focus="hazard">
+      <canvas id="chartByHazard"></canvas>
+      <div id="mhaView" class="mha-view" hidden></div>
+      <button type="button" id="mhaOpenBtn" class="tsa-open-btn" data-i18n-title="mha_open" title="Multi-hazard analysis" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 6l6 5 6-5M12 11v7M12 18l-5-2M12 18l5-2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="6" r="2.4" fill="currentColor"/><circle cx="18" cy="6" r="2.4" fill="currentColor"/><circle cx="12" cy="11" r="2.4" fill="currentColor"/><circle cx="12" cy="18.5" r="2.4" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <!-- The icon right of the chart title (placed by charts.js) opens the Time
+         Series analysis window (#tsaPanel, tsanalysis.js). -->
+    <div class="chart-card ts-card" data-focus="timeseries">
+      <canvas id="chartTimeseries"></canvas>
+      <!-- Zoom of the time axis (charts.js): the wheel or a pinch zooms, dragging pans. -->
+      <div class="ts-zoom" role="group" data-i18n-title="ts_zoom_hint" title="Wheel or pinch to zoom, drag to pan">
+        <button type="button" data-zoom="in" data-i18n-title="ts_zoom_in" title="Zoom in">+</button>
+        <button type="button" data-zoom="out" data-i18n-title="ts_zoom_out" title="Zoom out">&minus;</button>
+        <button type="button" data-zoom="reset" data-i18n-title="ts_zoom_reset" title="Whole period">&#8634;</button>
+      </div>
+      <button type="button" id="tsaOpenBtn" class="tsa-open-btn" data-i18n-title="tsa_open" title="Analyse the time series" hidden>
+        <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M3 3v18h18" fill="none" stroke="currentColor" stroke-width="2"/><path d="M6 15l4-5 3 3 3-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M16 8l4-3" fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="2 2"/></svg>
+      </button>
+    </div>
+    <!-- Paginated results table - replaced the fixed "Top Geographies"
+         bar chart; now reflects whichever totalization control (Hazard/
+         Geography/Temporal) was most recently changed, defaulting to
+         Geography (leaf level) to match the original chart's default
+         appearance when none has been touched yet. See app.js's
+         refreshResultsTable(). -->
+    <div class="chart-card results-table-card" data-focus="table">
+      <div class="rt-header"><span class="rt-title" id="resultsTableTitle" data-i18n="top_geographies">Top Geographies</span></div>
+      <div class="rt-table-wrap">
+        <!-- <thead> is built dynamically in app.js's refreshResultsTable() -
+             one column per active totalization (the API's own `columns`
+             list) plus a value column labeled with the current target
+             variable (metric), rather than a fixed 2-column header. -->
+        <table class="rt-table">
+          <thead id="resultsTableHead"></thead>
+          <tbody id="resultsTableBody"></tbody>
+        </table>
+      </div>
+      <div class="rt-pager">
+        <button type="button" id="resultsTablePrevBtn" class="btn-secondary" disabled data-i18n="pager_prev">&larr; Prev</button>
+        <span id="resultsTablePageInfo" class="rt-page-info"></span>
+        <button type="button" id="resultsTableNextBtn" class="btn-secondary" disabled data-i18n="pager_next">Next &rarr;</button>
+      </div>
+    </div>
+  </aside>
+
+</div>
+
+<!-- ===== REPORTS LAYOUT (hidden until "Reports" is toggled on) =====
+     #mainPanel and #chartsPanel are MOVED here (not cloned) so the
+     live OpenLayers map / Chart.js instances keep running - reports.js
+     relocates them back to #dashboardLayout on exit. A 2-row grid, same
+     pattern as #dashboardLayout: #reportsTopBar spans row 1 across every
+     column; row 2 is analysis brief (query description + map + graphs,
+     reduced) | report design (editable tree) | preliminary report
+     preview (rendered, export/share). -->
+<div class="layout reports-layout" id="reportsLayout" hidden>
+
+  <!-- ===== TOP: back-to-query + New/Open Report, References, Functions ===== -->
+  <div class="reports-top-bar" id="reportsTopBar">
+    <!-- #reportsNavHeader (Back to Query + the dashboard's own "Reports"
+         entry button) is relocated here (see reports.js) - its at-rest
+         home outside Reports mode is #resultsTopBar. -->
+    <div class="reports-menu-bar" id="reportsMenuBar">
+      <button type="button" id="newReportBtn" class="reports-menu-btn">+ New Report</button>
+      <div class="reports-dropdown">
+        <button type="button" id="openReportBtn" class="reports-menu-btn">Open Report ▾</button>
+        <div id="reportsListDropdown" class="reports-dropdown-panel" hidden>
+          <input type="text" id="reportsListSearch" class="search-input" placeholder="Search reports…">
+          <div id="reportsList" class="tree"></div>
+        </div>
+      </div>
+      <button type="button" id="newReferenceBtn" class="reports-menu-btn">References</button>
+      <button type="button" id="newFunctionBtn" class="reports-menu-btn">Functions</button>
+      <span id="currentReportInfo" hidden class="hint">Open: <strong id="currentReportTitle"></strong></span>
+    </div>
+  </div>
+
+  <!-- ===== LEFT: ANALYSIS BRIEF - query description, then MAP (reduced, upper) + GRAPHS (lower) ===== -->
+  <aside class="main-panel reports-center" id="reportsCenter">
+    <div class="reports-query-brief" id="reportsQueryBrief"></div>
+  </aside>
+
+  <!-- ===== CENTER: REPORT DESIGN - viewer (report tree, editable in place) ===== -->
+  <aside class="charts-panel report-viewer" id="reportViewer">
+    <p class="hint">Choose "New Report" or "Open Report" to begin, or manage References/Functions directly.</p>
+  </aside>
+
+  <!-- ===== RIGHT: PRELIMINARY REPORT PREVIEW (rendered maps/charts, export/share) ===== -->
+  <aside class="charts-panel report-preview" id="reportPreview">
+    <div class="rp-header">
+      <h3 class="rp-header-title" id="reportPreviewTitle" hidden>Preliminary Report</h3>
+      <div class="rp-header-actions">
+        <button type="button" id="reportShareBtn" class="rv-add-btn" disabled>Share</button>
+        <button type="button" id="reportExportBtn" class="rv-add-btn" disabled>Export</button>
+      </div>
+    </div>
+    <div id="reportPreviewBody">
+      <p class="hint">Open a report to see its preview here.</p>
+    </div>
+  </aside>
+
+</div>
+
+<dialog id="tokenDialog" class="token-dialog">
+  <form method="dialog" class="rv-form">
+    <strong>Access token</strong>
+    <p id="tokenDialogMessage" class="hint"></p>
+    <p class="hint">Paste a JWT or API key issued with <code>dix-token</code>. It is kept in this browser
+      only and shared with the embedded Reference module.</p>
+    <input id="tokenInput" autocomplete="off" spellcheck="false">
+    <div class="rv-form-actions">
+      <button value="save" class="rv-save">Save</button>
+      <button value="clear" class="rv-cancel">Remove token</button>
+      <button value="cancel" class="rv-cancel">Cancel</button>
+    </div>
+  </form>
+</dialog>
+
+<!-- Time Series analysis: a floating, draggable window (tsanalysis.js) in three
+     steps, one tab each: View (how the series is shown), Patterns (one analysis
+     pattern at a time) and Forecast (forecasting models). Each control with
+     data-opt sets one analysis option; the chart redraws without querying again,
+     except the Temporality, which mirrors the query's. -->
+<div id="tsaPanel" class="tsa-panel" hidden role="dialog" aria-labelledby="tsaTitle">
+  <div class="tsa-head" id="tsaHead">
+    <span id="tsaTitle" data-i18n="tsa_title">Time series analysis</span>
+    <button type="button" id="tsaCloseBtn" class="tsa-close" aria-label="Close">&times;</button>
+  </div>
+  <div class="tsa-tabs" role="tablist">
+    <button type="button" role="tab" data-tab="view" class="active"><b>1</b> <span data-i18n="tsa_tab_view">View</span></button>
+    <button type="button" role="tab" data-tab="patterns"><b>2</b> <span data-i18n="tsa_tab_patterns">Patterns</span></button>
+    <button type="button" role="tab" data-tab="forecast"><b>3</b> <span data-i18n="tsa_tab_forecast">Forecast</span></button>
+    <button type="button" role="tab" data-tab="reference"><b>4</b> <span data-i18n="tsa_tab_reference">Reference</span></button>
+  </div>
+  <div class="tsa-body">
+    <!-- 1. View: what the chart shows -->
+    <section data-tab-body="view">
+      <fieldset>
+        <legend data-i18n="tsa_periods_title">Periods</legend>
+        <label><span data-i18n="temporality">Temporality</span> <select id="tsaTemporality"></select></label>
+        <div class="tsa-row">
+          <label><span data-i18n="tsa_regroup">Regroup into</span>
+            <select id="tsaRegroup" data-opt="regroup">
+              <option value="" data-i18n="tsa_as_queried">(as queried)</option>
+              <option value="year_month" data-i18n="tsa_kind_year_month">Year-Month</option>
+              <option value="year" data-i18n="tsa_kind_year">Year</option>
+              <option value="quinquennium" data-i18n="tsa_kind_quinquennium">Quinquennium</option>
+              <option value="decade" data-i18n="tsa_kind_decade">Decade</option>
+            </select></label>
+          <label><span data-i18n="tsa_by">by</span>
+            <select id="tsaRegroupFn" data-opt="regroupFn">
+              <option value="sum" data-i18n="tsa_fn_sum">sum</option>
+              <option value="mean" data-i18n="tsa_fn_mean">mean</option>
+              <option value="max" data-i18n="tsa_fn_max">maximum</option>
+              <option value="min" data-i18n="tsa_fn_min">minimum</option>
+              <option value="count" data-i18n="tsa_fn_count">periods with values</option>
+            </select></label>
+        </div>
+        <label><span data-i18n="tsa_span">Show</span>
+          <select id="tsaSpan" data-opt="span">
+            <option value="0" data-i18n="tsa_span_all">all periods</option>
+            <option value="12" data-i18n="tsa_span_12">the last 12</option>
+            <option value="24" data-i18n="tsa_span_24">the last 24</option>
+            <option value="60" data-i18n="tsa_span_60">the last 60</option>
+            <option value="120" data-i18n="tsa_span_120">the last 120</option>
+          </select></label>
+        <label><span data-i18n="tsa_gaps">Periods without data</span>
+          <select id="tsaGaps" data-opt="gaps">
+            <option value="blank" data-i18n="tsa_gaps_blank">blank (a gap in the line)</option>
+            <option value="zero" data-i18n="tsa_gaps_zero">as 0</option>
+          </select></label>
+      </fieldset>
+      <fieldset>
+        <legend data-i18n="tsa_series_title">Series</legend>
+        <label class="tsa-check"><input type="checkbox" data-opt="combine"> <span data-i18n="tsa_combine">Combine the series into one total</span></label>
+        <div class="tsa-row">
+          <label><span data-i18n="tsa_values">Values</span>
+            <select data-opt="transform">
+              <option value="none" data-i18n="tsa_tf_none">As they are</option>
+              <option value="cumulative" data-i18n="tsa_tf_cumulative">Cumulative</option>
+              <option value="moving_average" data-i18n="tsa_tf_moving_average">Moving average</option>
+              <option value="difference" data-i18n="tsa_tf_difference">Change from previous period</option>
+              <option value="pct_change" data-i18n="tsa_tf_pct_change">% change from previous period</option>
+              <option value="share" data-i18n="tsa_tf_share">% of the total</option>
+              <option value="index" data-i18n="tsa_tf_index">Index (mean = 100)</option>
+              <option value="zscore" data-i18n="tsa_tf_zscore">Standardized (z-score)</option>
+            </select></label>
+          <label><span data-i18n="tsa_window">window</span> <input type="number" id="tsaWindow" data-opt="window" min="2" max="60" step="1"></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend data-i18n="tsa_chart_title">Chart</legend>
+        <div class="tsa-row">
+          <label><span data-i18n="tsa_chart_type">Type</span>
+            <select data-opt="chartType">
+              <option value="line" data-i18n="tsa_ct_line">Lines</option>
+              <option value="area" data-i18n="tsa_ct_area">Areas</option>
+              <option value="bar" data-i18n="tsa_ct_bar">Bars</option>
+              <option value="stacked" data-i18n="tsa_ct_stacked">Stacked bars</option>
+            </select></label>
+          <label class="tsa-check"><input type="checkbox" data-opt="log"> <span data-i18n="tsa_log">Logarithmic scale</span></label>
+        </div>
+      </fieldset>
+      <fieldset>
+        <legend data-i18n="tsa_summary">Summary</legend>
+        <div id="tsaStats" class="tsa-stats"></div>
+      </fieldset>
+    </section>
+
+    <!-- 2. Patterns: one analysis pattern at a time -->
+    <section data-tab-body="patterns" hidden>
+      <p class="tsa-intro" data-i18n="tsa_patterns_intro">Choose a pattern to look for in the series: the chart draws it and the result is read below.</p>
+      <div class="tsa-seg" role="group">
+        <button type="button" data-pattern="trend" data-i18n="tsa_p_trend" data-i18n-title="tsa_p_trend_t">Trend</button>
+        <button type="button" data-pattern="seasonality" data-i18n="tsa_p_seasonality" data-i18n-title="tsa_p_seasonality_t">Seasonality</button>
+        <button type="button" data-pattern="cyclical" data-i18n="tsa_p_cyclical" data-i18n-title="tsa_p_cyclical_t">Cyclical</button>
+        <button type="button" data-pattern="noise" data-i18n="tsa_p_noise" data-i18n-title="tsa_p_noise_t">Noise</button>
+        <button type="button" data-pattern="stationarity" data-i18n="tsa_p_stationarity" data-i18n-title="tsa_p_stationarity_t">Stationarity</button>
+      </div>
+      <label id="tsaTrendTypeRow" hidden><span data-i18n="tsa_trend_line">Trend line</span>
+        <select data-opt="trendType">
+          <option value="linear" data-i18n="tsa_tt_linear">straight (least squares)</option>
+          <option value="smooth" data-i18n="tsa_tt_smooth">smoothed (trend + cycle)</option>
+        </select></label>
+      <div class="tsa-note tsa-kind-note"></div>
+      <div id="tsaPatternOut" class="tsa-stats"></div>
+    </section>
+
+    <!-- 3. Forecast: forecasting models -->
+    <section data-tab-body="forecast" hidden>
+      <fieldset>
+        <legend data-i18n="tsa_model_title">Model</legend>
+        <label><span data-i18n="tsa_method">Forecast with</span>
+          <select id="tsaMethod" data-opt="method">
+            <option value="" data-i18n="tsa_m_none">(none)</option>
+            <option value="auto" data-i18n="tsa_m_auto">Automatic (best backtest)</option>
+            <option value="mean" data-i18n="tsa_m_mean">Historical mean</option>
+            <option value="naive" data-i18n="tsa_m_naive">Naive (last value)</option>
+            <option value="drift" data-i18n="tsa_m_drift">Drift (last value + average change)</option>
+            <option value="seasonal_naive" data-i18n="tsa_m_seasonal_naive">Seasonal naive</option>
+            <option value="linear" data-i18n="tsa_m_linear">Linear trend</option>
+            <option value="ses" data-i18n="tsa_m_ses">Exponential smoothing</option>
+            <option value="holt" data-i18n="tsa_m_holt">Holt (damped trend)</option>
+            <option value="holt_winters" data-i18n="tsa_m_holt_winters">Holt-Winters (seasonal)</option>
+          </select></label>
+        <div class="tsa-row">
+          <label><span data-i18n="tsa_horizon">periods ahead</span> <input type="number" id="tsaHorizon" data-opt="horizon" min="1" max="120" step="1"></label>
+          <label><span data-i18n="tsa_level">interval</span>
+            <select id="tsaLevel" data-opt="level">
+              <option value="80">80%</option><option value="90">90%</option><option value="95">95%</option><option value="99">99%</option>
+            </select></label>
+        </div>
+        <div class="tsa-note tsa-kind-note"></div>
+      </fieldset>
+      <div id="tsaForecastOut" class="tsa-stats"></div>
+    </section>
+
+    <!-- 4. Reference: the series against the reference variable (refvar.js) -->
+    <section data-tab-body="reference" hidden>
+      <p class="tsa-intro" data-i18n="tsa_ref_intro">With a reference variable picked: the series per reference, and whether the two move together, at once or one after the other.</p>
+      <fieldset id="tsaRefControls">
+        <legend data-i18n="tsa_ref_title">Series and reference</legend>
+        <div class="tsa-row">
+          <label class="tsa-check"><input type="checkbox" data-opt="refRate"> <span data-i18n="tsa_ref_rate">Series per reference (rate), per</span></label>
+          <select id="tsaRefPer" data-opt="refPer">
+            <option value="1">1</option><option value="100">100</option><option value="1000">1,000</option>
+            <option value="100000">100,000</option><option value="1000000">1,000,000</option>
+          </select>
+        </div>
+        <label class="tsa-check"><input type="checkbox" data-opt="refFit"> <span data-i18n="tsa_ref_fit">Draw what the reference explains (regression)</span></label>
+        <div class="tsa-row">
+          <label><span data-i18n="tsa_ref_basis">Lags read on</span>
+            <select data-opt="refBasis">
+              <option value="level" data-i18n="tsa_ref_b_level">the values</option>
+              <option value="diff" data-i18n="tsa_ref_b_diff">the changes between periods</option>
+            </select></label>
+          <label><span data-i18n="tsa_ref_lag">up to (0 = auto)</span> <input type="number" id="tsaRefLag" data-opt="refLag" min="0" max="60" step="1"></label>
+        </div>
+      </fieldset>
+      <div id="tsaRefOut" class="tsa-stats"></div>
+    </section>
+  </div>
+  <div class="tsa-foot">
+    <button type="button" id="tsaResetBtn" class="btn-secondary" data-i18n="tsa_reset">Reset</button>
+    <button type="button" id="tsaCsvBtn" class="btn-secondary" data-i18n="tsa_csv">Export CSV</button>
+  </div>
+</div>
+
+<!-- Multi-hazard analysis: a floating, draggable window (multihazard.js) over the causal
+     network of the HIPs hazards (dmg.groups_edges) carrying the query's damages, in four
+     steps: Network (the web), Centrality (rankings), Cascade (one hazard's causes and
+     effects) and Flows (type to type). Its graph replaces the By Hazard chart while open. -->
+<div id="mhaPanel" class="tsa-panel" hidden role="dialog" aria-labelledby="mhaTitle">
+  <div class="tsa-head" id="mhaHead">
+    <span id="mhaTitle" data-i18n="mha_title">Multi-hazard analysis</span>
+    <button type="button" id="mhaCloseBtn" class="tsa-close" aria-label="Close">&times;</button>
+  </div>
+  <div class="tsa-tabs" role="tablist">
+    <button type="button" role="tab" data-tab="network" class="active"><b>1</b> <span data-i18n="mha_tab_network">Network</span></button>
+    <button type="button" role="tab" data-tab="centrality"><b>2</b> <span data-i18n="mha_tab_centrality">Centrality</span></button>
+    <button type="button" role="tab" data-tab="cascade"><b>3</b> <span data-i18n="mha_tab_cascade">Cascade</span></button>
+    <button type="button" role="tab" data-tab="flows"><b>4</b> <span data-i18n="mha_tab_flows">Flows</span></button>
+  </div>
+  <div class="tsa-body">
+    <div class="tsa-row">
+      <label><span data-i18n="mha_links">Causal links</span>
+        <select data-opt="links">
+          <option value="all" data-i18n="mha_links_all">all of the catalogue</option>
+          <option value="active" data-i18n="mha_links_active">between hazards with damages</option>
+        </select></label>
+    </div>
+    <div id="mhaNote" class="tsa-note"></div>
+
+    <section data-tab-body="network">
+      <p class="tsa-intro" data-i18n="mha_net_intro">Every specific hazard on a circle, by type and cluster; a line where one can cause another. Circles grow with the query's damages. Hover or click a hazard.</p>
+      <label><span data-i18n="mha_tension">Bundling</span> <input type="range" data-opt="tension" min="0" max="100" step="5"></label>
+      <div id="mhaNetOut" class="tsa-stats"></div>
+    </section>
+
+    <section data-tab-body="centrality" hidden>
+      <p class="tsa-intro" data-i18n="mha_cen_intro">Which hazards hold the network together, and which carry the damages of the hazards they can trigger.</p>
+      <label><span data-i18n="mha_metric">Rank by</span>
+        <select data-opt="metric">
+          <optgroup data-i18n-label="mha_g_network" label="Network">
+            <option value="degree" data-i18n="mha_m_degree">Connections (degree)</option>
+            <option value="out" data-i18n="mha_m_out">Hazards it causes</option>
+            <option value="in" data-i18n="mha_m_in">Hazards that cause it</option>
+            <option value="betweenness" data-i18n="mha_m_betweenness">Betweenness</option>
+            <option value="pagerank" data-i18n="mha_m_pagerank">PageRank</option>
+            <option value="closeness" data-i18n="mha_m_closeness">Closeness</option>
+          </optgroup>
+          <optgroup data-i18n-label="mha_g_damage" label="Damages of the query">
+            <option value="damage" data-i18n="mha_m_damage">Own damages</option>
+            <option value="downstream" data-i18n="mha_m_downstream">Damages downstream</option>
+            <option value="upstream" data-i18n="mha_m_upstream">Damages upstream</option>
+            <option value="driver" data-i18n="mha_m_driver">Driver score</option>
+          </optgroup>
+        </select></label>
+      <div id="mhaCenOut" class="tsa-stats"></div>
+    </section>
+
+    <section data-tab-body="cascade" hidden>
+      <p class="tsa-intro" data-i18n="mha_cas_intro">One hazard: what can cause it (left) and what it can cause (right), step by step, with the damages recorded along the way. Click a hazard to move there.</p>
+      <label><span data-i18n="mha_hazard">Hazard</span> <select id="mhaHazard"></select></label>
+      <div class="tsa-row">
+        <label><span data-i18n="mha_depth">Steps</span>
+          <select data-opt="depth"><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option></select></label>
+      </div>
+      <label><span data-i18n="mha_path_to">Path to</span> <select id="mhaPathTo"></select></label>
+      <div id="mhaCasOut" class="tsa-stats"></div>
+    </section>
+
+    <section data-tab-body="flows" hidden>
+      <p class="tsa-intro" data-i18n="mha_flow_intro">From which type of hazard to which: rows cause, columns are caused. Click a cell to list its links.</p>
+      <label><span data-i18n="mha_flow">Cells show</span>
+        <select data-opt="flow">
+          <option value="links" data-i18n="mha_fl_links">causal links</option>
+          <option value="damage" data-i18n="mha_fl_damage">damages carried</option>
+        </select></label>
+      <div id="mhaFlowOut" class="tsa-stats"></div>
+    </section>
+  </div>
+  <div class="tsa-foot">
+    <button type="button" id="mhaResetBtn" class="btn-secondary" data-i18n="tsa_reset">Reset</button>
+    <button type="button" id="mhaCsvBtn" class="btn-secondary" data-i18n="tsa_csv">Export CSV</button>
+  </div>
+</div>
+
+<!-- Spatial analysis: a floating, draggable window (spatial.js) over the map's units
+     and values, in three steps: Proximity (distances from one unit), Weights (who is
+     whose neighbour) and Correlation (do similar values sit together). While it is open
+     the result is drawn on the map and / or in the By Geography graph. -->
+<div id="spaPanel" class="tsa-panel" hidden role="dialog" aria-labelledby="spaTitle">
+  <div class="tsa-head" id="spaHead">
+    <span id="spaTitle" data-i18n="spa_title">Spatial analysis</span>
+    <button type="button" id="spaCloseBtn" class="tsa-close" aria-label="Close">&times;</button>
+  </div>
+  <div class="tsa-tabs" role="tablist">
+    <button type="button" role="tab" data-tab="proximity" class="active"><b>1</b> <span data-i18n="spa_tab_proximity">Proximity</span></button>
+    <button type="button" role="tab" data-tab="weights"><b>2</b> <span data-i18n="spa_tab_weights">Weights</span></button>
+    <button type="button" role="tab" data-tab="correlation"><b>3</b> <span data-i18n="spa_tab_correlation">Correlation</span></button>
+  </div>
+  <div class="tsa-body">
+    <div class="tsa-row">
+      <span data-i18n="spa_draw">Draw on</span>
+      <label class="tsa-check"><input type="checkbox" data-opt="onMap"> <span data-i18n="spa_on_map">the map</span></label>
+      <label class="tsa-check"><input type="checkbox" data-opt="onChart"> <span data-i18n="spa_on_chart">the bar graph</span></label>
+    </div>
+    <!-- with a reference variable on the map: what the three steps analyse -->
+    <div class="tsa-row" id="spaVarRow" hidden>
+      <label><span data-i18n="spa_var">Analyse</span>
+        <select data-opt="svar">
+          <option value="value" data-i18n="spa_var_value">the target</option>
+          <option value="ref" data-i18n="spa_var_ref">the reference</option>
+          <option value="rate" data-i18n="spa_var_rate">target per reference (rate)</option>
+          <option value="resid" data-i18n="spa_var_resid">target net of the reference (residual)</option>
+        </select></label>
+      <label><span data-i18n="spa_per_label">per</span>
+        <select id="spaPer" data-opt="per">
+          <option value="1">1</option><option value="100">100</option><option value="1000">1,000</option>
+          <option value="100000">100,000</option><option value="1000000">1,000,000</option>
+        </select></label>
+    </div>
+    <div id="spaVarRef" class="tsa-note"></div>
+    <div id="spaNote" class="tsa-note"></div>
+
+    <!-- 1. Proximity: distances from one unit -->
+    <section data-tab-body="proximity">
+      <p class="tsa-intro" data-i18n="spa_prox_intro">How far every unit is from one of them, and how the values change with distance. Click a unit on the map to make it the origin.</p>
+      <fieldset>
+        <legend data-i18n="spa_measure_title">Measurement</legend>
+        <label><span data-i18n="spa_origin">Origin</span> <select id="spaOrigin"></select></label>
+        <label><span data-i18n="spa_measure">Distance</span>
+          <select data-opt="measure">
+            <option value="euclid" data-i18n="spa_m_euclid">Euclidean (straight line, km)</option>
+            <option value="network" data-i18n="spa_m_network">Network (through neighbouring units, km)</option>
+            <option value="steps" data-i18n="spa_m_steps">Network (borders crossed)</option>
+          </select></label>
+        <div class="tsa-note" data-i18n="spa_network_note">No road network is stored: network distances run from centroid to centroid through units that touch.</div>
+      </fieldset>
+      <div id="spaProxOut" class="tsa-stats"></div>
+    </section>
+
+    <!-- 2. Weights: who is whose neighbour -->
+    <section data-tab-body="weights" hidden>
+      <p class="tsa-intro" data-i18n="spa_weights_intro">Who counts as a neighbour of whom. The Correlation step reads these weights. Click a unit on the map to list its neighbours.</p>
+      <fieldset>
+        <legend data-i18n="spa_weights_title">Spatial weights</legend>
+        <label><span data-i18n="spa_wtype">Neighbours by</span>
+          <select data-opt="wtype">
+            <option value="queen" data-i18n="spa_w_queen">Contiguity: border or corner (queen)</option>
+            <option value="rook" data-i18n="spa_w_rook">Contiguity: shared border (rook)</option>
+            <option value="knn" data-i18n="spa_w_knn">Nearest neighbours (k)</option>
+            <option value="band" data-i18n="spa_w_band">Distance band</option>
+            <option value="idw" data-i18n="spa_w_idw">Inverse distance</option>
+          </select></label>
+        <div class="tsa-row">
+          <label>k <input type="number" id="spaK" data-opt="k" min="1" max="50" step="1"></label>
+          <label><span data-i18n="spa_band">band (km)</span> <input type="number" id="spaBand" data-opt="band" min="0" step="1"></label>
+          <label><span data-i18n="spa_power">power</span> <input type="number" id="spaPower" data-opt="power" min="0.5" max="4" step="0.5"></label>
+        </div>
+        <label class="tsa-check"><input type="checkbox" data-opt="rowstd"> <span data-i18n="spa_rowstd">Row-standardised (each unit's weights add to 1)</span></label>
+        <label><span data-i18n="spa_wchart">Bar graph shows</span>
+          <select data-opt="wchart">
+            <option value="hist" data-i18n="spa_wc_hist">units by number of neighbours</option>
+            <option value="lag" data-i18n="spa_wc_lag">value and neighbours' mean (spatial lag)</option>
+          </select></label>
+      </fieldset>
+      <div id="spaWeightsOut" class="tsa-stats"></div>
+    </section>
+
+    <!-- 3. Correlation: do similar values sit together -->
+    <section data-tab-body="correlation" hidden>
+      <p class="tsa-intro" data-i18n="spa_corr_intro">Whether similar values sit together (clusters), apart (dispersion) or anywhere (random), with the weights of step 2.</p>
+      <fieldset>
+        <legend data-i18n="spa_corr_title">Spatial correlation</legend>
+        <div class="tsa-row">
+          <label><span data-i18n="tsa_values">Values</span>
+            <select data-opt="transform">
+              <option value="none" data-i18n="tsa_tf_none">As they are</option>
+              <option value="log" data-i18n="spa_tf_log">Logarithm, log(1 + x)</option>
+            </select></label>
+          <label><span data-i18n="spa_alpha">significance</span>
+            <select data-opt="alpha">
+              <option value="0.1">0.10</option><option value="0.05">0.05</option><option value="0.01">0.01</option>
+            </select></label>
+        </div>
+        <label class="tsa-check" id="spaBivarRow" hidden><input type="checkbox" data-opt="bivar"> <span data-i18n="spa_bivar">Against the neighbours' other variable (bivariate Moran)</span></label>
+        <label><span data-i18n="spa_local">Local map</span>
+          <select data-opt="local">
+            <option value="moran" data-i18n="spa_l_moran">Local Moran clusters (LISA)</option>
+            <option value="gistar" data-i18n="spa_l_gistar">Hot and cold spots (Getis-Ord Gi*)</option>
+          </select></label>
+      </fieldset>
+      <div id="spaCorrOut" class="tsa-stats"></div>
+    </section>
+  </div>
+  <div class="tsa-foot">
+    <button type="button" id="spaResetBtn" class="btn-secondary" data-i18n="tsa_reset">Reset</button>
+    <button type="button" id="spaCsvBtn" class="btn-secondary" data-i18n="tsa_csv">Export CSV</button>
+  </div>
+</div>
+
+<script src="js/i18n.js"></script>
+<script src="js/api.js"></script>
+<script src="js/tree.js"></script>
+<script src="js/map.js"></script>
+<script src="js/charts.js"></script>
+<script src="js/tsanalysis.js"></script>
+<script src="js/spatial.js"></script>
+<script src="js/multihazard.js"></script>
+<script src="js/layout.js"></script>
+<script src="js/refvar.js"></script>
+<script src="js/app.js"></script>
+<script src="js/geopick.js"></script>
+<script src="js/reports.js"></script>
+<script src="js/tutorial.js"></script>
+</body>
+</html>

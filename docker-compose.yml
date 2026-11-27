@@ -1,0 +1,96 @@
+# Copyright OSSO Foundation 2026. Designed by Mario Yandar
+# Description: Optional container setup for dix (the decided deployment
+# is a local PostgreSQL server; use this for isolated testing).
+# Profiles: damages (geo + dmg), reference (geo + ref), reports (rpt), full
+# (all of them plus Dasymetric on 9005 and the dashboard on 9000).
+#   docker compose --profile full up -d --build
+#   docker compose --profile full run --rm migrate
+
+x-service: &service
+  build: { context: . }
+  env_file: [.env]
+  environment:
+    DATABASE_URL: postgresql://postgres:postgres@db:5432/DIX
+    REF_GEO_URL: http://geo:9004
+    DMG_GEO_URL: http://geo:9004
+    RPT_GEO_URL: http://geo:9004
+    RPT_REF_URL: http://ref:9001
+    RPT_DMG_URL: http://dmg:9002
+    DASH_GEO_URL: http://geo:9004
+    DASH_REF_URL: http://ref:9001
+    DASH_DMG_URL: http://dmg:9002
+    DASH_RPT_URL: http://rpt:9003
+    DASH_DSM_URL: http://dsm:9005
+  depends_on: [db]
+  restart: unless-stopped
+
+services:
+  db:
+    build: { context: ., dockerfile: docker/db.Dockerfile }
+    environment:
+      POSTGRES_DB: DIX
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports: ["5433:5432"]
+    volumes: [db_data:/var/lib/postgresql/data]
+    profiles: [damages, reference, reports, full]
+
+  migrate:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-migrate } }
+    restart: "no"
+    profiles: [full]
+
+  geo:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-geo } }
+    ports: ["9004:9004"]
+    profiles: [damages, reference, full]
+
+  ref:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-ref } }
+    ports: ["9001:9001"]
+    depends_on: [db, geo]
+    profiles: [reference, full]
+
+  dmg:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-dmg } }
+    ports: ["9002:9002"]
+    depends_on: [db, geo]
+    profiles: [damages, full]
+
+  rpt:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-rpt } }
+    ports: ["9003:9003"]
+    profiles: [reports, full]
+
+  dsm:   # land cover GeoTIFFs for dix-dsm-build go in ./data (mounted read-only)
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-dsm } }
+    ports: ["9005:9005"]
+    volumes: ["./data:/app/data:ro"]
+    profiles: [full]
+
+  etl:   # docker compose --profile full run --rm etl -c COL -d datacards
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-etl } }
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/DIX
+      ETL_GEO_URL: http://geo:9004
+      ETL_DMG_URL: http://dmg:9002
+    entrypoint: ["uv", "run", "--no-sync", "dix-etl"]
+    restart: "no"
+    profiles: [full]
+
+  dash:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-dash } }
+    ports: ["9000:9000"]
+    depends_on: [geo, ref, dmg, rpt, dsm]
+    profiles: [full]
+
+volumes:
+  db_data:

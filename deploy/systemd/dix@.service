@@ -1,0 +1,33 @@
+# Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+# Description: One dix service under systemd, run directly with uv (no containers).
+# The instance name is the service's command: dix@dix-geo, dix@dix-ref, dix@dix-dmg,
+# dix@dix-rpt, dix@dix-dsm, dix@dix-dash. Settings come from /opt/dix/.env (HOST=127.0.0.1: only
+# nginx faces the internet, through the dashboard on 9000).
+#   sudo cp deploy/systemd/dix@.service /etc/systemd/system/ && sudo systemctl daemon-reload
+#   sudo systemctl enable --now dix@dix-geo dix@dix-ref dix@dix-dmg dix@dix-rpt dix@dix-dsm dix@dix-dash
+#   journalctl -u dix@dix-dmg -f
+
+[Unit]
+Description=dix %i
+After=network-online.target postgresql.service
+Wants=network-online.target
+# Reference and Damages read Geography at start-up; it starts first
+After=dix@dix-geo.service
+
+[Service]
+Type=simple
+User=dix
+Group=dix
+WorkingDirectory=/opt/dix
+EnvironmentFile=/opt/dix/.env
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/local/bin/uv run --no-sync %i
+Restart=on-failure
+RestartSec=5
+# hardening: the service only writes its logs and caches under /opt/dix
+NoNewPrivileges=true
+ProtectSystem=full
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

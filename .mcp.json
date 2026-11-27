@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "my-dix-geography": {
+      "type": "http",
+      "url": "http://localhost:9004/mcp",
+      "headers": {
+        "Authorization": "Bearer <token>"
+      }
+    },
+    "my-dix-references": {
+      "type": "http",
+      "url": "http://localhost:9001/mcp"
+    },
+    "my-dix-damages": {
+      "type": "http",
+      "url": "http://localhost:9002/mcp"
+    },
+    "my-dix-reports": {
+      "type": "http",
+      "url": "http://localhost:9003/mcp"
+    },
+    "my-dix-dasymetric": {
+      "type": "http",
+      "url": "http://localhost:9005/mcp"
+    }
+  }
+}

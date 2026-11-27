@@ -1,0 +1,62 @@
+# dix - Disaster Information X, version 5.
+# uv workspace root: one shared package (dix_common) and four services
+# (Geography, Reference, Damages, Reports, Dasymetric), each its own process and port,
+# plus the Dashboard (browser app on port 9000) and the ETL (dix-etl CLI).
+
+[project]
+name = "dix"
+version = "0.1.0"
+authors = [{ name = "OSSO Foundation" }, { name = "Mario Yandar" }]
+description = "dix workspace: Geography, Reference, Damages and Reports services over one PostgreSQL/PostGIS database"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = [
+    "dix-common",
+    "dix-geo",
+    "dix-ref",
+    "dix-dmg",
+    "dix-rpt",
+    "dix-dash",
+    "dix-etl",
+    "dix-dsm",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "httpx>=0.27",
+]
+
+[tool.uv.workspace]
+members = ["packages/*", "services/*"]
+exclude = ["examples/*", "importers/*"]  # external programs with their own environment
+
+[tool.uv.sources]
+dix-common = { workspace = true }
+dix-geo = { workspace = true }
+dix-ref = { workspace = true }
+dix-dmg = { workspace = true }
+dix-rpt = { workspace = true }
+dix-dash = { workspace = true }
+dix-dsm = { workspace = true }
+dix-etl = { workspace = true }
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+extend-exclude = [".cache"]
+
+[tool.ruff.lint.flake8-bugbear]
+# FastAPI parameter declarations are evaluated once by design
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Body", "fastapi.Path", "fastapi.Header"]
+
+[tool.ruff.lint.per-file-ignores]
+# one-off review scripts: short-lived processes reading files inline
+"docs/reviews/**" = ["SIM115"]

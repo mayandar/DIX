@@ -1,0 +1,303 @@
+<!DOCTYPE html>
+<!-- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+   Description: Source of the Colombia human-effects page (Spanish) -->
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Colombia: efectos humanos de los desastres</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="nav" aria-label="Informe de Colombia">
+  <span>Informe de desastres de Colombia, 1970–2017:</span>
+  <span class="here">1 · Efectos humanos</span>
+  <a href="__ECON_URL__">2 · Daños y pérdidas económicas →</a>
+</nav>
+
+<header>
+  <div class="kicker">dix · Efectos humanos de los desastres · Colombia, 1970–2017</div>
+  <h1>Los desastres afectaron a los colombianos 33 millones de veces en 48 años, dos de cada tres por inundaciones</h1>
+  <p class="muted">Muertos, heridos, desaparecidos, personas afectadas y desplazadas, y viviendas destruidas, según los registros de DesInventar Colombia en DIX Damages, comparados con la población de DIX Reference: Perspectivas de Población Mundial de la ONU para las tasas nacionales y las proyecciones municipales del DANE para las tasas por departamento. Afectados y desplazados se suman por registro, así que cuentan personas-evento: la misma persona puede contarse en varias temporadas.</p>
+</header>
+
+<section class="tiles" id="tiles" aria-label="Cifras principales"></section>
+
+<section class="card" aria-labelledby="h-years">
+  <h2 id="h-years">Personas afectadas, año por año</h2>
+  <p class="muted small">Afectados directos e indirectos, por amenaza. Pase el cursor sobre una barra para ver muertes, desplazados y la tasa por 1.000 habitantes.</p>
+  <div class="legend"><span><i style="background:var(--s1)"></i>Inundaciones y avenidas torrenciales</span><span><i style="background:var(--s2)"></i>Deslizamientos</span><span><i style="background:var(--s3)"></i>Otras amenazas</span></div>
+  <div class="chart" id="c-years" role="img" aria-label="Barras apiladas de personas afectadas por inundaciones, deslizamientos y otras amenazas cada año, 1970 a 2017."></div>
+  <p class="small">Los peores años son los de La Niña: 2010 (2,8 M personas-evento) y 2011 (2,1 M), igual que 1999, cuando se sumaron el sismo del Eje Cafetero y las lluvias. El número de registros se multiplica por cuatro desde 2010, cuando la UNGRD empezó a reportar de forma sistemática: compare los periodos con cuidado.</p>
+</section>
+
+<section class="card" aria-labelledby="h-pc">
+  <h2 id="h-pc">Por habitante, año por año</h2>
+  <p class="muted small">Los efectos de cada año divididos por la población de ese año (ONU WPP 2024, <code>unpop_population</code>). Pase el cursor para leer cualquier año.</p>
+  <div class="sparks" id="pc-sparks"></div>
+</section>
+
+<section class="card" aria-labelledby="h-haz">
+  <h2 id="h-haz">Qué hace cada amenaza</h2>
+  <p class="muted small">Las inundaciones afectan y desplazan a la mayoría; la erupción del Nevado del Ruiz, los deslizamientos, las avenidas torrenciales y los sismos causan la mayoría de las muertes. Principales amenazas por efecto, 1970–2017.</p>
+  <div class="grid3">
+    <div><h3>Personas afectadas</h3><div class="hbars" id="b-aff"></div></div>
+    <div><h3>Personas desplazadas</h3><div class="hbars" id="b-disp"></div></div>
+    <div><h3>Muertes</h3><div class="hbars" id="b-deaths"></div></div>
+  </div>
+  <details>
+    <summary>Ver la tabla de amenazas</summary>
+    <div class="tablewrap" id="t-haz"></div>
+  </details>
+</section>
+
+<section class="card" aria-labelledby="h-where">
+  <h2 id="h-where">Dónde se afecta la gente</h2>
+  <p class="muted small">Las tasas dividen los efectos de 1985–2017 entre la población del departamento en cada uno de esos años (DANE, <code>rpop_dane</code>, que empieza en 1985): son tasas anuales promedio. Los totales cubren 1970–2017. Pase el cursor sobre un departamento para ver todas sus cifras.</p>
+  <div class="btns" id="m-btns" role="group" aria-label="Indicador del mapa"></div>
+  <div class="mapgrid">
+    <div>
+      <div class="map" id="map" role="img" aria-label="Mapa de los departamentos de Colombia sombreados según el indicador seleccionado"></div>
+      <div class="mlegend" id="m-legend"></div>
+      <p class="small muted" id="m-note"></p>
+    </div>
+    <div class="rank" id="m-rank"></div>
+  </div>
+  <p class="small">Por habitante, Chocó está muy por encima de todos: 216 personas-evento por cada 1.000 habitantes al año, casi tres veces Amazonas, Guainía o Sucre (73–77). En totales manda la región Caribe: Bolívar (3,3 M), Magdalena, Córdoba y Sucre, casi todo por inundaciones. Tolima tiene 55 muertes por 100.000 habitantes al año por Armero, y Quindío 203 viviendas destruidas por 100.000 habitantes al año por el sismo de 1999. Meta y Córdoba tienen las tasas de desplazamiento más altas. Bogotá, con la sexta parte de la población, casi no aparece (0,9 por 1.000).</p>
+</section>
+
+<section class="card" aria-labelledby="h-shift">
+  <h2 id="h-shift">Cómo ha cambiado la geografía</h2>
+  <p class="muted small">Personas afectadas (personas-evento) por departamento y década. Las celdas más oscuras son los valores mayores de cada década.</p>
+  <div class="tablewrap" id="t-shift"></div>
+  <p class="small">Las cifras crecen en todas partes después de 2010, con La Niña 2010–2011 y con un registro más completo. Valle del Cauca encabeza los años setenta y Bolívar los ochenta y la década de 2010.</p>
+</section>
+
+<section class="grid2">
+  <div class="card" aria-labelledby="h-who">
+    <h2 id="h-who">Quiénes se afectan</h2>
+    <p class="muted small">Los registros no desagregan a los afectados por edad. Si los afectados tienen la estructura de edad del país en cada año (<code>unpop_pop_0_14</code>), cerca de <b id="kids">10,6 M</b> de las personas-evento fueron niñas y niños menores de 15 años.</p>
+    <div class="tablewrap" id="t-who"></div>
+    <p class="small muted">La proporción de menores de 15 años bajó del <span id="s70">46%</span> en 1970 al <span id="s17">23%</span> en 2017, así que el mismo número de afectados significa hoy menos niños.</p>
+  </div>
+  <div class="card" aria-labelledby="h-acaps">
+    <h2 id="h-acaps">Contexto humanitario (ACAPS)</h2>
+    <div class="tablewrap" id="t-acaps"></div>
+    <h3>Eventos de acceso humanitario, 2021–2026</h3>
+    <div class="hbars" id="b-access"></div>
+    <p class="small muted">La crisis que mide ACAPS en Colombia es sobre todo el conflicto armado y la migración. Chocó, Cauca y Nariño concentran 338 de los 1.077 eventos de acceso y figuran también entre los departamentos más golpeados por desastres.</p>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="h-demo">
+  <h2 id="h-demo">La población detrás de las tasas</h2>
+  <p class="muted small">Perspectivas de Población Mundial de la ONU 2024 y proyecciones municipales del DANE en DIX Reference. Pase el cursor sobre un gráfico para leer cualquier año.</p>
+  <div class="sparks" id="demo-sparks"></div>
+</section>
+
+<section class="card" aria-labelledby="h-notes">
+  <h2 id="h-notes">Notas sobre los datos: leer antes de citar</h2>
+  <div class="flags" id="flags"></div>
+</section>
+
+<section class="card" aria-labelledby="h-method">
+  <h2 id="h-method">Metodología y datos</h2>
+  <div class="grid2">
+    <div>
+      <h3>Efectos humanos (DIX Damages)</h3>
+      <ul class="method small">
+        <li><b>Fuente:</b> DesInventar Colombia, importado a DIX con DIX_ETL: 53.601 registros 1914–2018 codificados por departamento y municipio. Esta página usa 1970–2017 (51.536 registros); 2018 solo tiene 9.</li>
+        <li><b>Indicadores</b> (herramienta <code>summarize_impacts</code>): muertos, desaparecidos, heridos, afectados directos e indirectos, desplazados. Son las cifras principales de cada registro (<code>dmg.record_impacts</code>), así que las desagregaciones del Marco de Sendai por sexo o edad no se cuentan dos veces.</li>
+        <li><b>Viviendas</b> (herramienta <code>analyze</code>, activo C4): destruidas y averiadas.</li>
+        <li><b>Amenazas</b> según los Perfiles de Información de Amenazas UNDRR-ISC (HIPs 2.1), en el nivel de amenaza específica. Inundaciones incluye las avenidas torrenciales.</li>
+        <li><b>Geografía:</b> cada registro apunta a una unidad cuyo código empieza por el de sus padres, así que las cifras de un departamento son todos los registros bajo ese prefijo.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Tasas</h3>
+      <div class="formula">nacional, cada año
+  afectados por 1.000   = afectados / población × 1.000
+  muertes por millón    = muertes / población × 10^6
+  desplazados por 1.000 = desplazados / población × 1.000
+niñas y niños (estimado)
+  = Σ afectados del año × proporción de 0–14 años del año</div>
+      <div class="formula">por departamento, 1985–2017
+  tasa = Σ efectos 1985–2017
+         / Σ población DANE 1985–2017 × 100.000
+  (población DANE = suma de los municipios
+   de rpop_dane, herramienta aggregate_reference)</div>
+      <p class="small muted">El denominador suma la población de cada año (personas-año), así que la tasa es un promedio anual. Antes de 1985 no hay población DANE: los totales de 1970–1984 no entran en las tasas.</p>
+    </div>
+  </div>
+  <h3>Información de referencia usada (DIX Reference)</h3>
+  <div class="tablewrap">
+  <table class="reftable">
+    <thead><tr><th>Referencia</th><th>Fuente</th><th>Qué mide</th><th>Uso</th></tr></thead>
+    <tbody>
+      <tr><td><code>unpop_population</code></td><td>ONU, Perspectivas de Población Mundial 2024 (estimaciones hasta 2023, proyecciones después)</td><td>Población de Colombia por año</td><td>Tasas nacionales</td></tr>
+      <tr><td><code>rpop_dane</code></td><td>DANE, proyecciones y retroproyecciones de población municipal 1985–2042 con base en el CNPV 2018</td><td>Población por municipio y año, sumada por departamento</td><td>Tasas por departamento, 1985–2017</td></tr>
+      <tr><td><code>unpop_pop_0_14</code></td><td>ONU WPP 2024</td><td>Población de 0 a 14 años</td><td>Niñas y niños afectados (estimado)</td></tr>
+      <tr><td><code>unpop_u5mr</code>, <code>unpop_life_expectancy</code></td><td>ONU WPP 2024</td><td>Mortalidad en menores de 5 años, esperanza de vida</td><td>Contexto</td></tr>
+      <tr><td><code>acaps_isi</code>, <code>acaps_isi_category</code>, <code>acaps_access</code>, <code>acaps_access_events</code></td><td>ACAPS</td><td>Severidad de la crisis, restricciones de acceso, eventos de acceso por departamento</td><td>Contexto humanitario</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<footer>
+  <div>Fuentes: DIX Damages (DesInventar Colombia, HIPs 2.1); DIX Reference (ONU WPP 2024, ACAPS); DIX Geography (límites departamentales). Consultado mediante las herramientas MCP de DIX, 3 de noviembre de 2026.</div>
+  <div>Continúe con la <a href="__ECON_URL__">parte 2, daños y pérdidas económicas</a>. Preparado en dix · Fundación OSSO.</div>
+</footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+/*COMMON*/
+</script>
+<script>
+const GEO = __GEO__;
+const D = __HUMAN__;
+const S = __SERIES__;
+const Y = D.years; // [año, muertes, heridos, afectados, desplazados, inundación, deslizamiento, viviendas destruidas, población, registros, desaparecidos]
+const YEARS = Y.map(r => r[0]);
+const sum = (arr, f) => arr.reduce((a, r) => a + f(r), 0);
+const R = D.regions;
+const T = k => sum(R, r => r[k]);
+const HZ = n => D.hazards.find(h => h.name === n) || { deaths: 0, affected: 0, displaced: 0 };
+
+function tiles() {
+  const aff = T("affected");
+  const tl = [
+    [people(aff), `personas-evento afectadas, 1970–2017; ${Math.round(sum(Y, r => r[3] / r[8] * 1000) / Y.length)} por 1.000 habitantes al año`, true],
+    [Math.round(100 * T("flood") / aff) + "%", "por inundaciones y avenidas torrenciales; deslizamientos " + Math.round(100 * T("slide") / aff) + "%"],
+    [nf.format(T("deaths")), `muertes; ${nf.format(HZ("Actividad volcánica").deaths)} en la erupción del Nevado del Ruiz (Armero, 1985)`],
+    [nf.format(HZ("Deslizamiento").deaths), "muertes por deslizamientos, la amenaza más letal después del volcán"],
+    [people(T("displaced")), `personas desplazadas (personas-evento); ${Math.round(100 * (HZ("Inundación").displaced + HZ("Avenida torrencial").displaced) / T("displaced"))}% por inundaciones`],
+    [people(T("houses_destroyed")), `viviendas destruidas y ${people(T("houses_damaged"))} averiadas`],
+    [people(D.kids), "personas-evento eran menores de 15 años (estimado)"],
+    ["Categoría " + D.acaps.acaps_isi_category["2026"], "severidad humanitaria ACAPS en 2026, por conflicto y migración"],
+  ];
+  document.getElementById("tiles").innerHTML = tl.map(t => `<div class="tile${t[2] ? " hero" : ""}"><b>${t[0]}</b><span>${t[1]}</span></div>`).join("");
+  document.getElementById("kids").textContent = people(D.kids);
+}
+
+function yearChart() {
+  stackedYears("c-years", YEARS, [
+    { color: "var(--s1)", values: Y.map(r => r[5] / 1e6) },
+    { color: "var(--s2)", values: Y.map(r => r[6] / 1e6) },
+    { color: "var(--s3)", values: Y.map(r => Math.max(0, r[3] - r[5] - r[6]) / 1e6) },
+  ], {
+    yfmt: v => fx(v, v < 1 ? 1 : 0) + " M",
+    tip: i => { const r = Y[i]; return `<b>${r[0]}: ${people(r[3])} afectados</b> (${fx(r[3] / r[8] * 1000, 1)} por 1.000)<br>Inundaciones ${people(r[5])} · Deslizamientos ${people(r[6])} · Otras ${people(Math.max(0, r[3] - r[5] - r[6]))}<br>Muertes ${nf.format(r[1])} · Desplazados ${nf.format(r[4])}<br>Viviendas destruidas ${nf.format(r[7])} · Registros ${nf.format(r[9])}`; },
+    notes: { 1988: "1988: 1,3 M", 1999: "Sismo y lluvias", 2010: "La Niña 2010–11" }, notesSmall: { 2010: "La Niña" },
+  });
+}
+
+function sparkGrid(hostId, defs, noteFn) {
+  const host = document.getElementById(hostId);
+  if (!host.children.length) defs.forEach((d, i) => {
+    const last = d.pts.filter(p => !d.show || p[0] <= d.show).at(-1);
+    const box = document.createElement("div"); box.className = "spark";
+    box.innerHTML = `<div class="hd"><h3>${d.title}</h3><b>${d.fmt(last[1])}</b></div><div class="src">${last[0]}${d.src ? " · " + d.src : ""}</div><div class="chart" id="${hostId}${i}" role="img" aria-label="${d.title} por año"></div><div class="small muted">${d.note || (d.noteFn || noteFn)(d)}</div>`;
+    host.appendChild(box);
+  });
+  defs.forEach((d, i) => lines(hostId + i, [{ name: d.title, color: "var(--accent)", pts: d.pts }], { h: 110, m: { l: 44, r: 8, t: 8, b: 20 }, ticks: 2, area: true, yfmt: d.y, tfmt: d.fmt, xticks: [d.pts[0][0], d.pts.at(-1)[0]], split: d.split }));
+}
+
+function pcSparks() {
+  const defs = [
+    { title: "Afectados por 1.000 habitantes", pts: Y.map(r => [r[0], r[3] / r[8] * 1000]), fmt: v => fx(v, 1), y: v => Math.round(v) },
+    { title: "Desplazados por 1.000 habitantes", pts: Y.map(r => [r[0], r[4] / r[8] * 1000]), fmt: v => fx(v, 2), y: v => fx(v, 1) },
+    { title: "Muertes por millón de habitantes", pts: Y.map(r => [r[0], r[1] / r[8] * 1e6]), fmt: v => fx(v, 1), y: v => Math.round(v), noteFn: d => { const s = d.pts.slice().sort((a, b) => b[1] - a[1]); return `${s[0][0]} (Armero): ${Math.round(s[0][1])} por millón; sin ese año, el pico es ${s[1][0]} con ${Math.round(s[1][1])}`; } },
+  ];
+  sparkGrid("pc-sparks", defs, d => { const p = d.pts.reduce((a, b) => (b[1] > a[1] ? b : a)); return `Pico de ${d.fmt(p[1])} en ${p[0]}; promedio 1970–2017 ${d.fmt(d.pts.reduce((a, q) => a + q[1], 0) / d.pts.length)}`; });
+}
+
+function hazardBars() {
+  const H = D.hazards;
+  const top = (k, n) => H.slice().sort((a, b) => b[k] - a[k]).filter(h => h[k] > 0).slice(0, n);
+  const tipOf = h => `<b>${h.name}</b><br>${h.path}<br>Registros ${nf.format(h.records)} · Muertes ${nf.format(h.deaths)}<br>Afectados ${people(h.affected)} · Desplazados ${people(h.displaced)}<br>Heridos ${nf.format(h.injured)} · Desaparecidos ${nf.format(h.missing)}`;
+  hbars("b-aff", top("affected", 7).map(h => ({ label: h.name, parts: [h.affected], tip: tipOf(h) })), ["var(--s1)"], people);
+  hbars("b-disp", top("displaced", 7).map(h => ({ label: h.name, parts: [h.displaced], tip: tipOf(h) })), ["var(--s2)"], people);
+  hbars("b-deaths", top("deaths", 7).map(h => ({ label: h.name, parts: [h.deaths], tip: tipOf(h) })), ["var(--crit)"], v => nf.format(v));
+  let t = "<table><thead><tr><th>Amenaza</th><th>Registros</th><th>Muertes</th><th>Heridos</th><th>Desaparecidos</th><th>Afectados</th><th>Desplazados</th></tr></thead><tbody>";
+  H.filter(h => h.records >= 10).forEach(h => { t += `<tr><td>${h.name}</td><td>${nf.format(h.records)}</td><td>${nf.format(h.deaths)}</td><td>${nf.format(h.injured)}</td><td>${nf.format(h.missing)}</td><td>${people(h.affected)}</td><td>${nf.format(h.displaced)}</td></tr>`; });
+  document.getElementById("t-haz").innerHTML = t + "</tbody></table><p class='small muted'>Amenazas con al menos 10 registros. Los nombres en inglés no tienen traducción oficial en HIPs 2.1.</p>";
+}
+
+function map() {
+  regionMap({
+    geo: GEO, entity: entityOf, store: "col-human-map", ents: R,
+    ids: { buttons: "m-btns", map: "map", legend: "m-legend", note: "m-note", rank: "m-rank" },
+    metrics: [
+      { key: "r_aff", label: "Afectados por 1.000 hab.", unit: "personas-evento por 1.000 habitantes al año, 1985–2017 (población DANE)", get: r => r.r_affected / 100, fmt: v => fx(v, 1) },
+      { key: "r_deaths", label: "Muertes por 100.000", unit: "muertes por 100.000 habitantes al año, 1985–2017 (población DANE)", get: r => r.r_deaths, fmt: v => fx(v, 2) },
+      { key: "r_disp", label: "Desplazados por 100.000", unit: "desplazados por 100.000 habitantes al año, 1985–2017 (población DANE)", get: r => r.r_displaced, fmt: v => fx(v, 1) },
+      { key: "r_houses", label: "Viviendas destruidas por 100.000", unit: "viviendas destruidas por 100.000 habitantes al año, 1985–2017 (población DANE)", get: r => r.r_houses, fmt: v => fx(v, 1) },
+      { key: "total", label: "Afectados (total)", unit: "personas-evento 1970–2017", get: r => r.affected, fmt: people },
+      { key: "deaths", label: "Muertes (total)", unit: "muertes 1970–2017", get: r => r.deaths, fmt: v => nf.format(v) },
+      { key: "flood", label: "% por inundaciones", unit: "proporción de los afectados por inundaciones y avenidas torrenciales", get: r => (r.affected ? 100 * r.flood / r.affected : 0), fmt: v => Math.round(v) + "%" },
+      { key: "slide", label: "% por deslizamientos", unit: "proporción de los afectados por deslizamientos", get: r => (r.affected ? 100 * r.slide / r.affected : 0), fmt: v => Math.round(v) + "%" },
+    ],
+    tip: r => `<b>${r.name}</b> · ${people(r.pop2017)} hab. en 2017 (DANE)<br>Por año, 1985–2017: ${fx(r.r_affected / 100, 1)} afectados por 1.000 hab. · ${fx(r.r_deaths, 2)} muertes y ${fx(r.r_displaced, 1)} desplazados por 100.000<br>Afectados ${people(r.affected)} · inundaciones ${Math.round(100 * r.flood / (r.affected || 1))}%, deslizamientos ${Math.round(100 * r.slide / (r.affected || 1))}%<br>Desplazados ${nf.format(r.displaced)}<br>Muertes ${nf.format(r.deaths)} · Heridos ${nf.format(r.injured)} · Desaparecidos ${nf.format(r.missing)}<br>Viviendas destruidas ${nf.format(r.houses_destroyed)}, averiadas ${nf.format(r.houses_damaged)}<br>Registros ${nf.format(r.records)}`,
+  });
+}
+
+function shift() {
+  const P = ["1970-1979", "1980-1989", "1990-1999", "2000-2009", "2010-2017"];
+  const rows = R.slice().sort((a, b) => b.affected - a.affected).map(r => [r.name].concat(P.map(p => r.periods[p][0])));
+  heatTable("t-shift", ["Departamento"].concat(P.map(p => p.replace("-", "–"))), rows, v => (v ? people(v) : "–"));
+}
+
+function who() {
+  const dec = [1970, 1980, 1990, 2000, 2010];
+  let h = "<table><thead><tr><th>Década</th><th>Afectados</th><th>0–14 años (proporción)</th><th>Niñas y niños (est.)</th></tr></thead><tbody>";
+  dec.forEach(d0 => {
+    const rows = Y.filter(r => r[0] >= d0 && r[0] < d0 + 10), a = sum(rows, r => r[3]);
+    const k = rows.reduce((t, r) => t + r[3] * D.share014[r[0]], 0);
+    h += `<tr><td>${d0}–${d0 === 2010 ? 2017 : d0 + 9}</td><td>${people(a)}</td><td>${Math.round(100 * k / (a || 1))}%</td><td>${people(k)}</td></tr>`;
+  });
+  document.getElementById("t-who").innerHTML = h + "</tbody></table>";
+  document.getElementById("s70").textContent = Math.round(100 * D.share014[1970]) + "%";
+  document.getElementById("s17").textContent = Math.round(100 * D.share014[2017]) + "%";
+  const A = D.acaps, ys = Object.keys(A.acaps_isi);
+  let t = "<table><thead><tr><th>Año</th><th>Severidad 0–10</th><th>Categoría 1–5</th><th>Acceso 0–5</th></tr></thead><tbody>";
+  ys.forEach(y => { const c = A.acaps_isi_category[y]; t += `<tr><td>${y}</td><td>${fx(A.acaps_isi[y], 1)}</td><td><span class="chip sev${c}">${c}</span></td><td>${A.acaps_access[y] ?? "–"}</td></tr>`; });
+  document.getElementById("t-acaps").innerHTML = t + "</tbody></table>";
+  hbars("b-access", D.access.slice(0, 9).map(([l, v]) => ({ label: l, parts: [v] })), ["var(--damage)"], v => nf.format(v));
+}
+
+function demo() {
+  const ser = k => Object.entries(S[k]).map(([y, v]) => [+y, v]);
+  sparkGrid("demo-sparks", [
+    { title: "Población", pts: ser("unpop_population"), show: 2025, split: 2023, src: "ONU WPP 2024", fmt: v => fx(v / 1e6, 1) + " M", y: v => Math.round(v / 1e6) + " M", note: "De 20,8 M en 1970 a 53,4 M en 2025; 59,4 M proyectados para 2050" },
+    { title: "Población DANE (suma de departamentos)", pts: Object.entries(D.dane_nat).map(([y, v]) => [+y, v]), src: "DANE, rpop_dane", fmt: v => fx(v / 1e6, 1) + " M", y: v => Math.round(v / 1e6) + " M", note: "Denominador de las tasas por departamento: 30,4 M en 1985, 47,4 M en 2017 (la ONU da 48,1 M)" },
+    { title: "Mortalidad en menores de 5, por 1.000", pts: ser("unpop_u5mr").filter(p => p[0] <= 2025), src: "ONU WPP 2024", fmt: v => fx(v, 0), y: v => Math.round(v), note: "97 en 1970, 11 en 2025" },
+    { title: "Esperanza de vida", pts: ser("unpop_life_expectancy").filter(p => p[0] <= 2025), src: "ONU WPP 2024", fmt: v => fx(v, 1) + " años", y: v => Math.round(v), note: "61 años en 1970, 78 en 2025" },
+  ]);
+}
+
+const FLAGS = [
+  ["Personas-evento, no personas.", "Afectados y desplazados se suman por registro; las temporadas de lluvias repiten a las mismas personas. Bolívar suma 3,3 M personas-evento, más que su población."],
+  ["El registro cambia.", "Hay 5.651 registros en los años setenta y 25.092 entre 2010 y 2017, cuando la UNGRD empezó a reportar municipio por municipio. Buena parte del aumento es mejor registro, no más desastres."],
+  ["Armero domina las muertes.", "La erupción del Nevado del Ruiz de 1985 suma 24.472 de las 41.268 muertes (59%). Las comparaciones de mortalidad entre periodos deben hacerse con y sin ese evento."],
+  ["Dos fuentes de población.", "Las tasas nacionales usan la ONU (1970–2017) y las de departamento el DANE (1985–2017). El DANE, ajustado al censo de 2018, da 47,4 M en 2017, menos que la ONU; las dos tasas no son intercambiables."],
+  ["Tasas de departamentos pequeños.", "En Amazonas, Guainía, Vaupés o San Andrés un solo evento mueve la tasa; Chocó encabeza por inundaciones repetidas sobre 0,5 M de habitantes."],
+  ["Sequía sin personas en riesgo vital.", "Las sequías afectan a 3,2 M de personas-evento pero no registran muertes; el hambre y la pérdida de ingresos no se capturan."],
+  ["Niñas y niños es un estimado.", "Supone que los afectados tienen la estructura de edad del país en cada año; los registros no desagregan a los afectados por edad."],
+];
+
+tiles(); hazardBars(); map(); shift(); who();
+document.getElementById("flags").innerHTML = FLAGS.map(f => `<div class="flag"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 14H1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4M8 11.6v.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><div><strong>${f[0]}</strong> ${f[1]}</div></div>`).join("");
+function draw() { yearChart(); pcSparks(); demo(); }
+draw(); onResize(draw);
+</script>
+</body>
+</html>

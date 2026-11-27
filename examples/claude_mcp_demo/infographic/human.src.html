@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<!-- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+   Description: Source of the Ethiopia human-effects page -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ethiopia Disaster Human Effects</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;700;800&family=Public+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/*CSS*/
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<nav class="nav" aria-label="Ethiopia report">
+  <span>Ethiopia disaster report, 1993–2025:</span>
+  <span class="here">1 · Human effects</span>
+  <a href="__ECON_URL__">2 · Economic damages →</a>
+</nav>
+
+<header>
+  <div class="kicker">dix · Human effects of disasters · Ethiopia, 1993–2025</div>
+  <h1>Disasters affected Ethiopians 162 million times in 33 years, nearly four times in five through drought</h1>
+  <p class="muted">Deaths, injuries, people affected and displaced, and houses destroyed, from the DesInventar Ethiopia records in DIX Damages, set against population from DIX Reference (UN World Population Prospects for the country, OCHA COD-PS for regions). Affected and displaced are summed over records, so they count person-events: the same people can be counted in several seasons.</p>
+</header>
+
+<section class="tiles" id="tiles" aria-label="Headline figures"></section>
+
+<section class="card" aria-labelledby="h-years">
+  <h2 id="h-years">People affected, year by year</h2>
+  <p class="muted small">Directly and indirectly affected, by hazard. Hover a bar for deaths, displacement and the rate per 1,000 people.</p>
+  <div class="legend"><span><i style="background:var(--s1)"></i>Drought</span><span><i style="background:var(--s2)"></i>Flood</span><span><i style="background:var(--s3)"></i>Other hazards</span></div>
+  <div class="chart" id="c-years" role="img" aria-label="Stacked bars of people affected by drought, flood and other hazards per year, 1993 to 2025."></div>
+  <p class="small">Reporting is dense to 2008 and thinner after, yet 2024 is the second worst year on record (12.4 M person-events, after 14.0 M in 2003), and 2019 and 2025 are also among the five worst.</p>
+</section>
+
+<section class="card" aria-labelledby="h-pc">
+  <h2 id="h-pc">Per person, year by year</h2>
+  <p class="muted small">Each year's human effects divided by that year's population (UN WPP 2024, <code>unpop_population</code>). Hover to read any year.</p>
+  <div class="sparks" id="pc-sparks"></div>
+</section>
+
+<section class="card" aria-labelledby="h-haz">
+  <h2 id="h-haz">Which hazards do what</h2>
+  <p class="muted small">Drought affects the most people; floods, conflict and landslides kill and displace. Top hazards for each effect, 1993–2025.</p>
+  <div class="grid3">
+    <div><h3>People affected</h3><div class="hbars" id="b-aff"></div></div>
+    <div><h3>People displaced</h3><div class="hbars" id="b-disp"></div></div>
+    <div><h3>Deaths</h3><div class="hbars" id="b-deaths"></div></div>
+  </div>
+  <details>
+    <summary>Show the hazard table</summary>
+    <div class="tablewrap" id="t-haz"></div>
+  </details>
+</section>
+
+<section class="card" aria-labelledby="h-where">
+  <h2 id="h-where">Where people are affected</h2>
+  <p class="muted small">Totals 1993–2025 by region; rates use each region's 2022 population (<code>codps_population</code>). SNNPR is drawn with its pre-2020 outline and holds its successor regions (Sidama, South West, South and Central Ethiopia), which have no boundary in DIX Geography yet. Hover a region for all of its figures.</p>
+  <div class="btns" id="m-btns" role="group" aria-label="Map indicator"></div>
+  <div class="mapgrid">
+    <div>
+      <div class="map" id="map" role="img" aria-label="Map of Ethiopia's regions shaded by the selected human-effect indicator"></div>
+      <div class="mlegend" id="m-legend"></div>
+      <p class="small muted" id="m-note"></p>
+    </div>
+    <div class="rank" id="m-rank"></div>
+  </div>
+  <p class="small">The pastoral lowlands carry the highest rates. Somali and Afar are affected at 137–165 per 1,000 people a year, mostly by drought; Gambella's floods give it the highest displacement and death rates. Oromiya has the most person-events (38 M) but, with 39 M people, a low rate.</p>
+</section>
+
+<section class="card" aria-labelledby="h-shift">
+  <h2 id="h-shift">How the geography has shifted</h2>
+  <p class="muted small">People affected (person-events) by region and period. Darker cells are the larger values within each period.</p>
+  <div class="tablewrap" id="t-shift"></div>
+  <p class="small">Amhara and Oromiya lead in 1993–2002, Somali in 2003–2022. In 2023–2025 alone Tigray records 14 M person-events, in the years after the 2020–2022 war.</p>
+</section>
+
+<section class="grid2">
+  <div class="card" aria-labelledby="h-who">
+    <h2 id="h-who">Who is affected</h2>
+    <p class="muted small">Records do not break affected people down by age. Assuming the affected share a region's age structure (<code>codps_population_0_14</code>, <code>codps_population_65plus</code>), about <b id="kids">74 M</b> of the person-events were children under 15.</p>
+    <div class="tablewrap" id="t-who"></div>
+    <p class="small muted">Somali, where 53% of people are under 15, has the youngest population and one of the highest affected rates.</p>
+  </div>
+  <div class="card" aria-labelledby="h-acaps">
+    <h2 id="h-acaps">Humanitarian context (ACAPS)</h2>
+    <div class="tablewrap">
+    <table>
+      <thead><tr><th>Year</th><th>Severity 0–10</th><th>Category 1–5</th><th>Access 0–5</th></tr></thead>
+      <tbody>
+        <tr><td>2019</td><td>8.0</td><td><span class="chip sev4">4</span></td><td>–</td></tr>
+        <tr><td>2020</td><td>8.2</td><td><span class="chip sev5">5</span></td><td>4</td></tr>
+        <tr><td>2021</td><td><b>9.4</b></td><td><span class="chip sev5">5</span></td><td>5</td></tr>
+        <tr><td>2022</td><td>8.4</td><td><span class="chip sev5">5</span></td><td>5</td></tr>
+        <tr><td>2023</td><td>8.1</td><td><span class="chip sev5">5</span></td><td>5</td></tr>
+        <tr><td>2024</td><td>8.6</td><td><span class="chip sev5">5</span></td><td>4</td></tr>
+        <tr><td>2025–26</td><td>8.6</td><td><span class="chip sev5">5</span></td><td>5</td></tr>
+      </tbody>
+    </table>
+    </div>
+    <h3>Humanitarian access events, 2021–2025</h3>
+    <div class="hbars" id="b-access"></div>
+    <p class="small muted">Tigray, Amhara and Oromiya hold 360 of the 419 events. Gambella and Dire Dawa have high disaster rates but no access events.</p>
+  </div>
+</section>
+
+<section class="card" aria-labelledby="h-demo">
+  <h2 id="h-demo">The population behind the rates</h2>
+  <p class="muted small">UN World Population Prospects 2024 in DIX Reference. Hover a chart to read any year.</p>
+  <div class="sparks" id="demo-sparks"></div>
+</section>
+
+<section class="card" aria-labelledby="h-notes">
+  <h2 id="h-notes">Data notes: read before quoting</h2>
+  <div class="flags" id="flags"></div>
+</section>
+
+<section class="card" aria-labelledby="h-method">
+  <h2 id="h-method">Methodology and data</h2>
+  <div class="grid2">
+    <div>
+      <h3>Human effects (DIX Damages)</h3>
+      <ul class="method small">
+        <li><b>Source:</b> DesInventar Ethiopia, imported into DIX with DIX_ETL: 15,353 records 1899–2025 coded to country, 16 regions, 160 zones and 1,545 weredas. This page uses 1993–2025.</li>
+        <li><b>Indicators</b> (tool <code>summarize_impacts</code>): deaths, missing, injured, directly and indirectly affected, displaced. They are each record's headline figures (<code>dmg.record_impacts</code>), so Sendai disaggregations by sex or age are not counted twice.</li>
+        <li><b>Houses</b> (tool <code>analyze</code>, asset C4): destroyed and damaged.</li>
+        <li><b>Hazards</b> follow the UNDRR-ISC Hazard Information Profiles (HIPs 2.1), at the specific-hazard level. Conflict is kept as a societal hazard.</li>
+        <li><b>Geography:</b> each record points to an admin unit whose code begins with its parents' code, so a region's figures are all records under that prefix.</li>
+      </ul>
+    </div>
+    <div>
+      <h3>Rates</h3>
+      <div class="formula">national, each year
+  affected per 1,000   = affected / population × 1,000
+  deaths per million   = deaths / population × 10^6
+regions, 1993–2025
+  affected per 1,000/yr = affected / 33 / pop 2022 × 1,000
+  displaced per 1,000   = displaced / pop 2022 × 1,000
+  deaths per 100,000/yr = deaths / 33 / pop 2022 × 10^5
+  children (estimate)   = affected × share aged 0–14</div>
+      <p class="small muted">Regional rates use one population year (2022) for a 33-year total, so they compare regions; they are not yearly rates of a given year.</p>
+    </div>
+  </div>
+  <h3>Reference information used (DIX Reference)</h3>
+  <div class="tablewrap">
+  <table class="reftable">
+    <thead><tr><th>Reference</th><th>Source</th><th>What it measures</th><th>Used for</th></tr></thead>
+    <tbody>
+      <tr><td><code>unpop_population</code></td><td>UN World Population Prospects 2024 (estimates to 2023, projections after)</td><td>Population of Ethiopia by year</td><td>National rates</td></tr>
+      <tr><td><code>unpop_u5mr</code>, <code>unpop_life_expectancy</code>, <code>unpop_median_age</code></td><td>UN WPP 2024</td><td>Child mortality, life expectancy, age</td><td>Context</td></tr>
+      <tr><td><code>codps_population</code></td><td>OCHA COD-PS Ethiopia via HDX, Central Statistics Agency figures, 2022</td><td>Population of each region and zone</td><td>Regional rates</td></tr>
+      <tr><td><code>codps_population_0_14</code>, <code>codps_population_65plus</code></td><td>OCHA COD-PS, 2022</td><td>Children and older people per region</td><td>Who is affected</td></tr>
+      <tr><td><code>acaps_isi</code>, <code>acaps_access</code>, <code>acaps_access_events</code></td><td>ACAPS</td><td>Crisis severity, access constraints, access events by region</td><td>Humanitarian context</td></tr>
+    </tbody>
+  </table>
+  </div>
+</section>
+
+<footer>
+  <div>Sources: DIX Damages (DesInventar Ethiopia, HIPs 2.1); DIX Reference (UN WPP 2024, OCHA COD-PS 2022 via HDX, ACAPS); DIX Geography (region boundaries). Read through the DIX MCP tools, 2 November 2026.</div>
+  <div>Continue with <a href="__ECON_URL__">part 2, economic damages</a>. Prepared on dix · OSSO Foundation.</div>
+</footer>
+</div>
+<div id="tip" role="tooltip"></div>
+
+<script>
+/*COMMON*/
+</script>
+<script>
+const GEO = __GEO__;
+const D = __HUMAN__;
+const S = __SERIES__;
+const Y = D.years; // [year, deaths, injured, affected, displaced, drought, flood, houses destroyed, population]
+const YEARS = Y.map(r => r[0]);
+const short = n => n.replace(/.*Landslide.*/, "Landslide").replace("Invasive Species, Including Weeds", "Invasive species").replace("Flooding", "Flood").replace("Insect Pest Infestations", "Insect pests");
+const sum = (arr, f) => arr.reduce((a, r) => a + f(r), 0);
+const R = D.regions;
+const T = k => sum(R, r => r[k]);
+
+function tiles() {
+  const aff = T("affected"), pop = sum(Y, r => r[8]) / Y.length;
+  const tl = [
+    ["162 M", `person-events affected, 1993–2025; ${(sum(Y, r => r[3] / r[8] * 1000) / Y.length).toFixed(0)} per 1,000 people a year`, true],
+    [Math.round(100 * T("drought") / aff) + "%", "of them through drought; floods " + Math.round(100 * T("flood") / aff) + "%"],
+    [people(T("displaced")), "people displaced (person-events); floods 2.1 M of them"],
+    [nf.format(T("deaths")), "deaths; floods 3,313, conflict 1,648, landslides 763"],
+    [nf.format(T("injured")), "injured or ill (drought and epidemic records count illness)"],
+    [people(T("houses_destroyed")), `houses destroyed, ${people(T("houses_damaged"))} damaged`],
+    [people(T("children_est")), "person-events were children under 15 (estimate)"],
+    ["Category 5", "ACAPS humanitarian severity every year since 2020"],
+  ];
+  document.getElementById("tiles").innerHTML = tl.map(t => `<div class="tile${t[2] ? " hero" : ""}"><b>${t[0]}</b><span>${t[1]}</span></div>`).join("");
+  document.getElementById("kids").textContent = people(T("children_est"));
+}
+
+function yearChart() {
+  const other = Y.map(r => Math.max(0, r[3] - r[5] - r[6]) / 1e6);
+  stackedYears("c-years", YEARS, [
+    { color: "var(--s1)", values: Y.map(r => r[5] / 1e6) },
+    { color: "var(--s2)", values: Y.map(r => r[6] / 1e6) },
+    { color: "var(--s3)", values: other },
+  ], {
+    yfmt: v => v + " M",
+    tip: i => { const r = Y[i]; return `<b>${r[0]}: ${people(r[3])} affected</b> (${(r[3] / r[8] * 1000).toFixed(1)} per 1,000)<br>Drought ${people(r[5])} · Flood ${people(r[6])} · Other ${people(Math.max(0, r[3] - r[5] - r[6]))}<br>Deaths ${nf.format(r[1])} · Displaced ${nf.format(r[4])}<br>Houses destroyed ${nf.format(r[7])}`; },
+    notes: { 2003: "2003 drought: 14 M", 2024: "2024: 12.4 M" }, notesSmall: { 2003: "2003 drought" },
+  });
+}
+
+function pcSparks() {
+  const defs = [
+    { title: "Affected per 1,000 people", pts: Y.map(r => [r[0], r[3] / r[8] * 1000]), fmt: v => v.toFixed(1), y: v => Math.round(v) },
+    { title: "Displaced per 1,000 people", pts: Y.map(r => [r[0], r[4] / r[8] * 1000]), fmt: v => v.toFixed(2), y: v => v.toFixed(1) },
+    { title: "Deaths per million people", pts: Y.map(r => [r[0], r[1] / r[8] * 1e6]), fmt: v => v.toFixed(2), y: v => v.toFixed(0) },
+  ];
+  sparkGrid("pc-sparks", defs, d => { const p = d.pts.reduce((a, b) => (b[1] > a[1] ? b : a)); return `Peak ${d.fmt(p[1])} in ${p[0]}; 1993–2025 average ${d.fmt(d.pts.reduce((a, q) => a + q[1], 0) / d.pts.length)}`; });
+}
+function sparkGrid(hostId, defs, noteFn) {
+  const host = document.getElementById(hostId);
+  if (!host.children.length) defs.forEach((d, i) => {
+    const last = d.pts.filter(p => !d.show || p[0] <= d.show).at(-1);
+    const box = document.createElement("div"); box.className = "spark";
+    box.innerHTML = `<div class="hd"><h3>${d.title}</h3><b>${d.fmt(last[1])}</b></div><div class="src">${last[0]}${d.src ? " · " + d.src : ""}</div><div class="chart" id="${hostId}${i}" role="img" aria-label="${d.title} by year"></div><div class="small muted">${d.note || noteFn(d)}</div>`;
+    host.appendChild(box);
+  });
+  defs.forEach((d, i) => lines(hostId + i, [{ name: d.title, color: "var(--accent)", pts: d.pts }], { h: 110, m: { l: 44, r: 8, t: 8, b: 20 }, ticks: 2, area: true, yfmt: d.y, tfmt: d.fmt, xticks: [d.pts[0][0], d.pts.at(-1)[0]], split: d.split }));
+}
+
+function hazardBars() {
+  const H = D.hazards;
+  const top = (k, n) => H.slice().sort((a, b) => b[k] - a[k]).filter(h => h[k] > 0).slice(0, n);
+  const tipOf = h => `<b>${short(h.name)}</b><br>${h.path}<br>Records ${nf.format(h.records)} · Deaths ${nf.format(h.deaths)}<br>Affected ${people(h.affected)} · Displaced ${people(h.displaced)}<br>Injured ${nf.format(h.injured)}`;
+  hbars("b-aff", top("affected", 7).map(h => ({ label: short(h.name), parts: [h.affected], tip: tipOf(h) })), ["var(--s1)"], people);
+  hbars("b-disp", top("displaced", 7).map(h => ({ label: short(h.name), parts: [h.displaced], tip: tipOf(h) })), ["var(--s2)"], people);
+  hbars("b-deaths", top("deaths", 7).map(h => ({ label: short(h.name), parts: [h.deaths], tip: tipOf(h) })), ["var(--crit)"], v => nf.format(v));
+  let t = "<table><thead><tr><th>Hazard</th><th>Records</th><th>Deaths</th><th>Injured</th><th>Affected</th><th>Displaced</th></tr></thead><tbody>";
+  H.filter(h => h.records >= 10).forEach(h => { t += `<tr><td>${short(h.name)}</td><td>${nf.format(h.records)}</td><td>${nf.format(h.deaths)}</td><td>${nf.format(h.injured)}</td><td>${people(h.affected)}</td><td>${nf.format(h.displaced)}</td></tr>`; });
+  document.getElementById("t-haz").innerHTML = t + "</tbody></table><p class='small muted'>Hazards with at least 10 records.</p>";
+}
+
+function map() {
+  regionMap({
+    geo: GEO, entity: entityOf, store: "eth-human-map", ents: R,
+    ids: { buttons: "m-btns", map: "map", legend: "m-legend", note: "m-note", rank: "m-rank" },
+    metrics: [
+      { key: "aff", label: "Affected per 1,000 / yr", unit: "person-events per 1,000 people per year", get: r => r.aff_1000_yr, fmt: v => v.toFixed(0) },
+      { key: "disp", label: "Displaced per 1,000", unit: "displaced 1993–2025 per 1,000 people", get: r => r.disp_1000, fmt: v => v.toFixed(0) },
+      { key: "deaths", label: "Deaths per 100,000 / yr", unit: "deaths per 100,000 people per year", get: r => r.deaths_100k_yr, fmt: v => v.toFixed(2) },
+      { key: "houses", label: "Houses destroyed per 1,000", unit: "houses destroyed 1993–2025 per 1,000 people", get: r => r.houses_1000, fmt: v => v.toFixed(1) },
+      { key: "drought", label: "Drought share", unit: "share of person-events caused by drought", get: r => 100 * r.drought / r.affected, fmt: v => v.toFixed(0) + "%" },
+      { key: "total", label: "Affected (total)", unit: "person-events 1993–2025", get: r => r.affected, fmt: people },
+    ],
+    tip: r => `<b>${r.name}</b> · ${people(r.pop)} people (2022)<br>Affected ${people(r.affected)} (${r.aff_1000_yr}/1,000/yr) · drought ${Math.round(100 * r.drought / r.affected)}%, flood ${Math.round(100 * r.flood / r.affected)}%<br>Displaced ${nf.format(r.displaced)} (${r.disp_1000}/1,000)<br>Deaths ${nf.format(r.deaths)} · Injured ${nf.format(r.injured)} · Missing ${nf.format(r.missing)}<br>Houses destroyed ${nf.format(r.houses_destroyed)}, damaged ${nf.format(r.houses_damaged)}<br>Records ${nf.format(r.records)}`,
+  });
+}
+
+function shift() {
+  const P = ["1993-2002", "2003-2012", "2013-2022", "2023-2025"];
+  const rows = R.slice().sort((a, b) => b.affected - a.affected).map(r => [r.name].concat(P.map(p => r.periods[p][0])));
+  heatTable("t-shift", ["Region", "1993–2002", "2003–2012", "2013–2022", "2023–2025"], rows, v => (v ? people(v) : "–"));
+}
+
+function who() {
+  const rows = R.slice().sort((a, b) => b.share014 - a.share014);
+  let h = "<table><thead><tr><th>Region</th><th>Aged 0–14</th><th>Aged 65+</th><th>Affected / 1,000 / yr</th><th>Children (est.)</th></tr></thead><tbody>";
+  rows.forEach(r => { h += `<tr><td>${r.name}</td><td>${r.share014.toFixed(0)}%</td><td>${r.share65.toFixed(1)}%</td><td>${r.aff_1000_yr.toFixed(0)}</td><td>${people(r.children_est)}</td></tr>`; });
+  document.getElementById("t-who").innerHTML = h + "</tbody></table>";
+  hbars("b-access", [["Amhara", 169], ["Tigray", 128], ["Oromiya", 63], ["Afar", 35], ["Somali", 13], ["Addis Ababa", 4], ["Gambella", 0], ["Dire Dawa", 0]]
+    .map(([l, v]) => ({ label: l, parts: [v] })), ["var(--damage)"], v => nf.format(v));
+}
+
+function demo() {
+  const ser = k => Object.entries(S[k]).map(([y, v]) => [+y, v]);
+  sparkGrid("demo-sparks", [
+    { title: "Population", pts: ser("unpop_population"), show: 2025, split: 2023, src: "UN WPP 2024", fmt: v => (v / 1e6).toFixed(1) + " M", y: v => Math.round(v / 1e6) + " M", note: "135 M in 2025, 225 M projected for 2050: exposure keeps growing" },
+    { title: "Under-5 mortality, per 1,000", pts: ser("unpop_u5mr").filter(p => p[0] <= 2025), src: "UN WPP 2024", fmt: v => v.toFixed(0), y: v => Math.round(v), note: "185 in 1993, 42 in 2025" },
+    { title: "Life expectancy", pts: ser("unpop_life_expectancy").filter(p => p[0] <= 2025), src: "UN WPP 2024", fmt: v => v.toFixed(1) + " yrs", y: v => Math.round(v), note: "48 years in 1993, 68 in 2025" },
+  ]);
+}
+
+const FLAGS = [
+  ["Person-events, not people.", "Affected and displaced are summed over records; seasonal assessments repeat the same people. Tigray's 2021–2025 records sum to about twice its population, and Gambella's displacement to more than its population."],
+  ["Reporting changes.", "Records are dense to 2008 and fewer and larger after; DesInventar Ethiopia moved from indirectly to directly affected around 2010. Compare periods with care."],
+  ["Drought deaths are almost absent after 1993.", "Drought records 5 deaths in 1993–2025; the large drought death toll in DIX is a single 1992 Somali record (3,915), outside this period. Hunger deaths are not captured."],
+  ["Injured includes illness.", "Epidemic and drought records count sick people as injured (e.g. a malaria record with 34,761)."],
+  ["Regional population.", "OCHA COD-PS 2022 totals 102.5 M against the UN's 125 M, so regional rates are about 18% higher than UN-based rates would be. SNNPR and its four successor regions are combined."],
+  ["Children affected is an estimate.", "It assumes the affected have their region's age structure; records do not break affected people down by age."],
+];
+
+tiles(); hazardBars(); map(); shift(); who();
+document.getElementById("flags").innerHTML = FLAGS.map(f => `<div class="flag"><svg width="16" height="16" viewBox="0 0 16 16" aria-hidden="true"><path d="M8 1 15 14H1Z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M8 6v4M8 11.6v.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg><div><strong>${f[0]}</strong> ${f[1]}</div></div>`).join("");
+function draw() { yearChart(); pcSparks(); demo(); }
+draw(); onResize(draw);
+</script>
+</body>
+</html>

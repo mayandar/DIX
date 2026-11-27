@@ -1,0 +1,352 @@
+/* Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+ * Description: ChartsPanel class: builds and updates the Chart.js charts (by
+ * geography, sector, hazard, time).
+ */
+
+// the zoom plugin registers itself when loaded; once more is harmless and covers builds that do not
+if (typeof Chart !== "undefined" && typeof ChartZoom !== "undefined") Chart.register(ChartZoom);
+
+class ChartsPanel {
+  constructor() {
+    this.charts = {};
+    // the Time Series' zoom buttons (index.html .ts-zoom)
+    document.addEventListener("click", (e) => {
+      const b = e.target.closest && e.target.closest(".ts-zoom [data-zoom]");
+      const chart = this.charts.chartTimeseries;
+      if (!b || !chart || typeof chart.zoom !== "function") return;
+      if (b.dataset.zoom === "reset") chart.resetZoom();
+      else chart.zoom(b.dataset.zoom === "in" ? 1.25 : 0.8);
+      this._zoomState(chart);
+    });
+  }
+
+  // Zoom and pan of a chart's time axis (chartjs-plugin-zoom): wheel or pinch, drag to pan,
+  // never past the series' own first and last period, at least 3 periods in sight.
+  _zoomOptions() {
+    const done = ({ chart }) => this._zoomState(chart);
+    return {
+      limits: { x: { min: "original", max: "original", minRange: 2 } },
+      pan: { enabled: true, mode: "x", onPanComplete: done },
+      zoom: { wheel: { enabled: true }, pinch: { enabled: true }, mode: "x", onZoomComplete: done },
+    };
+  }
+
+  _zoomState(chart) {
+    const zoomed = !!(chart.isZoomedOrPanned && chart.isZoomedOrPanned());
+    chart.canvas.closest(".chart-card")?.querySelector(".ts-zoom")?.classList.toggle("zoomed", zoomed);
+  }
+
+  _makeOrUpdate(canvasId, config) {
+    const ctx = document.getElementById(canvasId).getContext("2d");
+    if (this.charts[canvasId]) {
+      this.charts[canvasId].destroy();
+    }
+    this.charts[canvasId] = new Chart(ctx, config);
+  }
+
+  // The chart-card <h4> titles were removed to save vertical space, so
+  // each chart's own Chart.js title carries both what it is and the
+  // current metric (e.g. "By Geography - Total") instead of relying on
+  // external DOM text for the former and Chart.js only for the latter.
+
+  /**
+   * rows: [{label, value}] -- the target variable's distribution by
+   * geography: the top 10 individually, everything past rank 10
+   * collapsed into one final "Other" bar (see backend/app/routers/
+   * analysis.py's totals_geography_distribution()) - always <=11 bars
+   * regardless of how many geographies actually match. Renders into
+   * the SAME canvas ("chartBySector") the dashboard's old "By Sector"
+   * chart used - reused rather than renamed so
+   * frontend/js/reports.js's RESULT_CHART_CANVAS/captureChartStyle()
+   * (which reads this exact canvas id to snapshot a "sector"-kind
+   * report result's live style) keeps working unmodified; only what's
+   * drawn into it changed, not the element itself. "Other" gets a
+   * fixed neutral gray, distinct from the ranked bars' palette color,
+   * so it reads visually as "everything else" rather than one more
+   * ranked entry.
+   */
+  // reference (optional): {label, values: [one per row, null for none]} -
+  // the dashboard's second variable, drawn as points on a right-hand axis.
+  renderByGeography(rows, metricLabel, titlePrefix = null, reference = null) {
+    // kept so the spatial analysis (spatial.js) can take the canvas and give it back
+    this.geoInput = [rows, metricLabel, titlePrefix, reference];
+    if (typeof SpAnalysis !== "undefined" && SpAnalysis.drawChart(this, metricLabel)) return;
+    const labels = rows.map(r => r.label);
+    const data = rows.map(r => r.value);
+    const palette = this._palette(labels.length);
+    const colors = labels.map((l, i) => l === "Other" ? "#999999" : palette[i]);
+    const datasets = [{ label: metricLabel, data, backgroundColor: colors, yAxisID: "y" }];
+    if (reference) datasets.push(this._referenceDataset(reference.label, reference.values, false));
+
+    this._makeOrUpdate("chartBySector", {
+      type: "bar",
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        // Fill whatever height .chart-card actually has (see style.css)
+        // instead of deriving height from width via a fixed aspect
+        // ratio - the default (maintainAspectRatio:true) is what made
+        // these charts look "distorted"/squashed whenever #chartsPanel
+        // got relocated into Reports mode's narrower reduced-view grid,
+        // since these Chart.js instances are moved, not recreated, so
+        // whatever aspect ratio they picked up at first render stuck
+        // even as the actual available width changed.
+        maintainAspectRatio: false,
+        plugins: {
+          // with a reference the legend tells the bars from the points (one swatch each)
+          legend: reference ? { display: true, position: "bottom", labels: { boxWidth: 10, font: { size: 10 }, generateLabels: (chart) =>
+            Chart.defaults.plugins.legend.labels.generateLabels(chart).map((l, i) => i === 0 ? { ...l, fillStyle: "#888", strokeStyle: "#888" } : l) } }
+            : { display: false },
+          title: { display: true, text: `${titlePrefix || t("chart_by_geography")} - ${metricLabel}` },
+        },
+        scales: {
+          x: { ticks: { autoSkip: false, maxRotation: 60, minRotation: 0, font: { size: 9 } } },
+          y: { beginAtZero: true },
+          ...(reference ? { y1: this._referenceAxis(reference.label) } : {}),
+        },
+      },
+      plugins: [{ id: "spaIcon", afterRender: (chart) => this._placeTitleIcon(chart, "spaOpenBtn") }],
+    });
+  }
+
+  // Draw By Geography again from its last input (the spatial analysis changed or closed).
+  rerenderGeography() {
+    if (this.geoInput) this.renderByGeography(...this.geoInput);
+  }
+
+  renderByHazard(rows, metricLabel) {
+    // kept so the multi-hazard analysis (multihazard.js) can take the card and give it back
+    this.hazInput = [rows, metricLabel];
+    if (typeof MhAnalysis !== "undefined" && MhAnalysis.onChart(metricLabel)) return;
+    const agg = {};
+    rows.forEach(r => {
+      agg[r.hips_name] = (agg[r.hips_name] || 0) + (r.value || 0);
+    });
+    const labels = Object.keys(agg);
+    const data = Object.values(agg);
+    const palette = this._palette(labels.length);
+
+    this._makeOrUpdate("chartByHazard", {
+      type: "pie",
+      data: { labels, datasets: [{ data, backgroundColor: palette }] },
+      options: {
+        responsive: true,
+        // Fill whatever height .chart-card actually has (see style.css)
+        // instead of deriving height from width via a fixed aspect
+        // ratio - the default (maintainAspectRatio:true) is what made
+        // these charts look "distorted"/squashed whenever #chartsPanel
+        // got relocated into Reports mode's narrower reduced-view grid,
+        // since these Chart.js instances are moved, not recreated, so
+        // whatever aspect ratio they picked up at first render stuck
+        // even as the actual available width changed.
+        maintainAspectRatio: false,
+        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } }, title: { display: true, text: `${t("chart_by_hazard")} - ${metricLabel}` } },
+      },
+      plugins: [{ id: "mhaIcon", afterRender: (chart) => this._placeTitleIcon(chart, "mhaOpenBtn") }],
+    });
+  }
+
+  // reference (optional): {series: [{label, valuesFor(buckets, kind)}], note}
+  // - the dashboard's second variable, dashed lines on a right-hand axis.
+  // The series go through the Time Series analysis (tsanalysis.js: regrouping,
+  // transforms, trend, forecasts...) when it is loaded; the input is kept so the
+  // analysis window can redraw without querying again (rerenderTimeseries).
+  // kind: the period kind the rows were queried with (default: the current Temporality)
+  renderTimeseries(rows, metricLabel, reference = null, kind = null) {
+    const tsa = typeof TsAnalysis !== "undefined" ? TsAnalysis : null;
+    kind = kind || (tsa ? tsa.kind() : null);
+    this.tsInput = { rows, metricLabel, reference, kind };
+    const buckets = [...new Set(rows.map(r => r.bucket))].sort();
+    const assets = [...new Set(rows.map(r => r.asset))];
+    const byKey = new Map(rows.map(r => [`${r.bucket}\u0000${r.asset}`, r.value]));
+    let view = {
+      labels: buckets, kind: null, extra: [], history: buckets.length, note: "", log: false, chartType: "line",
+      // a period without data stays blank (null); the Time Series analysis completes the periods
+      series: assets.map(asset => ({ label: asset, values: buckets.map(b => byKey.get(`${b}\u0000${asset}`) ?? null) })),
+    };
+    if (tsa && buckets.length) view = tsa.apply({ buckets, series: view.series, kind, reference });
+    else if (tsa) tsa.last = null;
+    const labels = view.labels;
+    const palette = this._palette(view.series.length);
+
+    // the View step's chart type: lines, filled areas, bars side by side or stacked
+    const type = view.chartType || "line", bars = type === "bar" || type === "stacked";
+    const datasets = view.series.map((s, i) => ({
+      label: s.label,
+      data: s.values,
+      borderColor: palette[i],
+      backgroundColor: type === "area" ? this._alpha(palette[i], 0.25) : palette[i],
+      yAxisID: "y",
+      ...(bars
+        ? { type: "bar", stack: type === "stacked" ? "series" : undefined }
+        : { type: "line", tension: 0.25, fill: type === "area" ? "origin" : false, spanGaps: false,
+            // a long series hides its points, except a value standing alone between blanks (no line to show it)
+            pointRadius: labels.length > 120 ? (ctx) => this._lonePoint(ctx) : 3 }),
+    }));
+    view.extra.forEach(e => datasets.push(this._analysisDataset(e, palette[e.of])));
+    const refSeries = reference ? reference.series : [];
+    let firstRef = null;
+    refSeries.forEach(sr => {
+      const values = sr.valuesFor(labels, view.kind);
+      if (!firstRef) firstRef = values;
+      datasets.push(this._referenceDataset(sr.label, values, true));
+    });
+    const note = [view.note, reference && reference.note].filter(Boolean).join(" · ");
+
+    // a zoomed time axis stays on the same periods when the chart is drawn again
+    const old = this.charts.chartTimeseries;
+    let keep = null;
+    if (old && old.isZoomedOrPanned && old.isZoomedOrPanned()) {
+      const L = old.data.labels, a = labels.indexOf(L[Math.round(old.scales.x.min)]), b = labels.indexOf(L[Math.round(old.scales.x.max)]);
+      if (a >= 0 && b > a) keep = { min: a, max: b };
+    }
+
+    this._makeOrUpdate("chartTimeseries", {
+      type: "line",
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        // Fill whatever height .chart-card actually has (see style.css)
+        // instead of deriving height from width via a fixed aspect
+        // ratio - the default (maintainAspectRatio:true) is what made
+        // these charts look "distorted"/squashed whenever #chartsPanel
+        // got relocated into Reports mode's narrower reduced-view grid,
+        // since these Chart.js instances are moved, not recreated, so
+        // whatever aspect ratio they picked up at first render stuck
+        // even as the actual available width changed.
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            display: datasets.length > 1, position: "bottom",
+            // the interval bounds share one swatch (the upper one), the lower is hidden
+            labels: { boxWidth: 10, font: { size: 10 }, filter: (item, data) => !["lower", "band_lo"].includes(data.datasets[item.datasetIndex].tsaKind) },
+          },
+          title: { display: true, text: `${t("chart_time_series")} - ${metricLabel}` },
+          subtitle: { display: !!note, text: note, font: { size: 10 } },
+          ...(typeof ChartZoom !== "undefined" ? { zoom: this._zoomOptions() } : {}),
+        },
+        scales: {
+          x: { stacked: type === "stacked" },
+          y: { ...(view.log ? { type: "logarithmic" } : { beginAtZero: !view.series.some(s => s.values.some(v => v < 0)) }), stacked: type === "stacked" },
+          ...(refSeries.length ? { y1: this._referenceAxis(refSeries.length === 1 ? refSeries[0].axisLabel : reference.axisLabel) } : {}),
+        },
+      },
+      plugins: [{ id: "tsaIcon", afterRender: (chart) => this._placeTitleIcon(chart, "tsaOpenBtn") }],
+    });
+    const ts = this.charts.chartTimeseries;
+    if (keep && typeof ts.zoomScale === "function") ts.zoomScale("x", keep, "none");
+    this._zoomState(ts);
+    if (tsa) tsa.afterRender(firstRef);
+  }
+
+  // 2 for a value with no value on either side (a blank period around it), else 0
+  _lonePoint(ctx) {
+    const d = ctx.dataset.data, i = ctx.dataIndex;
+    if (d[i] == null) return 0;
+    return (i === 0 || d[i - 1] == null) && (i === d.length - 1 || d[i + 1] == null) ? 2 : 0;
+  }
+
+  // Draw the Time Series again from its last input (the analysis options changed).
+  rerenderTimeseries() {
+    if (this.tsInput) this.renderTimeseries(this.tsInput.rows, this.tsInput.metricLabel, this.tsInput.reference, this.tsInput.kind);
+  }
+
+  // The analysis' extra lines. Patterns: trend, seasonal fit and rolling mean (dotted),
+  // cycle (smooth, solid), rolling deviation (a band) and anomaly marks. Forecast:
+  // dashed, with its interval as a band between the lower and upper bounds. Always
+  // lines, drawn over the series whatever its chart type, and never stacked.
+  _analysisDataset(e, color) {
+    const base = { type: "line", order: -2, label: e.label, data: e.data, yAxisID: "y", tsaKind: e.kind, borderColor: color, backgroundColor: color, fill: false, spanGaps: false };
+    switch (e.kind) {
+      case "trend": case "rollmean": return { ...base, borderDash: [2, 3], borderWidth: 2, pointRadius: 0, tension: 0 };
+      case "seasonal": return { ...base, borderDash: [2, 3], borderWidth: 1.5, pointRadius: 0, tension: 0.25 };
+      case "cycle": return { ...base, borderWidth: 2.5, pointRadius: 0, tension: 0.4, borderColor: this._alpha(color, 0.7) };
+      case "band_lo": return { ...base, borderWidth: 0, pointRadius: 0, tension: 0.25 };
+      case "band_hi": return { ...base, borderWidth: 0, pointRadius: 0, tension: 0.25, fill: "-1", backgroundColor: this._alpha(color, 0.15) };
+      case "forecast": return { ...base, borderDash: [6, 4], borderWidth: 2, pointRadius: 2, tension: 0 };
+      case "lower": return { ...base, borderWidth: 0, pointRadius: 0, tension: 0 };
+      case "upper": return { ...base, borderWidth: 0, pointRadius: 0, tension: 0, fill: "-1", backgroundColor: this._alpha(color, 0.18) };
+      // what the reference explains (regression): a dash-dot line in the reference's hue
+      case "reffit": {
+        const hue = typeof BIVARIATE_Y_COLOR !== "undefined" ? BIVARIATE_Y_COLOR : "#64acbe";
+        return { ...base, borderDash: [9, 3, 2, 3], borderWidth: 2, pointRadius: 0, tension: 0, spanGaps: true, borderColor: hue, backgroundColor: hue };
+      }
+      case "anomaly": return { ...base, showLine: false, pointRadius: 6, pointHoverRadius: 8, pointStyle: "triangle", borderColor: "#b3382c", backgroundColor: "#b3382c" };
+      default: return base;
+    }
+  }
+
+  _alpha(hex, a) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+    return m ? `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})` : hex;
+  }
+
+  // Put a button (absolutely positioned in the chart's card) just right of the chart's title text.
+  _placeTitleIcon(chart, buttonId) {
+    const btn = document.getElementById(buttonId);
+    const tb = chart.titleBlock;
+    if (!btn || !tb || !tb.options.display) return;
+    const ctx = chart.ctx;
+    ctx.save();
+    ctx.font = Chart.helpers.toFont(tb.options.font).string;
+    const w = ctx.measureText(tb.options.text).width;
+    ctx.restore();
+    const canvas = chart.canvas;
+    const x = canvas.offsetLeft + (tb.left + tb.right) / 2 + w / 2 + 6;
+    const y = canvas.offsetTop + tb.top + tb.height / 2;
+    btn.style.left = `${Math.round(x)}px`;
+    btn.style.top = `${Math.round(y - btn.offsetHeight / 2)}px`;
+    btn.hidden = false;
+  }
+
+  // Chart.js sizes each canvas's internal pixel buffer from its parent's
+  // layout box at render time. Moving the canvases between the reports-
+  // mode 2x2 grid and the normal full-height column (see reports.js's
+  // enterReportsMode()/exitReportsMode(), which reparent #chartsPanel
+  // wholesale) changes that box without Chart.js necessarily seeing it -
+  // ResizeObserver doesn't fire reliably when the move happens while the
+  // container is still `hidden` (zero size), which is exactly when both
+  // functions do it. Left uncorrected, a chart keeps its old pixel
+  // buffer and renders visibly stretched/squished into the new box.
+  // Call this once the container is actually visible again - see
+  // reports.js's resizeChartsWhenSettled(), which calls this via a
+  // double requestAnimationFrame plus a short timeout fallback (the
+  // Reports layout's DOM has grown heavier over time, so 2 frames alone
+  // isn't always enough to guarantee the browser has actually finished
+  // one full layout+paint pass before resizing).
+  resizeAll() {
+    Object.values(this.charts).forEach(c => c.resize());
+  }
+
+  // The reference's hue is the bivariate map's (BIVARIATE_Y_COLOR, map.js), so
+  // the second variable reads the same in the map and the charts.
+  _referenceDataset(label, values, asLine) {
+    const color = typeof BIVARIATE_Y_COLOR !== "undefined" ? BIVARIATE_Y_COLOR : "#64acbe";
+    return {
+      type: "line", label, data: values, yAxisID: "y1", order: -1,
+      borderColor: color, backgroundColor: color,
+      ...(asLine
+        ? { borderDash: [5, 4], borderWidth: 2, pointRadius: 2, tension: 0, spanGaps: true, fill: false }
+        : { showLine: false, pointRadius: 5, pointHoverRadius: 7, pointStyle: "rectRot" }),
+    };
+  }
+
+  _referenceAxis(title) {
+    const color = typeof BIVARIATE_Y_COLOR !== "undefined" ? BIVARIATE_Y_COLOR : "#64acbe";
+    return {
+      position: "right", beginAtZero: true,
+      grid: { drawOnChartArea: false },
+      ticks: { color, font: { size: 9 } },
+      // long reference names are clipped by the canvas height: shortened (full name in the legend)
+      title: { display: true, text: title.length > 32 ? title.slice(0, 31) + "…" : title, color, font: { size: 10 } },
+    };
+  }
+
+  _palette(n) {
+    const base = ["#e6194b","#3cb44b","#ffe119","#4363d8","#f58231","#911eb4",
+                  "#46f0f0","#f032e6","#bcf60c","#fabebe","#008080","#e6beff"];
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(base[i % base.length]);
+    return out;
+  }
+}

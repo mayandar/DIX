@@ -1,0 +1,22 @@
+[project]
+name = "dix-etl"
+version = "5.0.0"
+authors = [{ name = "UNDRR" }, { name = "Mario Yandar" }]
+description = "DIX_ETL: imports DesInventar data into DIX once, directly in the DIX database (no DIX service needed), and uploads records to DTS/DELTA (CLI, own schema etl)"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+dependencies = ["dix-common", "httpx>=0.27", "pyshp>=2.3", "pyproj>=3.6"]
+
+[project.scripts]
+dix-etl = "dix_etl.cli:main"
+
+[tool.uv.sources]
+dix-common = { workspace = true }
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dix_etl"]

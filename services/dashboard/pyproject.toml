@@ -1,0 +1,21 @@
+[project]
+name = "dix-dash"
+version = "0.1.0"
+authors = [{ name = "OSSO Foundation" }, { name = "Mario Yandar" }]
+description = "dix Dashboard: the browser app on port 9000, serving the dashboard and proxying the four services"
+license = "GPL-3.0-or-later"
+requires-python = ">=3.12"
+dependencies = ["dix-common"]
+
+[project.scripts]
+dix-dash = "dix_dash.main:run"
+
+[tool.uv.sources]
+dix-common = { workspace = true }
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/dix_dash"]

@@ -1,0 +1,85 @@
+<!doctype html>
+<!-- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+     Description: dix Reference module (/ref/ui) - reference list and
+     editor, CSV import wizard, thematic map by admin level and year, top
+     values and per-place series. Standalone or embedded in the dashboard
+     (?embed=1&ref_id=...&reg_id=...; token by postMessage {type: "dix-token"}). -->
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DIX Reference</title>
+  <link rel="icon" type="image/x-icon" href="/favicon.ico?v=5">
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/ol@8.2.0/ol.css">
+  <link rel="stylesheet" href="ref.css">
+  <script src="https://cdn.jsdelivr.net/npm/ol@8.2.0/dist/ol.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+</head>
+<body>
+  <header class="topbar" id="topbar">
+    <div class="brand">DIX <span>Reference</span></div>
+    <label class="region">Region
+      <select id="regionSelect"></select>
+    </label>
+    <button type="button" class="ghost" id="tokenBtn" title="Access token for this service">Token</button>
+  </header>
+
+  <main class="layout">
+    <aside class="sidebar">
+      <div class="side-head">
+        <input type="search" id="refSearch" placeholder="Search references">
+        <select id="reftypeFilter"><option value="">All types</option></select>
+      </div>
+      <button type="button" class="primary block" id="newRefBtn">New reference</button>
+      <div id="refList" class="ref-list" role="listbox" aria-label="References"></div>
+    </aside>
+    <section class="detail" id="detail">
+      <p class="hint">Choose a reference on the left.</p>
+    </section>
+  </main>
+
+  <dialog id="refDialog">
+    <form method="dialog" id="refForm" class="form">
+      <h2 id="refFormTitle">New reference</h2>
+      <label>Name * <input name="name" required></label>
+      <label>Id <input name="ref_id" pattern="[A-Za-z0-9_.\-]{1,60}" placeholder="derived from the name"></label>
+      <label>Description <textarea name="description" rows="3"></textarea></label>
+      <div class="row2">
+        <label>Type <select name="reftype" data-vocab="reftypes"></select></label>
+        <label>Metric <select name="metric" data-vocab="metrics"></select></label>
+      </div>
+      <div class="row2">
+        <label>Aggregation (children to parent) <select name="aggre_function" data-vocab="aggre_functions" data-required></select></label>
+        <label>Disaggregation (parent to children) <select name="disagg_function" data-vocab="disagg_functions" data-required></select></label>
+      </div>
+      <label>Citation / source <input name="citation"></label>
+      <div class="row2">
+        <label>Status <input name="status" placeholder="official, research ..."></label>
+        <label>Update frequency <input name="update_frequency" placeholder="annual ..."></label>
+      </div>
+      <label>Regions <input name="regions" placeholder="COL, PER - empty = every region"></label>
+      <p class="error" id="refFormError" hidden></p>
+      <div class="actions">
+        <button type="submit" class="primary" value="save">Save</button>
+        <button type="button" class="ghost" id="refFormCancel">Cancel</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="tokenDialog">
+    <form method="dialog" class="form">
+      <h2>Access token</h2>
+      <p class="hint">The service runs with authentication on. Paste a JWT or API key with
+        <code>ref:read</code> (and <code>ref:write</code> to edit or import). It is kept in this browser only.</p>
+      <label>Token <input id="tokenInput" autocomplete="off"></label>
+      <div class="actions">
+        <button type="submit" class="primary" value="save">Save</button>
+        <button type="submit" class="ghost" value="clear">Clear</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="tooltip" class="tooltip" hidden></div>
+  <script src="ref.js"></script>
+</body>
+</html>
