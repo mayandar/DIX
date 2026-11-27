@@ -1,0 +1,242 @@
+{
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Regions that have geography loaded (region_id, name, lang).",
+   "inputSchema": {
+    "properties": {},
+    "type": "object",
+    "title": "list_regionsArguments"
+   },
+   "name": "list_regions"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Admin levels of a region (level, lay_id, label, number of units).",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "title": "Reg Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reg_id"
+    ],
+    "type": "object",
+    "title": "get_region_levelsArguments"
+   },
+   "name": "get_region_levels"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Find admin units by code, ISO code or (partial) name. Defaults to the configured region.",
+   "inputSchema": {
+    "properties": {
+     "query": {
+      "title": "Query",
+      "type": "string"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Level"
+     },
+     "limit": {
+      "default": 10,
+      "title": "Limit",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "query"
+    ],
+    "type": "object",
+    "title": "search_geographyArguments"
+   },
+   "name": "search_geography"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One admin unit: names, codes, level, parent and region.",
+   "inputSchema": {
+    "properties": {
+     "geo_id": {
+      "title": "Geo Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "geo_id"
+    ],
+    "type": "object",
+    "title": "get_geographyArguments"
+   },
+   "name": "get_geography"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Direct sub-units of an admin unit (geo_id, code, name, level).",
+   "inputSchema": {
+    "properties": {
+     "geo_id": {
+      "title": "Geo Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "geo_id"
+    ],
+    "type": "object",
+    "title": "get_childrenArguments"
+   },
+   "name": "get_children"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Parent chain of an admin unit, country first.",
+   "inputSchema": {
+    "properties": {
+     "geo_id": {
+      "title": "Geo Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "geo_id"
+    ],
+    "type": "object",
+    "title": "get_ancestorsArguments"
+   },
+   "name": "get_ancestors"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Admin units containing a WGS84 point, country first.",
+   "inputSchema": {
+    "properties": {
+     "lon": {
+      "title": "Lon",
+      "type": "number"
+     },
+     "lat": {
+      "title": "Lat",
+      "type": "number"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     }
+    },
+    "required": [
+     "lon",
+     "lat"
+    ],
+    "type": "object",
+    "title": "locate_pointArguments"
+   },
+   "name": "locate_point"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Admin units of a layer (lay_id, e.g. COL_lev1) that a GeoJSON shape in WGS84 covers, even partly.",
+   "inputSchema": {
+    "properties": {
+     "geometry": {
+      "additionalProperties": true,
+      "title": "Geometry",
+      "type": "object"
+     },
+     "lay_id": {
+      "title": "Lay Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "geometry",
+     "lay_id"
+    ],
+    "type": "object",
+    "title": "units_intersectingArguments"
+   },
+   "name": "units_intersecting"
+  }
+ ],
+ "resourceTemplates": [
+  {
+   "description": "An admin unit with its ancestors.",
+   "mimeType": "application/json",
+   "name": "geography",
+   "uriTemplate": "geo://{geo_id}"
+  }
+ ],
+ "noCache": [],
+ "maxChars": {}
+}

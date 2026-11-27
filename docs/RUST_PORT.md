@@ -1,0 +1,45 @@
+<!-- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
+     Description: How the dix API moves from Python to Rust, service by service, and where it stands. -->
+
+# dix API in Rust
+
+User decision (2026-11-27): the **services' API** (REST + MCP of Geography, Reference, Damages,
+Reports, Dasymetric and the Dashboard host) moves to Rust; Python keeps the ETL (`dix-etl`), the
+data loaders (`dix-ref-*`, `dix-dmg-gdacs/rud/ungrd`, `dix-dsm-*`), the migrations (`dix-migrate`)
+and `dix-token`. One Cargo workspace (root `Cargo.toml`), one binary per service, same ports,
+schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schemas stay identical.
+
+## Layout
+
+| Crate | Binary | Port | Status |
+|---|---|---|---|
+| `api/common` (dix-common) | - | - | done: settings, db, auth, MCP, OGC + CQL2, validation, app |
+| `api/geo` | `dix-geo` | 9004 | **done** - 80/80 parity cases, writes and auth checked |
+| `api/ref` | `dix-ref` | 9001 | to do |
+| `api/dmg` | `dix-dmg` | 9002 | to do |
+| `api/rpt` | `dix-rpt` | 9003 | to do |
+| `api/dsm` | `dix-dsm` | 9005 | to do |
+| `api/dash` | `dix-dash` | 9000 | to do |
+
+`cargo build --release` -> `target/release/dix-<svc>.exe`; `dix-<svc> --stdio` serves MCP over stdio.
+Settings come from `.env` + environment exactly as in Python (`GEO_PORT`, `DB_*`, `DIX_INSTANCE`...).
+
+## How a service is ported
+
+1. Run the Python service against `my-dix` on a side port: `GEO_PORT=19004 uv run dix-geo`.
+2. Record its contract into the crate:
+   `uv run python scripts/capture_api_contract.py http://127.0.0.1:19004 api/geo services/geography`
+   -> `api/<svc>/mcp.json` (tool catalogue, resource templates, noCache/maxChars) and
+   `api/<svc>/openapi.json`. The Rust service serves both as they are.
+3. Port `queries.py` to `src/queries.rs` **keeping the SQL text** (`%s` placeholders work: `dix_common::db`
+   converts them, and rows come back as JSON built by PostgreSQL `to_json`, columns in SELECT order).
+   Parameters are `P` values (`params![...]`) that adapt to the type PostgreSQL infers.
+4. Port `api.py` routes (`Q` validates query parameters with FastAPI's 422 answers; `body()` for
+   JSON bodies; write routes call `caller.require("<svc>:write")`) and `mcp_server.py` tools
+   (`impl Tools`; arguments arrive checked and with defaults from mcp.json).
+5. Run the Rust service on another port (`GEO_PORT=29004 target/debug/dix-geo`) and compare:
+   `uv run python scripts/parity.py http://127.0.0.1:19004 http://127.0.0.1:29004 tests/parity/geo.json`.
+   Writes are compared with throwaway regions (ZZ*) and cleaned up afterwards.
+
+Known, accepted differences: whole numbers from `double precision` columns print as `5` (Python
+`5.0`) - same JSON value; an invalid OGC `datetime` is 400 (Python answered 500).
