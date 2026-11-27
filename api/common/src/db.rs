@@ -19,8 +19,22 @@ use crate::settings::Settings;
 pub type Row = Map<String, Value>;
 pub type DbResult<T> = Result<T, DbError>;
 
+/// A database error: message, SQLSTATE code and table (when PostgreSQL names them).
 #[derive(Debug)]
-pub struct DbError(pub String);
+pub struct DbError(pub String, pub Option<String>, pub Option<String>);
+
+impl DbError {
+    pub fn msg(m: impl Into<String>) -> Self {
+        DbError(m.into(), None, None)
+    }
+    /// SQLSTATE 23503 (a row still referenced by another table).
+    pub fn is_foreign_key_violation(&self) -> bool {
+        self.1.as_deref() == Some("23503")
+    }
+    pub fn table(&self) -> Option<&str> {
+        self.2.as_deref()
+    }
+}
 
 impl std::fmt::Display for DbError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -32,19 +46,19 @@ impl StdError for DbError {}
 impl From<tokio_postgres::Error> for DbError {
     fn from(e: tokio_postgres::Error) -> Self {
         match e.as_db_error() {
-            Some(db) => DbError(db.message().to_string()),
-            None => DbError(e.to_string()),
+            Some(db) => DbError(db.message().to_string(), Some(db.code().code().to_string()), db.table().map(str::to_string)),
+            None => DbError::msg(e.to_string()),
         }
     }
 }
 impl From<deadpool_postgres::PoolError> for DbError {
     fn from(e: deadpool_postgres::PoolError) -> Self {
-        DbError(format!("database unavailable: {e}"))
+        DbError::msg(format!("database unavailable: {e}"))
     }
 }
 impl From<serde_json::Error> for DbError {
     fn from(e: serde_json::Error) -> Self {
-        DbError(format!("row decoding: {e}"))
+        DbError::msg(format!("row decoding: {e}"))
     }
 }
 
@@ -229,7 +243,7 @@ impl ToSql for P {
             P::TextArr(items) => match *ty {
                 Type::TEXT_ARRAY | Type::VARCHAR_ARRAY | Type::BPCHAR_ARRAY | Type::NAME_ARRAY => {
                     let v: Vec<&str> = items.iter().map(String::as_str).collect();
-                    v.to_sql(&Type::TEXT_ARRAY, out)
+                    v.to_sql(ty, out)
                 }
                 Type::INT2_ARRAY | Type::INT4_ARRAY => {
                     let v: Result<Vec<i32>, _> = items.iter().map(|s| s.trim().parse::<i32>()).collect();
@@ -253,7 +267,7 @@ impl ToSql for P {
                 }
                 Type::TEXT_ARRAY | Type::VARCHAR_ARRAY | Type::BPCHAR_ARRAY => {
                     let v: Vec<String> = items.iter().map(|x| x.to_string()).collect();
-                    v.to_sql(&Type::TEXT_ARRAY, out)
+                    v.to_sql(ty, out)
                 }
                 _ => Err(bad(ty, "a list of integers")),
             },
@@ -278,6 +292,24 @@ impl ToSql for P {
 
 /// psycopg placeholders to PostgreSQL's: `%s` -> `$1, $2...`, `%%` -> `%` (a lone `%` stays).
 pub fn placeholders(sql: &str) -> String {
+    typed(sql, &[])
+}
+
+/// The cast psycopg's own type gives a parameter: Python ints go as int2 / int4 / int8 by size,
+/// floats as float8, booleans as bool; strings, lists and None go untyped (PostgreSQL infers them).
+fn psycopg_cast(p: Option<&P>) -> &'static str {
+    match p {
+        Some(P::Int(v)) if i16::try_from(*v).is_ok() => "::int2",
+        Some(P::Int(v)) if i32::try_from(*v).is_ok() => "::int4",
+        Some(P::Int(_)) => "::int8",
+        Some(P::Float(_)) => "::float8",
+        Some(P::Bool(_)) => "::bool",
+        _ => "",
+    }
+}
+
+/// placeholders() with each `$n` typed as psycopg would send its parameter.
+pub fn typed(sql: &str, params: &[P]) -> String {
     let mut out = String::with_capacity(sql.len() + 16);
     let mut chars = sql.chars().peekable();
     let mut n = 0;
@@ -289,6 +321,7 @@ pub fn placeholders(sql: &str) -> String {
                     n += 1;
                     out.push('$');
                     out.push_str(&n.to_string());
+                    out.push_str(psycopg_cast(params.get(n - 1)));
                     continue;
                 }
                 Some('%') => {
@@ -304,8 +337,38 @@ pub fn placeholders(sql: &str) -> String {
     out
 }
 
-fn as_json_rows(sql: &str) -> String {
-    format!("WITH _r AS ({}) SELECT to_json(_r)::text FROM _r", placeholders(sql))
+/// psycopg's named placeholders: every `%(name)s` becomes a `%s` with its value, occurrence by
+/// occurrence (as psycopg sends them, so PostgreSQL infers each one's type on its own).
+/// `let (sql, p) = named(SQL, &[("ref", P::from(ref_id)), ("year", P::Int(year))]);`
+pub fn named(sql: &str, values: &[(&str, P)]) -> (String, Vec<P>) {
+    let mut out = String::with_capacity(sql.len());
+    let mut params = vec![];
+    let mut rest = sql;
+    while let Some(i) = rest.find('%') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        if tail.starts_with("%%") {
+            out.push_str("%%");
+            rest = &tail[2..];
+        } else if tail.starts_with("%(")
+            && let Some(end) = tail.find(")s")
+        {
+            let name = &tail[2..end];
+            let v = values.iter().find(|(k, _)| *k == name).map(|(_, v)| v.clone()).unwrap_or_else(|| panic!("no value for %({name})s"));
+            out.push_str("%s");
+            params.push(v);
+            rest = &tail[end + 2..];
+        } else {
+            out.push('%');
+            rest = &tail[1..];
+        }
+    }
+    out.push_str(rest);
+    (out, params)
+}
+
+fn as_json_rows(sql: &str, params: &[P]) -> String {
+    format!("WITH _r AS ({}) SELECT to_json(_r)::text FROM _r", typed(sql, params))
 }
 
 fn refs(params: &[P]) -> Vec<&(dyn ToSql + Sync)> {
@@ -326,14 +389,14 @@ fn pad_micros(s: &str) -> Option<String> {
 /// Rows of a SELECT (or of DML ... RETURNING) as JSON objects, on any client or transaction.
 pub async fn all_on<C: GenericClient>(c: &C, sql: &str, params: &[P]) -> DbResult<Vec<Row>> {
     // the statement's own column types: which columns hold timestamps
-    let inner = c.prepare_cached(&placeholders(sql)).await?;
+    let inner = c.prepare_cached(&typed(sql, params)).await?;
     let stamps: Vec<String> = inner
         .columns()
         .iter()
         .filter(|col| matches!(*col.type_(), Type::TIMESTAMP | Type::TIMESTAMPTZ))
         .map(|col| col.name().to_string())
         .collect();
-    let stmt = c.prepare_cached(&as_json_rows(sql)).await?;
+    let stmt = c.prepare_cached(&as_json_rows(sql, params)).await?;
     let rows = c.query(&stmt, &refs(params)).await?;
     rows.iter()
         .map(|r| {
@@ -357,7 +420,7 @@ pub async fn one_on<C: GenericClient>(c: &C, sql: &str, params: &[P]) -> DbResul
 
 /// A statement's affected row count.
 pub async fn execute_on<C: GenericClient>(c: &C, sql: &str, params: &[P]) -> DbResult<u64> {
-    let stmt = c.prepare_cached(&placeholders(sql)).await?;
+    let stmt = c.prepare_cached(&typed(sql, params)).await?;
     Ok(c.execute(&stmt, &refs(params)).await?)
 }
 
@@ -404,6 +467,21 @@ impl Db {
 #[cfg(test)]
 mod tests {
     use super::placeholders;
+
+    #[test]
+    fn typed_like_psycopg() {
+        use super::P;
+        let sql = "a = %s AND b = %s AND c = %s AND d = %s AND e = %s";
+        let p = [P::Int(5), P::Int(70000), P::Float(1.5), P::Text("x".into()), P::Int(1 << 40)];
+        assert_eq!(super::typed(sql, &p), "a = $1::int2 AND b = $2::int4 AND c = $3::float8 AND d = $4 AND e = $5::int8");
+    }
+
+    #[test]
+    fn named_params() {
+        let (sql, p) = super::named("a = %(x)s AND b LIKE 'q%%' AND c = %(x)s OR d = %s", &[("x", super::P::Int(1))]);
+        assert_eq!(sql, "a = %s AND b LIKE 'q%%' AND c = %s OR d = %s");
+        assert_eq!(p.len(), 2);
+    }
 
     #[test]
     fn pads_microseconds() {

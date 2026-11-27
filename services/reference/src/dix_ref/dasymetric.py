@@ -528,3 +528,33 @@ def write_csv(out: dict, path: Path) -> None:
         for t in out["targets"]:
             w.writerow([t["id"], t["name"] or "", round(t["estimate"], 2), round(t["areal_estimate"], 2), t["area_ha"],
                         len(t["units"]), *[t["class_ha"].get(c, 0) for c in classes]])
+
+
+# ---------------------------------------------------------------- worker for the Rust Reference service
+
+def worker() -> None:
+    """`dix-ref-dasymetric-worker`: one estimate per process for the Rust Reference service (the raster work
+    stays in Python with rasterio). Reads {ref_id, year, reg_id, lay_id, geo_ids, geojson, weights, level,
+    lulc_year, max_pixels, max_targets} as JSON on stdin; writes {"result": ...} or {"error", "status"} (404
+    unknown reference, 400 a request that cannot be answered) as JSON on stdout. Logs go to stderr."""
+    from dix_common import db
+
+    from dix_ref.config import settings
+
+    logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(message)s", stream=sys.stderr)
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    req = json.loads(sys.stdin.buffer.read().decode("utf-8"))
+    db.init_pool(settings.conninfo, 1, 2, "dix-ref-dasymetric-worker")
+    try:
+        out = {"result": run_estimate(
+            req["ref_id"], req["year"], req.get("reg_id") or settings.default_reg_id, lay_id=req.get("lay_id"),
+            geo_ids=req.get("geo_ids"), geojson=req.get("geojson"), weights=req.get("weights", "population"),
+            level=req.get("level"), lulc_year=req.get("lulc_year"), max_pixels=req.get("max_pixels"),
+            max_targets=req.get("max_targets", 200))}
+    except LookupError as e:
+        out = {"error": str(e), "status": 404}
+    except DasymetricError as e:
+        out = {"error": str(e), "status": 400}
+    finally:
+        db.close_pool()
+    sys.stdout.buffer.write(json.dumps(out, ensure_ascii=False, default=str).encode("utf-8"))

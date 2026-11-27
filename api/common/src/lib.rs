@@ -7,6 +7,7 @@ pub mod app;
 pub mod auth;
 pub mod cql;
 pub mod db;
+pub mod i18n;
 pub mod jsonx;
 pub mod mcp;
 pub mod ogc;

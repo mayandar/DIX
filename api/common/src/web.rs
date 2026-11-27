@@ -25,6 +25,10 @@ impl ApiError {
     pub fn new(status: StatusCode, detail: impl Into<String>) -> Self {
         ApiError { status, detail: Value::String(detail.into()) }
     }
+    /// An error whose detail is an object, e.g. {"error": ..., "geo_ids": [...]}.
+    pub fn with(status: StatusCode, detail: Value) -> Self {
+        ApiError { status, detail }
+    }
     pub fn bad_request(detail: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, detail)
     }

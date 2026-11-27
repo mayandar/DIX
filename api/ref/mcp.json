@@ -1,0 +1,585 @@
+{
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Reference datasets available for a region (default region if omitted); filter by reftype\n(economic, geographic, vulnerability, exposure). describe_reference gives citation, source and coverage.\nlang (es, ...) gives the names in that language.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "reftype": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reftype"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "type": "object",
+    "title": "list_referencesArguments"
+   },
+   "name": "list_references"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "References that hold values in a region, with their coverage there (years, admin levels, count);\noptionally only values describing the given places (geo_ids) and overlapping year_from..year_to.\nlang (es, ...) gives the names in that language.",
+   "inputSchema": {
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "geo_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Ids"
+     },
+     "year_from": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year From"
+     },
+     "year_to": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year To"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "type": "object",
+    "title": "references_with_dataArguments"
+   },
+   "name": "references_with_data"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Metadata and coverage (years, admin levels, item count) of one reference (name in lang).",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang"
+     }
+    },
+    "required": [
+     "ref_id"
+    ],
+    "type": "object",
+    "title": "describe_referenceArguments"
+   },
+   "name": "describe_reference"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Best-fit value for a place and year: the place or nearest ancestor with data, covering or nearest year.",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "geo_id": {
+      "title": "Geo Id",
+      "type": "string"
+     },
+     "year": {
+      "title": "Year",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ref_id",
+     "geo_id",
+     "year"
+    ],
+    "type": "object",
+    "title": "get_reference_valueArguments"
+   },
+   "name": "get_reference_value"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Stored values of a reference, optionally for one year, one admin level and one place (geo_id):\nordered by year and place, `limit` rows at most.",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Year"
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Level"
+     },
+     "geo_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Id"
+     },
+     "limit": {
+      "default": 200,
+      "title": "Limit",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ref_id"
+    ],
+    "type": "object",
+    "title": "get_reference_valuesArguments"
+   },
+   "name": "get_reference_values"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "One value per admin unit at a level (direct, aggregated from children, or copied from the parent),\nordered by name. within_geo_id keeps the units of one place (e.g. a department's municipalities);\n`total_units` says how many there are, limit / offset page through them.",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "year": {
+      "title": "Year",
+      "type": "integer"
+     },
+     "level": {
+      "default": 1,
+      "title": "Level",
+      "type": "integer"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "within_geo_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Within Geo Id"
+     },
+     "limit": {
+      "default": 200,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "offset": {
+      "default": 0,
+      "title": "Offset",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "ref_id",
+     "year"
+    ],
+    "type": "object",
+    "title": "aggregate_referenceArguments"
+   },
+   "name": "aggregate_reference"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Values of a sub-yearly reference (e.g. chirps_precip_pentad, rainfall in mm per pentad) for one place\nbetween two ISO dates: its own, else its units' area-weighted average.",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "geo_id": {
+      "title": "Geo Id",
+      "type": "string"
+     },
+     "date_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date From"
+     },
+     "date_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date To"
+     }
+    },
+    "required": [
+     "ref_id",
+     "geo_id"
+    ],
+    "type": "object",
+    "title": "get_reference_periodsArguments"
+   },
+   "name": "get_reference_periods"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "Highest (or, with lowest=True, lowest) values of a reference across every year and admin level.",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "limit": {
+      "default": 20,
+      "title": "Limit",
+      "type": "integer"
+     },
+     "lowest": {
+      "default": false,
+      "title": "Lowest",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "ref_id"
+    ],
+    "type": "object",
+    "title": "top_reference_valuesArguments"
+   },
+   "name": "top_reference_values"
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "description": "How much of a count (people, houses, crop production...: a reference with aggre_function sum) lies inside\nfootprints - the features of a geo layer (lay_id such as COL_haz, optionally geo_ids) or a WGS84 GeoJSON\npolygon. Each admin unit's value is spread over its Sentinel-2 10 m land cover by class weight: weights is a\npreset (population, built, crops, agriculture, livestock, forest, land) or {class: weight} with classes\nwater, trees, flooded_vegetation, crops, built_area, bare_ground, snow_ice, rangeland. Returns per footprint\nthe estimate, the plain areal estimate, hectares per class and each unit's share.",
+   "inputSchema": {
+    "properties": {
+     "ref_id": {
+      "title": "Ref Id",
+      "type": "string"
+     },
+     "year": {
+      "title": "Year",
+      "type": "integer"
+     },
+     "lay_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lay Id"
+     },
+     "geo_ids": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geo Ids"
+     },
+     "geojson": {
+      "anyOf": [
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Geojson"
+     },
+     "weights": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "additionalProperties": true,
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": "population",
+      "title": "Weights"
+     },
+     "level": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Level"
+     },
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id"
+     },
+     "lulc_year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lulc Year"
+     }
+    },
+    "required": [
+     "ref_id",
+     "year"
+    ],
+    "type": "object",
+    "title": "dasymetric_estimateArguments"
+   },
+   "name": "dasymetric_estimate"
+  }
+ ],
+ "resourceTemplates": [
+  {
+   "description": "A reference dataset's metadata and coverage.",
+   "mimeType": "application/json",
+   "name": "reference",
+   "uriTemplate": "reference://{ref_id}"
+  }
+ ],
+ "noCache": [],
+ "maxChars": {}
+}

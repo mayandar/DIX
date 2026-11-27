@@ -18,6 +18,7 @@ dix-ref-codps = "dix_ref.codps:run"
 dix-ref-worldpop = "dix_ref.worldpop:run"
 dix-ref-chirps = "dix_ref.chirps:run"
 dix-ref-dasymetric = "dix_ref.dasymetric:run"
+dix-ref-dasymetric-worker = "dix_ref.dasymetric:worker"
 
 [tool.uv.sources]
 dix-common = { workspace = true }

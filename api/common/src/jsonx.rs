@@ -26,6 +26,80 @@ pub fn py_round(x: f64, n: usize) -> f64 {
     format!("{x:.n$}").parse().unwrap_or(x)
 }
 
+/// Python's repr of a float (json.dumps writes floats this way): shortest digits, exponent form
+/// below 1e-4 or from 1e16 (1e+16, 1e-05), else positional with at least one decimal (5.0).
+pub fn py_float_repr(f: f64) -> String {
+    if f.is_nan() {
+        return "NaN".into();
+    }
+    if f.is_infinite() {
+        return if f > 0.0 { "Infinity".into() } else { "-Infinity".into() };
+    }
+    if f == 0.0 {
+        return if f.is_sign_negative() { "-0.0".into() } else { "0.0".into() };
+    }
+    let e = format!("{f:e}"); // shortest round-trip digits: d.ddde<exp>
+    let (mant, exp) = e.split_once('e').unwrap_or((&e, "0"));
+    let exp: i32 = exp.parse().unwrap_or(0);
+    let sign = if mant.starts_with('-') { "-" } else { "" };
+    let digits: String = mant.chars().filter(|c| c.is_ascii_digit()).collect();
+    if !(-4..16).contains(&exp) {
+        let m = if digits.len() > 1 { format!("{}.{}", &digits[..1], &digits[1..]) } else { digits.clone() };
+        return format!("{sign}{m}e{}{:02}", if exp < 0 { '-' } else { '+' }, exp.abs());
+    }
+    let n = digits.len() as i32;
+    if exp >= 0 {
+        if n <= exp + 1 {
+            format!("{sign}{digits}{}.0", "0".repeat((exp + 1 - n) as usize))
+        } else {
+            format!("{sign}{}.{}", &digits[..(exp + 1) as usize], &digits[(exp + 1) as usize..])
+        }
+    } else {
+        format!("{sign}0.{}{digits}", "0".repeat((-exp - 1) as usize))
+    }
+}
+
+/// Python's json.dumps(v) with its defaults: ", " and ": " separators, non-ASCII escaped.
+pub fn py_dumps(v: &Value) -> String {
+    match v {
+        Value::Null => "null".into(),
+        Value::Bool(b) => (if *b { "true" } else { "false" }).into(),
+        Value::Number(n) => match (n.as_i64(), n.as_u64()) {
+            (Some(i), _) => i.to_string(),
+            (_, Some(u)) => u.to_string(),
+            _ => py_float_repr(n.as_f64().unwrap_or(0.0)),
+        },
+        Value::String(s) => {
+            let mut out = String::from('"');
+            for c in s.chars() {
+                match c {
+                    '"' => out.push_str(r#"\""#),
+                    '\\' => out.push_str(r"\\"),
+                    '\n' => out.push_str(r"\n"),
+                    '\r' => out.push_str(r"\r"),
+                    '\t' => out.push_str(r"\t"),
+                    '\u{8}' => out.push_str(r"\b"),
+                    '\u{c}' => out.push_str(r"\f"),
+                    c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
+                        let mut buf = [0u16; 2];
+                        for u in c.encode_utf16(&mut buf) {
+                            out.push_str(&format!(r"\u{u:04x}"));
+                        }
+                    }
+                    c => out.push(c),
+                }
+            }
+            out.push('"');
+            out
+        }
+        Value::Array(a) => format!("[{}]", a.iter().map(py_dumps).collect::<Vec<_>>().join(", ")),
+        Value::Object(m) => format!(
+            "{{{}}}",
+            m.iter().map(|(k, x)| format!("{}: {}", py_dumps(&Value::String(k.clone())), py_dumps(x))).collect::<Vec<_>>().join(", ")
+        ),
+    }
+}
+
 /// JSON-ready copy for tools: no null fields in objects, whole floats as integers.
 pub fn clean(value: Value) -> Value {
     match value {
@@ -125,6 +199,16 @@ pub fn without(rows: Vec<crate::db::Row>, fields: &[&str]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn python_json() {
+        assert_eq!(py_float_repr(5.0), "5.0");
+        assert_eq!(py_float_repr(1e16), "1e+16");
+        assert_eq!(py_float_repr(0.0001), "0.0001");
+        assert_eq!(py_float_repr(1e-5), "1e-05");
+        assert_eq!(py_float_repr(123.456), "123.456");
+        assert_eq!(py_dumps(&json!({"a": [1, 2.5, "é"]})), "{\"a\": [1, 2.5, \"\\u00e9\"]}");
+    }
 
     #[test]
     fn python_sum_and_round() {

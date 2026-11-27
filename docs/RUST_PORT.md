@@ -15,7 +15,7 @@ schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schema
 |---|---|---|---|
 | `api/common` (dix-common) | - | - | done: settings, db, auth, MCP, OGC + CQL2, validation, app |
 | `api/geo` | `dix-geo` | 9004 | **done** - 80/80 parity cases, writes and auth checked |
-| `api/ref` | `dix-ref` | 9001 | to do |
+| `api/ref` | `dix-ref` | 9001 | **done** - 86/86 parity cases, writes, CSV import and a real dasymetric estimate checked |
 | `api/dmg` | `dix-dmg` | 9002 | to do |
 | `api/rpt` | `dix-rpt` | 9003 | to do |
 | `api/dsm` | `dix-dsm` | 9005 | **done** - 36/36 parity cases, layer create/delete checked |
@@ -41,7 +41,15 @@ Settings come from `.env` + environment exactly as in Python (`GEO_PORT`, `DB_*`
    `uv run python scripts/parity.py http://127.0.0.1:19004 http://127.0.0.1:29004 tests/parity/geo.json`.
    Writes are compared with throwaway regions (ZZ*) and cleaned up afterwards.
 
-Porting traps found so far (dix-common handles the first three):
+Reference's dasymetric estimate over footprints reads land cover rasters (rasterio/GDAL): the Rust
+service runs it in the Python worker `python -m dix_ref.dasymetric_worker` (JSON on stdin/stdout;
+command in `REF_DASYMETRIC_CMD`, default `uv run --no-sync python -m dix_ref.dasymetric_worker`, run
+from the project folder). The reference browser UI is served from `api/ref/ui` (`REF_UI_DIR`).
+
+Porting traps found so far (dix-common handles the first four):
+- psycopg sends Python ints typed (int2 / int4 / int8 by size), floats as float8 and bools as bool,
+  strings untyped: `db::typed` adds the same casts (`date - %s` must not become `date - date`).
+  Named parameters (`%(name)s`) are expanded occurrence by occurrence (`db::named`), as psycopg does.
 - PostgreSQL trims trailing zeros of microseconds in JSON (`.12553`); Python writes six digits
   (`.125530`) - timestamp columns are padded.
 - Floats must be parsed exactly (serde_json `float_roundtrip`), or the last bit differs.
