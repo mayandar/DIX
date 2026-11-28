@@ -453,8 +453,10 @@ preset's layers of the region, the finest H3 resolution up to `max_res` whose he
 (their area) stay within `DSM_MAX_CELLS` (60,000), else the coarsest; the answer's `auto` lists the cells
 counted per resolution. (Not used by the dashboard, which lists every layer; for API and MCP clients.)
 
-**Dashboard**: the Classification box has a "Dasymetric" list ("Admin units" + every layer of the region:
-each preset at H3 5, 6 and 7; hidden when the service has none). Picking one redraws the thematic map as hexagons with the same
+**Dashboard**: the Classification box has a "Disaggregation" list ("Admin units" + every layer of the
+region: each preset at H3 5, 6 and 7, grouped by classification - land cover, vegetation disturbance;
+hidden when the service has none). Under it, the picked layer's classes with their weights and the
+publication of its classification, with links to the paper and the data (`/dsm/v1/meta` `publications`). Picking one redraws the thematic map as hexagons with the same
 classification, ranges and colour, with the boundaries of the selected geography level drawn over the
 hexagons (same units as the admin map; not hoverable, unaffected by Transparency); the tooltip shows the hexagon's value, land and the places it came
 from; the legend names the layer and its notes. The spatial analysis window works on the hexagons too.

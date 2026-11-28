@@ -63,7 +63,7 @@ fn err(e: DsmError) -> ApiError {
 async fn meta(State(c): S) -> ApiResult<Response> {
     let l = &*lulc::LULC;
     ok(json!({"default_reg_id": c.settings.default_reg_id, "classes": l["classes"], "schemes": l["schemes"],
-              "presets": l["presets"], "modes": MODES, "max_cells": max_cells(&c)}))
+              "presets": l["presets"], "publications": l["publications"], "modes": MODES, "max_cells": max_cells(&c)}))
 }
 
 async fn sources(State(c): S) -> ApiResult<Response> {

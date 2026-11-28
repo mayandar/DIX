@@ -361,6 +361,14 @@ input.tree-checkbox { margin: 0; }
   width: 32px; height: 22px; padding: 0; border: 1px solid var(--border-strong); border-radius: 4px; cursor: pointer;
 }
 .map-control-field input[type="range"] { width: 80px; margin: 0; accent-color: var(--accent); }
+/* the picked disaggregation layer: its classes with their weights, and the classification's publication */
+.map-dsm-info { font-size: 11px; color: var(--text-muted); border-left: 2px solid var(--border-strong); padding: 2px 0 2px 8px; max-width: 260px; }
+.map-dsm-info-title { color: var(--text); font-weight: 600; margin-bottom: 2px; }
+.map-dsm-info ul { list-style: none; margin: 2px 0 4px; padding: 0; }
+.map-dsm-info li { display: flex; justify-content: space-between; gap: 8px; }
+.map-dsm-info li .w { font-variant-numeric: tabular-nums; color: var(--text); }
+.map-dsm-info li.zero { opacity: 0.55; }
+.map-dsm-info a { color: var(--accent); }
 .map-range-value { width: 30px; text-align: right; color: var(--text-muted); font-variant-numeric: tabular-nums; }
 /* zoom buttons bottom left (OpenLayers puts them top left, under the Layers box), the base map control below them */
 .map .ol-zoom { top: auto; left: 16px; bottom: 50px; }

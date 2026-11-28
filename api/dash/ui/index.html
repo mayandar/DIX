@@ -265,15 +265,17 @@
         <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide">&#9662;</button>
       </div>
       <div class="map-box-body">
-        <!-- Dasymetric hexagon layers (Dasymetric service, app.js initDsmLayerList()): the map's
-             values spread over H3 hexagons by land cover instead of filling the admin units -->
+        <!-- Disaggregation layers (Dasymetric service, app.js initDsmLayerList()): the map's values
+             spread over H3 hexagons in proportion to a classification instead of filling the admin
+             units; grouped by classification, the picked one's classes, weights and publication below -->
         <div class="map-control-field" id="mapDsmField">
           <label for="mapDsmSelect" data-i18n="map_dsm_layer" data-i18n-title="map_dsm_layer_t"
-                 title="Spread the values over H3 hexagons by land cover">Dasymetric</label>
+                 title="Disaggregate the values over H3 hexagons in proportion to a classification">Disaggregation</label>
           <select id="mapDsmSelect">
             <option value="" data-i18n="map_dsm_none">Admin units</option>
           </select>
         </div>
+        <div class="map-dsm-info" id="mapDsmInfo" hidden></div>
         <div class="map-control-field">
           <label for="mapClassificationSelect" data-i18n="map_classification">Classification</label>
           <select id="mapClassificationSelect">

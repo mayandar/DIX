@@ -1008,19 +1008,64 @@ const MAP_BASE_KEY = "dix.mapBase";
 const MAP_TRANSPARENCY_KEY = "dix.mapTransparency";
 const MAP_DSM_KEY = "dix.mapDsmLayer";
 
-// The Classification box's "Dasymetric" list: "Admin units", then every layer of the region(s) - each
-// weight preset at each H3 resolution (5, 6, 7). Reloaded on region change; a remembered layer of another
-// region is dropped. The field stays hidden when there is no layer (or no Dasymetric service). A saved
-// preset name (from the resolution-by-area version) maps to that preset's H3 6 layer.
+// The Classification box's "Disaggregation" list: "Admin units", then every layer of the region(s) -
+// each weight preset at each H3 resolution (5, 6, 7) - grouped by classification (land cover, vegetation
+// disturbance...). Reloaded on region change; a remembered layer of another region is dropped. The field
+// stays hidden when there is no layer (or no Dasymetric service). A saved preset name (from the
+// resolution-by-area version) maps to that preset's H3 6 layer.
+let dsmLayers = [];
+let dsmMeta = null;
+
+function fillDsmSelect() {
+  const select = document.getElementById("mapDsmSelect");
+  const groups = new Map();
+  for (const l of dsmLayers) {
+    const k = l.scheme || "";
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  }
+  const option = l => `<option value="${esc(l.layer_id)}" title="${esc(l.description || "")}">${esc(l.name)}` +
+    `${regionList().length > 1 ? ` (${esc(l.reg_id)})` : ""}</option>`;
+  const label = k => { const key = `map_dsm_group_${k}`; const v = t(key); return v && v !== key ? v : (k || "-"); };
+  select.innerHTML = `<option value="" data-i18n="map_dsm_none">${esc(t("map_dsm_none"))}</option>` +
+    [...groups].map(([k, ls]) => `<optgroup label="${esc(label(k))}">${ls.map(option).join("")}</optgroup>`).join("");
+  select.value = state.dsmLayer || "";
+}
+
+// Under the list: the picked layer's classification - its classes with their weights (heaviest first) -
+// and the publication that describes the classification, with a link to its data.
+function renderDsmInfo() {
+  const box = document.getElementById("mapDsmInfo");
+  const layer = dsmLayers.find(l => l.layer_id === state.dsmLayer);
+  if (!layer) { box.hidden = true; box.innerHTML = ""; return; }
+  const clsName = c => { const key = `map_dsm_cls_${c}`; const v = t(key); return v && v !== key ? v : c; };
+  const fmtW = w => Number(w).toLocaleString(undefined, { maximumFractionDigits: 3 });
+  const weights = Object.entries(layer.weights || {}).sort((a, b) => b[1] - a[1]);
+  // classes of the same classification that this layer leaves at weight 0, so the whole list shows
+  const scheme = dsmMeta?.schemes?.[layer.scheme];
+  const all = scheme ? [...new Set(Object.values(scheme))] : [];
+  const zero = all.filter(c => !(c in (layer.weights || {})));
+  const pub = dsmMeta?.publications?.[layer.scheme];
+  const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
+  box.innerHTML =
+    `<div class="map-dsm-info-title" title="${esc(t("map_dsm_classes_t"))}">${esc(t("map_dsm_classes"))}</div>` +
+    `<ul>${weights.map(([c, w]) => `<li><span>${esc(clsName(c))}</span><span class="w">${fmtW(w)}</span></li>`).join("")}` +
+    `${zero.map(c => `<li class="zero"><span>${esc(clsName(c))}</span><span class="w">0</span></li>`).join("")}</ul>` +
+    `<div>${esc(pub?.name || layer.source || "")}${layer.lulc_year ? ` (${esc(layer.lulc_year)})` : ""}</div>` +
+    (pub ? `<div>${esc(t("map_dsm_publication"))}: ${link(pub.url, pub.citation)}` +
+      `${pub.data_url ? ` · ${link(pub.data_url, t("map_dsm_data"))}` : ""}</div>` : "");
+  box.hidden = false;
+}
+
 async function initDsmLayerList() {
   const select = document.getElementById("mapDsmSelect");
   const field = document.getElementById("mapDsmField");
   let saved = "";
   try { saved = localStorage.getItem(MAP_DSM_KEY) || ""; } catch (e) { /* ignore */ }
-  const layers = await Api.dsmLayers(state.reg_id);
-  const none = `<option value="" data-i18n="map_dsm_none">${esc(t("map_dsm_none"))}</option>`;
-  select.innerHTML = none + layers.map(l =>
-    `<option value="${esc(l.layer_id)}" title="${esc(l.description || "")}">${esc(l.name)}${regionList().length > 1 ? ` (${esc(l.reg_id)})` : ""}</option>`).join("");
+  const [layers, meta] = await Promise.all([Api.dsmLayers(state.reg_id), dsmMeta ? dsmMeta : Api.dsmMeta()]);
+  dsmLayers = layers;
+  dsmMeta = meta;
+  fillDsmSelect();
   field.hidden = layers.length === 0;
   let want = state.dsmLayer || saved;
   if (want && !layers.some(l => l.layer_id === want)) {
@@ -1030,6 +1075,7 @@ async function initDsmLayerList() {
   const changed = want !== state.dsmLayer;
   state.dsmLayer = want;
   select.value = want;
+  renderDsmInfo();
   if (want && want !== saved) { try { localStorage.setItem(MAP_DSM_KEY, want); } catch (e) { /* ignore */ } }
   return changed;
 }
@@ -1038,8 +1084,14 @@ function initMapControls() {
   document.getElementById("mapDsmSelect").addEventListener("change", (e) => {
     state.dsmLayer = e.target.value;
     try { localStorage.setItem(MAP_DSM_KEY, state.dsmLayer); } catch (err) { /* ignore */ }
+    renderDsmInfo();
     refreshMap();
   });
+  // group titles and class names follow the language
+  document.getElementById("languageSelect").addEventListener("change", () => setTimeout(() => {
+    fillDsmSelect();
+    renderDsmInfo();
+  }, 0));
   // the saved layer is applied before the first map, if the list arrives first; otherwise it redraws
   initDsmLayerList().then(changed => { if (changed) refreshMap(); });
   document.getElementById("mapClassificationSelect").addEventListener("change", (e) => {

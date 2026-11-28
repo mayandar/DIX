@@ -61,6 +61,28 @@ SCHEMES: dict[str, dict[int, str]] = {
     "opera-dist": {1: "undisturbed", 2: "dist_low_prov", 3: "dist_low_conf", 4: "dist_high_prov",
                    5: "dist_high_conf"},
 }
+# Where each classification comes from: the publication that describes it, and its data
+PUBLICATIONS: dict[str, dict] = {
+    "io-lulc": {
+        "name": "Esri / Impact Observatory / Microsoft 10 m Annual Land Use Land Cover (Sentinel-2)",
+        "citation": "Karra, K. et al. (2021). Global land use / land cover with Sentinel 2 and deep learning. "
+                    "IGARSS 2021",
+        "url": "https://doi.org/10.1109/IGARSS47720.2021.9553499",
+        "data_url": "https://planetarycomputer.microsoft.com/dataset/io-lulc-annual-v02",
+    },
+    "esa-worldcover": {
+        "name": "ESA WorldCover 10 m",
+        "citation": "Zanaga, D. et al. (2022). ESA WorldCover 10 m 2021 v200. Zenodo",
+        "url": "https://doi.org/10.5281/zenodo.7254221",
+        "data_url": "https://esa-worldcover.org/en",
+    },
+    "opera-dist": {
+        "name": "OPERA Land Surface Disturbance Alert (DIST-ALERT-HLS v1, NASA JPL)",
+        "citation": "Pickens, A. H. et al. (2025). Rapid monitoring of global land change. Nature Communications",
+        "url": "https://doi.org/10.1038/s41467-025-64014-9",
+        "data_url": "https://doi.org/10.5067/SNWG/OPERA_L3_DIST-ALERT-HLS_V1.001",
+    },
+}
 # io-lulc legend colours (also written as the example GeoTIFF's colour table)
 COLORS = {1: "#419bdf", 2: "#397d49", 4: "#7a87c6", 5: "#e49635", 7: "#c4281b", 8: "#a59b8f", 9: "#a8ebff",
           10: "#616161", 11: "#e3e2c3"}

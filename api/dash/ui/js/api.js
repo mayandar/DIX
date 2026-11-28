@@ -279,6 +279,9 @@ const Api = {
       apiGet("/dsm/v1/layers", { reg_id: reg }).catch(() => [])));
     return lists.flat();
   },
+  // The Dasymetric service's classes, schemes, presets and each classification's publication;
+  // null when the service is not running.
+  dsmMeta: () => apiGet("/dsm/v1/meta").catch(() => null),
   // Values per admin unit [{geo_id, value}] spread over a layer's H3 hexagons: a GeoJSON
   // FeatureCollection (properties h3, value, area_ha, units) plus the summary of the spread.
   dsmDistribute: (layerId, values, mode = "spread") =>
