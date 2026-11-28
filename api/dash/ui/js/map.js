@@ -708,6 +708,11 @@ class ChoroplethMap {
     this.renderLegend(metricLabel);
   }
 
+  // The date range of the figures on the map (set by app.js refreshMap from the From / To filter).
+  _periodHtml() {
+    return this.dataPeriod ? `<div class="legend-note">${escapeHtml(t("map_legend_period"))}: ${escapeHtml(this.dataPeriod)}</div>` : "";
+  }
+
   // Lines under the legend title: the dasymetric layer the hexagons come from, and its notes;
   // or a note on the admin map (e.g. why the hexagons could not be drawn).
   _legendNoteHtml() {
@@ -887,6 +892,7 @@ class ChoroplethMap {
     }
     this.legendEl.innerHTML = `
       <div class="legend-title">${escapeHtml(metricLabel)} × ${escapeHtml(ref.label)}</div>
+      ${this._periodHtml()}
       <div class="bv-legend">
         <span class="bv-axis-y" style="color:${BIVARIATE_Y_COLOR}">${escapeHtml(ref.label)} &rarr;</span>
         <div class="bv-key">
@@ -914,7 +920,7 @@ class ChoroplethMap {
       this._renderBivariateLegend(metricLabel);
       return;
     }
-    let html = `<div class="legend-title">${metricLabel}</div>` + this._legendNoteHtml();
+    let html = `<div class="legend-title">${metricLabel}</div>` + this._periodHtml() + this._legendNoteHtml();
     const decimals = this._legendDecimals(this.breaks[this.breaks.length - 1]);
     const fmt = (v) => v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     // See _breaksAreDegenerate / colorForValue() - one flat row instead

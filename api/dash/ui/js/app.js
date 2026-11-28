@@ -834,6 +834,7 @@ let mapRefreshToken = 0;
 async function refreshMap() {
   const myToken = ++mapRefreshToken;
   const def = TARGET_DEFS[state.target];
+  map.dataPeriod = dataPeriodText();
   updateOgcUrlBox();
 
   if (def.ready && !def.ready()) {
@@ -1041,31 +1042,28 @@ function dsmPeriod(layer) {
   return layer.date_to || (layer.lulc_year ? String(layer.lulc_year) : "");
 }
 
-// Under the list: the picked layer's classification - its classes with their weights (heaviest first) -
-// and the publication that describes the classification, with a link to its data.
+// Under the list: the picked layer's classification - its source, the date of its data, and the
+// publication that describes it, with a link to its data.
 function renderDsmInfo() {
   const box = document.getElementById("mapDsmInfo");
   const layer = dsmLayers.find(l => l.layer_id === state.dsmLayer);
   if (!layer) { box.hidden = true; box.innerHTML = ""; return; }
-  const clsName = c => { const key = `map_dsm_cls_${c}`; const v = t(key); return v && v !== key ? v : c; };
-  const fmtW = w => Number(w).toLocaleString(undefined, { maximumFractionDigits: 3 });
-  const weights = Object.entries(layer.weights || {}).sort((a, b) => b[1] - a[1]);
-  // classes of the same classification that this layer leaves at weight 0, so the whole list shows
-  const scheme = dsmMeta?.schemes?.[layer.scheme];
-  const all = scheme ? [...new Set(Object.values(scheme))] : [];
-  const zero = all.filter(c => !(c in (layer.weights || {})));
   const pub = dsmMeta?.publications?.[layer.scheme];
   const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
   box.innerHTML =
-    `<div class="map-dsm-info-title" title="${esc(t("map_dsm_classes_t"))}">${esc(t("map_dsm_classes"))}</div>` +
-    `<ul>${weights.map(([c, w]) => `<li><span>${esc(clsName(c))}</span><span class="w">${fmtW(w)}</span></li>`).join("")}` +
-    `${zero.map(c => `<li class="zero"><span>${esc(clsName(c))}</span><span class="w">0</span></li>`).join("")}</ul>` +
-    `<div>${esc(pub?.name || layer.source || "")}</div>` +
+    `<div class="map-dsm-info-title">${esc(pub?.name || layer.source || "")}</div>` +
     (dsmPeriod(layer) ? `<div>${esc(t(layer.date_from ? "map_dsm_observed" : "map_dsm_year"))}: ` +
       `<span class="w">${esc(dsmPeriod(layer))}</span></div>` : "") +
     (pub ? `<div>${esc(t("map_dsm_publication"))}: ${link(pub.url, pub.citation)}` +
       `${pub.data_url ? ` · ${link(pub.data_url, t("map_dsm_data"))}` : ""}</div>` : "");
   box.hidden = false;
+}
+
+// The date range of the figures on the map (the From / To filter, else the dates the inputs show).
+function dataPeriodText() {
+  const from = state.dateFrom || document.getElementById("dateFromInput")?.value || "";
+  const to = state.dateTo || document.getElementById("dateToInput")?.value || "";
+  return from || to ? `${from || "…"} – ${to || "…"}` : "";
 }
 
 async function initDsmLayerList() {

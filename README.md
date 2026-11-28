@@ -455,8 +455,10 @@ counted per resolution. (Not used by the dashboard, which lists every layer; for
 
 **Dashboard**: the Classification box has a "Disaggregation" list ("Admin units" + every layer of the
 region: each preset at H3 5, 6 and 7, grouped by classification - land cover, vegetation disturbance;
-hidden when the service has none). Under it, the picked layer's classes with their weights and the
-publication of its classification, with links to the paper and the data (`/dsm/v1/meta` `publications`). Picking one redraws the thematic map as hexagons with the same
+hidden when the service has none). Under it, the picked layer's source, the date of its data (land cover year or
+observation dates) and the publication of its classification, with links to the paper and the data
+(`/dsm/v1/meta` `publications`). The map legend shows the period of the figures (From / To) and, on
+hexagons, the layer with the date of its data. Picking one redraws the thematic map as hexagons with the same
 classification, ranges and colour, with the boundaries of the selected geography level drawn over the
 hexagons (same units as the admin map; not hoverable, unaffected by Transparency); the tooltip shows the hexagon's value, land and the places it came
 from; the legend names the layer and its notes. The spatial analysis window works on the hexagons too.
