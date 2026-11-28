@@ -158,9 +158,10 @@ DEFAULT_PRESETS = ["population", "built", "crops", "agriculture", "land"]
 
 def build_region(reg_id: str, tif: Path, resolutions: list[int], presets: list[str] | None = None,
                  scheme: str = "io-lulc", src_id: str | None = None, name: str | None = None,
-                 year: int | None = None, block: int = 1024) -> dict:
+                 year: int | None = None, block: int = 1024, dates: tuple | None = None) -> dict:
     """Builds a region's grids from a land cover GeoTIFF and writes them and their layers (one per preset);
-    the database pool must be open. Returns {src_id, info, grids: {res: summary}}."""
+    the database pool must be open. dates: (first, last) day the data covers, for an observation product.
+    Returns {src_id, info, grids: {res: summary}}."""
     from dix_dsm import queries as q
 
     presets = presets or DEFAULT_PRESETS
@@ -177,7 +178,8 @@ def build_region(reg_id: str, tif: Path, resolutions: list[int], presets: list[s
     out = build(tif, scheme, units, resolutions, block)
     q.upsert_source({"src_id": src_id, "name": name or tags.get("source") or src_id,
                      "path": str(Path(tif).resolve()), "scheme": scheme, "year": year,
-                     "resolution_m": round(res_m, 1), "bounds": list(b), "notes": tags.get("licence")})
+                     "resolution_m": round(res_m, 1), "bounds": list(b), "notes": tags.get("licence"),
+                     "date_from": dates[0] if dates else None, "date_to": dates[1] if dates else None})
     grids = {}
     for res in resolutions:
         pieces = out["pieces"][res]

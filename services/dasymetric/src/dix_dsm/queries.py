@@ -112,11 +112,13 @@ def list_sources() -> list[dict]:
 def upsert_source(s: dict) -> None:
     with transaction() as cur:
         cur.execute(
-            """INSERT INTO dsm.sources (src_id, name, path, scheme, year, resolution_m, bounds, notes)
-               VALUES (%(src_id)s, %(name)s, %(path)s, %(scheme)s, %(year)s, %(resolution_m)s, %(bounds)s, %(notes)s)
+            """INSERT INTO dsm.sources (src_id, name, path, scheme, year, resolution_m, bounds, notes, date_from, date_to)
+               VALUES (%(src_id)s, %(name)s, %(path)s, %(scheme)s, %(year)s, %(resolution_m)s, %(bounds)s, %(notes)s,
+                       %(date_from)s, %(date_to)s)
                ON CONFLICT (src_id) DO UPDATE SET name = EXCLUDED.name, path = EXCLUDED.path, scheme = EXCLUDED.scheme,
                    year = EXCLUDED.year, resolution_m = EXCLUDED.resolution_m, bounds = EXCLUDED.bounds,
-                   notes = EXCLUDED.notes""", s)
+                   notes = EXCLUDED.notes, date_from = EXCLUDED.date_from, date_to = EXCLUDED.date_to""",
+            {"date_from": None, "date_to": None, **s})
 
 
 def replace_grid(grid_id: str, reg_id: str, src_id: str, h3_res: int, pieces: dict, stats: dict,

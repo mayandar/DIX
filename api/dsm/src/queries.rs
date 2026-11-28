@@ -15,7 +15,7 @@ use crate::lulc::{Weights, weight_sql};
 
 const LAYER_COLS: &str = "l.layer_id, l.name, l.description, l.preset, l.weights, l.grid_id, g.reg_id, g.h3_res, g.cells,
                 g.pieces, g.units, g.area_ha, g.built_at, s.src_id, s.name AS source, s.year AS lulc_year,
-                s.resolution_m, s.scheme";
+                s.resolution_m, s.scheme, s.date_from, s.date_to";
 const LAYER_FROM: &str = "dsm.layers l JOIN dsm.grids g ON g.grid_id = l.grid_id JOIN dsm.sources s ON s.src_id = g.src_id";
 
 pub async fn list_layers(db: &Db, reg_id: Option<&str>) -> DbResult<Vec<Row>> {
@@ -33,7 +33,7 @@ pub async fn get_layer(db: &Db, layer_id: &str) -> DbResult<Option<Row>> {
 }
 
 pub async fn list_grids(db: &Db, reg_id: Option<&str>) -> DbResult<Vec<Row>> {
-    let mut sql = "SELECT g.*, s.name AS source, s.year AS lulc_year, s.resolution_m,
+    let mut sql = "SELECT g.*, s.name AS source, s.year AS lulc_year, s.resolution_m, s.date_from, s.date_to,
                     (SELECT count(*) FROM dsm.layers l WHERE l.grid_id = g.grid_id) AS layers
              FROM dsm.grids g JOIN dsm.sources s ON s.src_id = g.src_id"
         .to_string();

@@ -325,7 +325,8 @@ def run(argv: list[str] | None = None) -> None:
             window = f"since {a.since}" if a.since else f"{a.lookback} days to {a.until}"
             result["grids"] = grid.build_region(
                 a.reg, out, a.res, lulc.DIST_PRESETS, scheme="opera-dist", src_id=a.src_id or out.stem,
-                name=f"OPERA DIST-ALERT {window} ({a.res_m:g} m)", year=a.until.year)
+                name=f"OPERA DIST-ALERT {window} ({a.res_m:g} m)", year=a.until.year,
+                dates=(a.since or a.until - datetime.timedelta(days=a.lookback), a.until))
     except (OperaError, lulc.LulcError) as e:
         p.exit(2, f"dix-dsm-opera: {e}\n")
     finally:

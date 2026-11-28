@@ -680,7 +680,7 @@ class ChoroplethMap {
     this.metricLabel = metricLabel;
     this.reference = null;
     this.note = "";
-    this.hexMode = { name: fc.name, res: fc.h3_res, mode: fc.mode, notes: fc.notes || [] };
+    this.hexMode = { name: fc.name, period: fc.period || "", res: fc.h3_res, mode: fc.mode, notes: fc.notes || [] };
     this.vectorSource.clear();
     const features = new ol.format.GeoJSON().readFeatures(fc, { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" });
     features.forEach(f => {
@@ -713,7 +713,8 @@ class ChoroplethMap {
   _legendNoteHtml() {
     if (this.hexMode) {
       const h = this.hexMode;
-      return `<div class="legend-note">${escapeHtml(t("map_dsm_legend"))}: ${escapeHtml(h.name || "")}</div>` +
+      return `<div class="legend-note">${escapeHtml(t("map_dsm_legend"))}: ${escapeHtml(h.name || "")}` +
+        `${h.period ? ` (${escapeHtml(h.period)})` : ""}</div>` +
         h.notes.map(n => `<div class="legend-note legend-note-dim">${escapeHtml(n)}</div>`).join("");
     }
     return this.note ? `<div class="legend-note legend-note-warn">${escapeHtml(this.note)}</div>` : "";

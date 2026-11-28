@@ -878,6 +878,7 @@ async function refreshMap() {
         Api.geometries(filteredRows.map(r => r.geo_id)).catch(() => ({})),
       ]);
       if (myToken !== mapRefreshToken) return;
+      fc.period = dsmPeriod(dsmLayers.find(l => l.layer_id === state.dsmLayer));
       map.renderHexagons(fc, def.mapTitle(filteredRows), new Map(filteredRows.map(r => [r.geo_id, r.geo_name])), outlines);
       return;
     } catch (e) {
@@ -1032,6 +1033,14 @@ function fillDsmSelect() {
   select.value = state.dsmLayer || "";
 }
 
+// The dates of the data a layer disaggregates by: a land cover map's year, or the first and last day
+// of an observation product (OPERA DIST-ALERT); "" when unknown.
+function dsmPeriod(layer) {
+  if (!layer) return "";
+  if (layer.date_from && layer.date_to) return `${layer.date_from} – ${layer.date_to}`;
+  return layer.date_to || (layer.lulc_year ? String(layer.lulc_year) : "");
+}
+
 // Under the list: the picked layer's classification - its classes with their weights (heaviest first) -
 // and the publication that describes the classification, with a link to its data.
 function renderDsmInfo() {
@@ -1051,7 +1060,9 @@ function renderDsmInfo() {
     `<div class="map-dsm-info-title" title="${esc(t("map_dsm_classes_t"))}">${esc(t("map_dsm_classes"))}</div>` +
     `<ul>${weights.map(([c, w]) => `<li><span>${esc(clsName(c))}</span><span class="w">${fmtW(w)}</span></li>`).join("")}` +
     `${zero.map(c => `<li class="zero"><span>${esc(clsName(c))}</span><span class="w">0</span></li>`).join("")}</ul>` +
-    `<div>${esc(pub?.name || layer.source || "")}${layer.lulc_year ? ` (${esc(layer.lulc_year)})` : ""}</div>` +
+    `<div>${esc(pub?.name || layer.source || "")}</div>` +
+    (dsmPeriod(layer) ? `<div>${esc(t(layer.date_from ? "map_dsm_observed" : "map_dsm_year"))}: ` +
+      `<span class="w">${esc(dsmPeriod(layer))}</span></div>` : "") +
     (pub ? `<div>${esc(t("map_dsm_publication"))}: ${link(pub.url, pub.citation)}` +
       `${pub.data_url ? ` · ${link(pub.data_url, t("map_dsm_data"))}` : ""}</div>` : "");
   box.hidden = false;
