@@ -8,6 +8,9 @@
 # the cosine of the latitude). The result is one row per hexagon x admin unit
 # piece with the hectares of each class: a value known for any admin unit is
 # later spread over the pieces whose geo_id starts with the unit's guuid.
+# A quantity raster (lulc.QUANTITY_SCHEMES, e.g. GHS-POP people per pixel)
+# adds each pixel's value to its count class instead, and its hectares to
+# the land with or without that quantity.
 # Several H3 resolutions come out of one pass. SQL-free; `dix-dsm-build`
 # reads the units and writes the grid and its layers through queries.py.
 
@@ -85,13 +88,17 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
           progress: bool = True) -> dict:
     """
     path:        land cover GeoTIFF / VRT (any CRS; read through a WGS84 warp when not geographic)
-    scheme:      lulc.SCHEMES key (raster codes -> classes)
+    scheme:      lulc.SCHEMES key (raster codes -> classes) or lulc.QUANTITY_SCHEMES key (a value per pixel)
     units:       [{geo_id, level, geojson}] admin units with a geometry (dict or GeoJSON text); a unit may come
                  in several rows (pieces of one outline), which only speeds up the blocks
     resolutions: H3 resolutions to build in this pass
     Returns {res: {(h3, geo_id): ndarray[NCLASS] hectares}} under "pieces", plus "info".
     """
-    lut = lulc.code_table(scheme)
+    quantity = lulc.QUANTITY_SCHEMES.get(scheme)
+    lut = None if quantity else lulc.code_table(scheme)
+    if quantity:
+        q_count = lulc.CLASS_INDEX[quantity["count"]]
+        q_pos, q_zero = lulc.CLASS_INDEX[quantity["positive"]] + 1, lulc.CLASS_INDEX[quantity["zero"]] + 1
     us = []
     for u in units:
         g = json.loads(u["geojson"]) if isinstance(u["geojson"], str) else u["geojson"]
@@ -116,9 +123,16 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
                 if not any(_overlaps(u["bounds"], bb) for u in us):
                     continue
                 codes = src.read(1, window=win)
-                if nodata not in (None, 0):
-                    codes = np.where(codes == nodata, 0, codes)
-                cls = lut[codes.astype("uint8")]
+                if quantity:
+                    vals = codes.astype("float64")
+                    ok_px = np.isfinite(vals) & (vals >= 0)
+                    if nodata is not None:
+                        ok_px &= vals != nodata
+                    cls = np.where(ok_px, np.where(vals > 0, q_pos, q_zero), 0).astype("uint8")
+                else:
+                    if nodata not in (None, 0):
+                        codes = np.where(codes == nodata, 0, codes)
+                    cls = lut[codes.astype("uint8")]
                 if not cls.any():
                     continue
                 unit = paint_units(us, shape, t, bb)
@@ -127,6 +141,7 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
                     continue
                 area = np.broadcast_to(row_areas_ha(t, shape[0])[:, None], shape)[valid]
                 cv, uv = cls[valid].astype("int64") - 1, unit[valid]
+                cnt = vals[valid] if quantity else None
                 for res in resolutions:
                     cells, shapes = hex_shapes(bb, res)
                     hexr = rasterize(shapes, out_shape=shape, transform=t, fill=0, dtype="int32")[valid]
@@ -135,6 +150,8 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
                     uniq, inv = np.unique(key, return_inverse=True)
                     sums = np.bincount(inv * NCLASS + cv[ok], weights=area[ok],
                                        minlength=len(uniq) * NCLASS).reshape(len(uniq), NCLASS)
+                    if quantity:
+                        sums[:, q_count] += np.bincount(inv, weights=cnt[ok], minlength=len(uniq))
                     acc = pieces[res]
                     for kk, row in zip(uniq.tolist(), sums, strict=True):
                         hi, ui = divmod(kk, len(us) + 1)
@@ -150,7 +167,7 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
 def summary(pieces: dict) -> dict:
     """Counts and hectares of one resolution's pieces."""
     return {"cells": len({h for h, _ in pieces}), "pieces": len(pieces), "units": len({g for _, g in pieces}),
-            "area_ha": float(sum(v.sum() for v in pieces.values()))}
+            "area_ha": float(sum(v[lulc.AREA_MASK].sum() for v in pieces.values()))}
 
 
 # ---------------------------------------------------------------- CLI

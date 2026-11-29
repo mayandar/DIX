@@ -43,12 +43,18 @@ log = logging.getLogger("dix_dsm.lulc")
 # After the land cover classes come the vegetation disturbance classes of OPERA DIST-ALERT (opera.py):
 # vegetation observed without disturbance, and disturbance by vegetation loss (< 50 % / >= 50 %) and
 # confidence (provisional: one or a few detections; confirmed: repeated).
+# Then the classes of a population grid (GHS-POP, ghsl.py): land with people and without, and "people",
+# which holds a count of people, not hectares (COUNT_CLASSES: left out of a piece's area).
 CLASSES = ["water", "trees", "flooded_vegetation", "crops", "built_area", "bare_ground", "snow_ice", "clouds",
            "rangeland",
-           "undisturbed", "dist_low_prov", "dist_low_conf", "dist_high_prov", "dist_high_conf"]
+           "undisturbed", "dist_low_prov", "dist_low_conf", "dist_high_prov", "dist_high_conf",
+           "people", "inhabited", "uninhabited"]
 CLASS_INDEX = {c: i for i, c in enumerate(CLASSES)}
 LAND = ["trees", "flooded_vegetation", "crops", "built_area", "bare_ground", "snow_ice", "rangeland"]
 DISTURBANCE = ["dist_low_prov", "dist_low_conf", "dist_high_prov", "dist_high_conf"]
+COUNT_CLASSES = ["people"]
+# True for the classes measured in hectares: a piece's area is the sum of these only
+AREA_MASK = np.array([c not in COUNT_CLASSES for c in CLASSES])
 
 # Raster code -> canonical class, per product. 0 / unlisted codes = no data.
 SCHEMES: dict[str, dict[int, str]] = {
@@ -60,6 +66,12 @@ SCHEMES: dict[str, dict[int, str]] = {
     # the GeoTIFF dix-dsm-opera writes (its own codes, 0 = no data; see opera.recode)
     "opera-dist": {1: "undisturbed", 2: "dist_low_prov", 3: "dist_low_conf", 4: "dist_high_prov",
                    5: "dist_high_conf"},
+}
+# Rasters of a quantity per pixel rather than a class code: each pixel adds its value to the "count"
+# class and its hectares to "positive" (value > 0) or "zero" (value 0); negative or nodata pixels are left
+# out. GHS-POP: people per ~90 m pixel (ghsl.py).
+QUANTITY_SCHEMES: dict[str, dict[str, str]] = {
+    "ghs-pop": {"count": "people", "positive": "inhabited", "zero": "uninhabited"},
 }
 # Where each classification comes from: the publication that describes it, and its data
 PUBLICATIONS: dict[str, dict] = {
@@ -81,6 +93,13 @@ PUBLICATIONS: dict[str, dict] = {
         "citation": "Pickens, A. H. et al. (2025). Rapid monitoring of global land change. Nature Communications",
         "url": "https://doi.org/10.1038/s41467-025-64014-9",
         "data_url": "https://doi.org/10.5067/SNWG/OPERA_L3_DIST-ALERT-HLS_V1.001",
+    },
+    "ghs-pop": {
+        "name": "GHS-POP R2023A population grid (Copernicus Emergency Management Service / JRC GHSL, 3 arcsec)",
+        "citation": "Schiavina, M., Freire, S., Carioli, A., MacManus, K. (2023). GHS-POP R2023A - GHS population "
+                    "grid multitemporal (1975-2030). European Commission, Joint Research Centre",
+        "url": "https://doi.org/10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE",
+        "data_url": "https://human-settlement.emergency.copernicus.eu/download.php?ds=pop",
     },
 }
 # io-lulc legend colours (also written as the example GeoTIFF's colour table)
@@ -119,9 +138,18 @@ PRESETS: dict[str, dict] = {
                       "description": "Areal weighting on the land OPERA DIST-ALERT observed (clouds, water and no "
                                      "data excluded)",
                       "weights": {c: 1.0 for c in ["undisturbed", *DISTURBANCE]}},
+    # GHS-POP grids (scheme ghs-pop): where people live
+    "ghs_population": {"name": "Population (GHS-POP)",
+                       "description": "In proportion to the people living on each piece (GHS-POP: census counts "
+                                      "spread over built-up volume, ~90 m)",
+                       "weights": {"people": 1.0}},
+    "ghs_inhabited": {"name": "Inhabited land (areal)",
+                      "description": "Areal weighting on the land where GHS-POP counts people",
+                      "weights": {"inhabited": 1.0}},
 }
 LULC_PRESETS = ["population", "built", "crops", "agriculture", "livestock", "forest", "land"]
 DIST_PRESETS = ["disturbance", "disturbance_confirmed", "disturbance_severe", "observed_land"]
+GHS_PRESETS = ["ghs_population", "ghs_inhabited"]
 
 M_PER_DEG = 111_320.0
 GDAL_ENV = {"GDAL_DISABLE_READDIR_ON_OPEN": "EMPTY_DIR", "CPL_VSIL_CURL_ALLOWED_EXTENSIONS": ".tif,.tiff,.vrt",

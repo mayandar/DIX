@@ -14,6 +14,7 @@ dix-dsm-lulc = "dix_dsm.lulc:run"
 dix-dsm-build = "dix_dsm.grid:run"
 dix-dsm-regions = "dix_dsm.regions:run"
 dix-dsm-opera = "dix_dsm.opera:run"
+dix-dsm-ghsl = "dix_dsm.ghsl:run"
 
 [tool.uv.sources]
 dix-common = { workspace = true }

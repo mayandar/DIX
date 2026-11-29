@@ -448,6 +448,21 @@ uv run dix-dsm-opera --reg COL                          # current alerts, granul
 uv run dix-dsm-opera --reg COL --since 2026-11-01 --until 2026-11-27 --res 6 7
 ```
 
+**Population** (`dix-dsm-ghsl`): layers from GHS-POP R2023A, the population grid of the Global Human
+Settlement Layer (European Commission JRC, Copernicus Emergency Management Service,
+human-settlement.emergency.copernicus.eu; CC BY 4.0): people per ~90 m pixel (3 arcsec), census counts
+spread over the built-up volume, epochs 1975-2030 every five years (`--epoch`, default 2025, projected).
+Its 10 x 10 degree tiles come from the JRC open data server (no key) into `data/ghsl/cache/<epoch>` and are
+copied, not resampled, into `data/ghsl/<REG>_pop_<epoch>.tif`. A quantity raster (scheme `ghs-pop`,
+`lulc.QUANTITY_SCHEMES`): each pixel adds its people to the class `people` (a count, left out of the
+pieces' area) and its hectares to `inhabited` or `uninhabited`. Layers: `ghs_population` (in proportion to
+the people) and `ghs_inhabited` (areal over inhabited land); a unit without people is spread by area.
+
+```powershell
+uv run dix-dsm-ghsl --reg COL                           # 2025, H3 5 6 7
+uv run dix-dsm-ghsl --reg COL --epoch 2020 --res 6
+```
+
 **Resolution by area** (`POST /dsm/v1/regions/{reg}/distribute` with `preset` and `max_res`): among the
 preset's layers of the region, the finest H3 resolution up to `max_res` whose hexagons under the places
 (their area) stay within `DSM_MAX_CELLS` (60,000), else the coarsest; the answer's `auto` lists the cells

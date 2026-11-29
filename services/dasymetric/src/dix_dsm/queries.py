@@ -148,7 +148,9 @@ def replace_grid(grid_id: str, reg_id: str, src_id: str, h3_res: int, pieces: di
         cur.execute("DELETE FROM dsm.grid_cells WHERE grid_id = %s", (grid_id,))
         with cur.copy("COPY dsm.grid_cells (grid_id, h3, geo_id, area_ha, class_ha) FROM STDIN") as cp:
             for (cell, geo_id), ha in pieces.items():
-                cp.write_row((grid_id, cell, geo_id, round(float(ha.sum()), 3), [round(float(v), 3) for v in ha]))
+                # area: hectares only (a count class such as GHS-POP's people is not land)
+                cp.write_row((grid_id, cell, geo_id, round(float(ha[lulc.AREA_MASK].sum()), 3),
+                              [round(float(v), 3) for v in ha]))
     with transaction() as cur:
         cur.execute("ANALYZE dsm.grid_cells")
 

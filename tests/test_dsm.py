@@ -164,3 +164,28 @@ def test_paint_split_keeps_all_but_the_damaged_piece(monkeypatch):
     lost = L.paint_split("x.tif", arr, grid_t)
     assert sum(lost) == int((arr == 0).sum()) and 0 < sum(lost) <= 100  # a few pieces of ~6 x 6 pixels
     assert (arr[10:14, 70:74] == 0).all() and (arr == 7).sum() >= 9_900
+
+
+def test_build_quantity(tmp_path):
+    """A population raster (ghs-pop): each pixel adds its people to the count class and its hectares to
+    inhabited (> 0) or uninhabited (0) land; negative pixels are no data; the area leaves the people out."""
+    arr = np.zeros((200, 200), dtype="float32")
+    arr[:, :100] = 2.5            # B: 2.5 people per pixel
+    arr[:10, :] = -200            # no data strip
+    path = tmp_path / "pop.tif"
+    with rasterio.open(path, "w", driver="GTiff", width=200, height=200, count=1, dtype="float32", crs="EPSG:4326",
+                       transform=from_origin(0, 0.2, 0.001, 0.001)) as dst:
+        dst.write(arr, 1)
+    out = grid.build(path, "ghs-pop", UNITS[:3], [7], block=64, progress=False)
+    p7 = out["pieces"][7]
+    people, inh, uninh = (lulc.CLASS_INDEX[c] for c in ("people", "inhabited", "uninhabited"))
+    by_unit = {}
+    for (_, g), v in p7.items():
+        by_unit[g] = by_unit.get(g, 0) + v
+    assert by_unit["AAAAABBBBB"][people] == pytest.approx(190 * 100 * 2.5, rel=1e-6)
+    assert by_unit["AAAAACCCCC"][people] == 0
+    px_ha = (0.001 * lulc.M_PER_DEG) ** 2 / 10_000
+    assert by_unit["AAAAABBBBB"][inh] == pytest.approx(190 * 100 * px_ha, rel=1e-3)
+    assert by_unit["AAAAACCCCC"][uninh] == pytest.approx(190 * 100 * px_ha, rel=1e-3)
+    assert grid.summary(p7)["area_ha"] == pytest.approx(190 * 200 * px_ha, rel=1e-3)
+    assert lulc.weight_sql(lulc.PRESETS["ghs_population"]["weights"]) == f"(COALESCE(c.class_ha[{people + 1}], 0) * 1.0)"

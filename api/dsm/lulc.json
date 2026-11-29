@@ -13,7 +13,10 @@
   "dist_low_prov",
   "dist_low_conf",
   "dist_high_prov",
-  "dist_high_conf"
+  "dist_high_conf",
+  "people",
+  "inhabited",
+  "uninhabited"
  ],
  "schemes": {
   "io-lulc": {
@@ -147,6 +150,20 @@
     "dist_high_prov": 1.0,
     "dist_high_conf": 1.0
    }
+  },
+  "ghs_population": {
+   "name": "Population (GHS-POP)",
+   "description": "In proportion to the people living on each piece (GHS-POP: census counts spread over built-up volume, ~90 m)",
+   "weights": {
+    "people": 1.0
+   }
+  },
+  "ghs_inhabited": {
+   "name": "Inhabited land (areal)",
+   "description": "Areal weighting on the land where GHS-POP counts people",
+   "weights": {
+    "inhabited": 1.0
+   }
   }
  },
  "publications": {
@@ -167,10 +184,23 @@
    "citation": "Pickens, A. H. et al. (2025). Rapid monitoring of global land change. Nature Communications",
    "url": "https://doi.org/10.1038/s41467-025-64014-9",
    "data_url": "https://doi.org/10.5067/SNWG/OPERA_L3_DIST-ALERT-HLS_V1.001"
+  },
+  "ghs-pop": {
+   "name": "GHS-POP R2023A population grid (Copernicus Emergency Management Service / JRC GHSL, 3 arcsec)",
+   "citation": "Schiavina, M., Freire, S., Carioli, A., MacManus, K. (2023). GHS-POP R2023A - GHS population grid multitemporal (1975-2030). European Commission, Joint Research Centre",
+   "url": "https://doi.org/10.2905/2FF68A52-5B5B-4A22-8F40-C41DA8332CFE",
+   "data_url": "https://human-settlement.emergency.copernicus.eu/download.php?ds=pop"
   }
  },
  "modes": [
   "spread",
   "assign"
- ]
+ ],
+ "quantity_schemes": {
+  "ghs-pop": {
+   "count": "people",
+   "positive": "inhabited",
+   "zero": "uninhabited"
+  }
+ }
 }
