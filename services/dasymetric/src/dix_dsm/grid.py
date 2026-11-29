@@ -86,7 +86,8 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
     """
     path:        land cover GeoTIFF / VRT (any CRS; read through a WGS84 warp when not geographic)
     scheme:      lulc.SCHEMES key (raster codes -> classes)
-    units:       [{geo_id, level, geojson}] admin units with a geometry (dict or GeoJSON text)
+    units:       [{geo_id, level, geojson}] admin units with a geometry (dict or GeoJSON text); a unit may come
+                 in several rows (pieces of one outline), which only speeds up the blocks
     resolutions: H3 resolutions to build in this pass
     Returns {res: {(h3, geo_id): ndarray[NCLASS] hectares}} under "pieces", plus "info".
     """
@@ -141,7 +142,8 @@ def build(path: str | Path, scheme: str, units: list[dict], resolutions: list[in
         finally:
             if src is not raw:
                 src.close()
-    info = {"resolution_m": round(res_m, 1), "seconds": round(time.monotonic() - started, 1), "units_given": len(us)}
+    info = {"resolution_m": round(res_m, 1), "seconds": round(time.monotonic() - started, 1),
+            "units_given": len({u["geo_id"] for u in us})}
     return {"pieces": {r: dict(p) for r, p in pieces.items()}, "info": info}
 
 
@@ -174,7 +176,8 @@ def build_region(reg_id: str, tif: Path, resolutions: list[int], presets: list[s
     units = q.admin_units(reg_id)
     if not units:
         raise lulc.LulcError(f"region {reg_id} has no admin units with a geometry")
-    log.info("%s: %s admin units (levels %s)", reg_id, len(units), sorted({u["level"] for u in units}))
+    log.info("%s: %s admin units in %s pieces (levels %s)", reg_id, len({u["geo_id"] for u in units}), len(units),
+             sorted({u["level"] for u in units}))
     out = build(tif, scheme, units, resolutions, block)
     q.upsert_source({"src_id": src_id, "name": name or tags.get("source") or src_id,
                      "path": str(Path(tif).resolve()), "scheme": scheme, "year": year,

@@ -32,8 +32,12 @@ const state = {
   // before that first assignment happens.
   hazardLevel: null,
   geoLevel: null,
-  // Dasymetric layer (Dasymetric service, /dsm/v1/layers: a weight preset at one H3 resolution) the map
-  // spreads its values over as hexagons; "" = the admin units themselves. Kept in localStorage (MAP_DSM_KEY).
+  // Spatial concentration: how the map shows where its values concentrate inside the admin units -
+  // "" the admin units themselves, "dasymetric" the values spread over a layer's H3 hexagons, "heatmap" the
+  // same hexagons drawn as a heatmap. Kept in localStorage (MAP_CONC_KEY).
+  concMethod: "",
+  // Dasymetric layer (Dasymetric service, /dsm/v1/layers: a weight preset at one H3 resolution) the values
+  // are spread by when concMethod is set. Kept in localStorage (MAP_DSM_KEY).
   dsmLayer: "",
   temporalBucket: null,
   tablePage: 0,
@@ -867,10 +871,11 @@ async function refreshMap() {
   // admin-level ancestors (see byGeographyFetch()/the duration/records
   // equivalents), which the OGC items endpoint would never find a
   // match for.
-  // A dasymetric layer picked in the Classification box: the same values spread over its H3 hexagons
-  // by land cover (counts divided, indices averaged - TARGET_DEFS[].dsmMode).
+  // Spatial concentration picked in the Classification box: the same values spread over a dasymetric
+  // layer's H3 hexagons by land cover (counts divided, indices averaged - TARGET_DEFS[].dsmMode), drawn as
+  // the hexagons or as a heatmap of them.
   let dsmNote = "";
-  if (state.dsmLayer) {
+  if (state.concMethod && state.dsmLayer) {
     try {
       // the units' outlines come along (drawn over the hexagons); without them the hexagons still show
       const [fc, outlines] = await Promise.all([
@@ -880,7 +885,8 @@ async function refreshMap() {
       ]);
       if (myToken !== mapRefreshToken) return;
       fc.period = dsmPeriod(dsmLayers.find(l => l.layer_id === state.dsmLayer));
-      map.renderHexagons(fc, def.mapTitle(filteredRows), new Map(filteredRows.map(r => [r.geo_id, r.geo_name])), outlines);
+      map.renderHexagons(fc, def.mapTitle(filteredRows), new Map(filteredRows.map(r => [r.geo_id, r.geo_name])), outlines,
+        state.concMethod === "heatmap");
       return;
     } catch (e) {
       if (myToken !== mapRefreshToken) return;
@@ -1009,11 +1015,13 @@ function initOgcUrlBox() {
 const MAP_BASE_KEY = "dix.mapBase";
 const MAP_TRANSPARENCY_KEY = "dix.mapTransparency";
 const MAP_DSM_KEY = "dix.mapDsmLayer";
+const MAP_CONC_KEY = "dix.mapConc";
 
-// The Classification box's "Disaggregation" list: "Admin units", then every layer of the region(s) -
+// The Classification box's "Spatial concentration" (Admin units, Dasymetric, Heatmap) and, for the last
+// two, its "Distribute by" list: every layer of the region(s) -
 // each weight preset at each H3 resolution (5, 6, 7) - grouped by classification (land cover, vegetation
 // disturbance...). Reloaded on region change; a remembered layer of another region is dropped. The field
-// stays hidden when there is no layer (or no Dasymetric service). A saved preset name (from the
+// stay hidden when there is no layer (or no Dasymetric service). A saved preset name (from the
 // resolution-by-area version) maps to that preset's H3 6 layer.
 let dsmLayers = [];
 let dsmMeta = null;
@@ -1029,9 +1037,10 @@ function fillDsmSelect() {
   const option = l => `<option value="${esc(l.layer_id)}" title="${esc(l.description || "")}">${esc(l.name)}` +
     `${regionList().length > 1 ? ` (${esc(l.reg_id)})` : ""}</option>`;
   const label = k => { const key = `map_dsm_group_${k}`; const v = t(key); return v && v !== key ? v : (k || "-"); };
-  select.innerHTML = `<option value="" data-i18n="map_dsm_none">${esc(t("map_dsm_none"))}</option>` +
-    [...groups].map(([k, ls]) => `<optgroup label="${esc(label(k))}">${ls.map(option).join("")}</optgroup>`).join("");
+  select.innerHTML = [...groups].map(([k, ls]) => `<optgroup label="${esc(label(k))}">${ls.map(option).join("")}</optgroup>`).join("");
   select.value = state.dsmLayer || "";
+  document.getElementById("mapConcSelect").value = state.concMethod;
+  document.getElementById("mapDsmField").hidden = !state.concMethod || dsmLayers.length === 0;
 }
 
 // The dates of the data a layer disaggregates by: a land cover map's year, or the first and last day
@@ -1046,7 +1055,7 @@ function dsmPeriod(layer) {
 // publication that describes it, with a link to its data.
 function renderDsmInfo() {
   const box = document.getElementById("mapDsmInfo");
-  const layer = dsmLayers.find(l => l.layer_id === state.dsmLayer);
+  const layer = state.concMethod && dsmLayers.find(l => l.layer_id === state.dsmLayer);
   if (!layer) { box.hidden = true; box.innerHTML = ""; return; }
   const pub = dsmMeta?.publications?.[layer.scheme];
   const link = (url, text) => `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(text)}</a>`;
@@ -1067,29 +1076,43 @@ function dataPeriodText() {
 }
 
 async function initDsmLayerList() {
-  const select = document.getElementById("mapDsmSelect");
-  const field = document.getElementById("mapDsmField");
-  let saved = "";
-  try { saved = localStorage.getItem(MAP_DSM_KEY) || ""; } catch (e) { /* ignore */ }
+  const field = document.getElementById("mapConcField");
+  let saved = "", savedConc = null;
+  try {
+    saved = localStorage.getItem(MAP_DSM_KEY) || "";
+    savedConc = localStorage.getItem(MAP_CONC_KEY);
+  } catch (e) { /* ignore */ }
   const [layers, meta] = await Promise.all([Api.dsmLayers(state.reg_id), dsmMeta ? dsmMeta : Api.dsmMeta()]);
+  const before = (state.concMethod && state.dsmLayer) || "";
   dsmLayers = layers;
   dsmMeta = meta;
-  fillDsmSelect();
   field.hidden = layers.length === 0;
+  // a layer saved before the method existed was shown as hexagons
+  if (savedConc === null) savedConc = saved ? "dasymetric" : "";
+  if (!before && !state.concMethod) state.concMethod = savedConc;
   let want = state.dsmLayer || saved;
   if (want && !layers.some(l => l.layer_id === want)) {
     const same = layers.filter(l => l.preset === want);
     want = (same.find(l => l.h3_res === 6) || same[0] || {}).layer_id || "";
   }
-  const changed = want !== state.dsmLayer;
+  // a method with no layer of its own takes the region's first H3 6 layer
+  if (!want && layers.length) want = (layers.find(l => l.h3_res === 6) || layers[0]).layer_id;
+  if (!layers.length) state.concMethod = "";
   state.dsmLayer = want;
-  select.value = want;
+  fillDsmSelect();
   renderDsmInfo();
   if (want && want !== saved) { try { localStorage.setItem(MAP_DSM_KEY, want); } catch (e) { /* ignore */ } }
-  return changed;
+  return ((state.concMethod && state.dsmLayer) || "") !== before;
 }
 
 function initMapControls() {
+  document.getElementById("mapConcSelect").addEventListener("change", (e) => {
+    state.concMethod = e.target.value;
+    try { localStorage.setItem(MAP_CONC_KEY, state.concMethod); } catch (err) { /* ignore */ }
+    fillDsmSelect();
+    renderDsmInfo();
+    refreshMap();
+  });
   document.getElementById("mapDsmSelect").addEventListener("change", (e) => {
     state.dsmLayer = e.target.value;
     try { localStorage.setItem(MAP_DSM_KEY, state.dsmLayer); } catch (err) { /* ignore */ }

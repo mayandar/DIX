@@ -453,15 +453,23 @@ preset's layers of the region, the finest H3 resolution up to `max_res` whose he
 (their area) stay within `DSM_MAX_CELLS` (60,000), else the coarsest; the answer's `auto` lists the cells
 counted per resolution. (Not used by the dashboard, which lists every layer; for API and MCP clients.)
 
-**Dashboard**: the Classification box has a "Disaggregation" list ("Admin units" + every layer of the
-region: each preset at H3 5, 6 and 7, grouped by classification - land cover, vegetation disturbance;
-hidden when the service has none). Under it, the picked layer's source, the date of its data (land cover year or
+**Dashboard**: the Classification box has a "Spatial concentration" list: Admin units (the values fill
+the units), Dasymetric or Heatmap; hidden when the service has no layer. The last two show "Distribute by":
+every layer of the region (each preset at H3 5, 6 and 7, grouped by classification - land cover,
+vegetation disturbance). Under it, the picked layer's source, the date of its data (land cover year or
 observation dates) and the publication of its classification, with links to the paper and the data
-(`/dsm/v1/meta` `publications`). The map legend shows the period of the figures (From / To) and, on
-hexagons, the layer with the date of its data. Picking one redraws the thematic map as hexagons with the same
-classification, ranges and colour, with the boundaries of the selected geography level drawn over the
-hexagons (same units as the admin map; not hoverable, unaffected by Transparency); the tooltip shows the hexagon's value, land and the places it came
-from; the legend names the layer and its notes. The spatial analysis window works on the hexagons too.
+(`/dsm/v1/meta` `publications`). The map legend shows the period of the figures (From / To) and the layer
+with the date of its data. Both spread the values over the layer's hexagons (`distribute`) and draw the
+boundaries of the selected geography level over them (same units as the admin map; not hoverable,
+unaffected by Transparency):
+- **Dasymetric**: the hexagons themselves, with the same classification, ranges and colour as the admin
+  map; the spatial analysis window works on the hexagons too.
+- **Heatmap**: one point per hexagon, weighted by its value over the values' 98th percentile, drawn as an
+  OpenLayers heatmap in the map's colour; the radius follows the zoom (the hexagons' spacing on screen) so
+  neighbours blend into one surface. The legend is a low-to-high bar with the value per hexagon it
+  saturates at.
+
+In both, the tooltip shows the hexagon under the pointer: its value, land and the places it came from.
 The bivariate reference map stays on admin units. If the service fails, the admin map is drawn with a
 note in the legend.
 

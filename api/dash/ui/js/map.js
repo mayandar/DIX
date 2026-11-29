@@ -3,6 +3,9 @@
  * styling, legend and hover tooltips.
  */
 
+// Weight of one hexagon's point at the top value in the spatial concentration heatmap (MapView._fillHeat).
+const HEAT_POINT_WEIGHT = 0.35;
+
 // ---------------- Classification algorithms ----------------
 //
 // Each takes the raw (unsorted, possibly containing null/NaN) values
@@ -289,6 +292,16 @@ class ChoroplethMap {
     this.boundaryLayer = new ol.layer.Vector({ source: this.boundarySource, style: boundaryStyle });
     this.boundaryLayer.set("boundaryOverlay", true);
 
+    // Spatial concentration as a heatmap (renderHexagons(..., heat)): one weighted point per hexagon of the
+    // dasymetric layer; the hexagons stay on the vector layer, invisible, for the tooltip. Its radius
+    // follows the zoom so neighbouring hexagons always blend (_fitHeatRadius()).
+    this.heatSource = new ol.source.Vector();
+    this.heatLayer = new ol.layer.Heatmap({
+      source: this.heatSource, radius: 12, blur: 16, visible: false,
+      weight: f => f.get("__w"),
+    });
+    this.heatMax = 0;
+
     this.baseLayer = new ol.layer.Tile({ source: baseMapSource("osm") });
     this.baseMap = "osm";
 
@@ -296,12 +309,14 @@ class ChoroplethMap {
       target: targetId,
       layers: [
         this.baseLayer,
+        this.heatLayer,
         this.vectorLayer,
         this.boundaryLayer,
         this.hazEventsLayer,
       ],
       view: new ol.View({ center: ol.proj.fromLonLat([-74.3, 4.6]), zoom: 5 }),
     });
+    this.map.getView().on("change:resolution", () => this._fitHeatRadius());
 
     this.legendEl = document.getElementById(legendId);
     this.breaks = [];
@@ -574,6 +589,11 @@ class ChoroplethMap {
     // Hexagons (renderHexagons()): tens of thousands of them, no labels - one cached style per colour
     // instead of a new Style (with a Text) per feature per frame, which froze the page.
     const hex = feature.get("__hex");
+    // heatmap: the hexagons are not drawn, but a transparent fill keeps them under the pointer (tooltip)
+    if (hex && this.hexMode && this.hexMode.heat && !sp) {
+      return this._heatHitStyle || (this._heatHitStyle = new ol.style.Style({
+        fill: new ol.style.Fill({ color: "rgba(0,0,0,0)" }) }));
+    }
     if (hex && !(sp && sp.strokeWidth)) {
       const key = fill + this._hexAlpha;
       let st = this._hexStyles.get(key);
@@ -626,6 +646,7 @@ class ChoroplethMap {
    */
   render(rows, geoJsonByGeoId, metricLabel, reference = null, note = "") {
     this.hexMode = null;
+    this._clearHeat();
     this.boundarySource.clear();
     this.note = note;
     this.metricLabel = metricLabel;
@@ -675,12 +696,13 @@ class ChoroplethMap {
    * (properties h3, value, area_ha, units), names a Map geo_id -> name of the
    * places the values came from. Same classification, ramp and legend as the
    * admin choropleth; no bivariate mode (the reference is per admin unit).
+   * heat: drawn as a heatmap of the hexagons (one point per hexagon, weighted by its value) instead.
    */
-  renderHexagons(fc, metricLabel, names = new Map(), boundaries = {}) {
+  renderHexagons(fc, metricLabel, names = new Map(), boundaries = {}, heat = false) {
     this.metricLabel = metricLabel;
     this.reference = null;
     this.note = "";
-    this.hexMode = { name: fc.name, period: fc.period || "", res: fc.h3_res, mode: fc.mode, notes: fc.notes || [] };
+    this.hexMode = { name: fc.name, period: fc.period || "", res: fc.h3_res, mode: fc.mode, notes: fc.notes || [], heat };
     this.vectorSource.clear();
     const features = new ol.format.GeoJSON().readFeatures(fc, { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" });
     features.forEach(f => {
@@ -695,6 +717,8 @@ class ChoroplethMap {
     this.breaks = this.computeBreaks(this._lastRows.map(r => r.value));
     this._computeBivariateBreaks();
     this.vectorSource.addFeatures(features);
+    this._clearHeat();
+    if (heat) this._fillHeat(features);
     // the units of the selected level, outlined over the hexagons
     this.boundarySource.clear();
     const fmt = new ol.format.GeoJSON();
@@ -708,6 +732,47 @@ class ChoroplethMap {
     this.renderLegend(metricLabel);
   }
 
+  // Heatmap points: each hexagon's centre, weighted by its value over the 98th percentile of the values
+  // (capped at 1), so a few extreme hexagons do not wash out the rest; times HEAT_POINT_WEIGHT, as the
+  // kernels of about four neighbours overlap on every spot (with weight w they add to 1 - (1 - w)^4: a
+  // field of top values reaches ~0.8, not a flat saturated colour).
+  _fillHeat(features) {
+    const vals = features.map(f => f.get("__value")).filter(v => v != null && isFinite(v) && v > 0).sort((a, b) => a - b);
+    const cap = vals.length ? vals[Math.min(vals.length - 1, Math.floor(vals.length * 0.98))] : 1;
+    this.heatMax = cap;
+    this.heatSource.addFeatures(features.filter(f => f.get("__value") > 0).map(f => new ol.Feature({
+      geometry: new ol.geom.Point(ol.extent.getCenter(f.getGeometry().getExtent())),
+      __w: HEAT_POINT_WEIGHT * Math.min(1, f.get("__value") / (cap || 1)),
+    })));
+    this.heatLayer.setGradient(this._heatGradient());
+    this.heatLayer.setVisible(true);
+    this._fitHeatRadius();
+  }
+
+  _clearHeat() {
+    this.heatSource.clear();
+    this.heatLayer.setVisible(false);
+  }
+
+  // Light to dark in the map's colour, as the choropleth's ramp.
+  _heatGradient() {
+    return generateColorRamp(this.baseColor, 7);
+  }
+
+  // Radius about the spacing of the layer's hexagons on screen at the current zoom (H3 mean edge length
+  // per resolution; ground metres per pixel shrink with the cosine of the latitude), so they blend into
+  // one surface; blur a bit wider.
+  _fitHeatRadius() {
+    if (!this.hexMode || !this.hexMode.heat) return;
+    const edge = { 3: 59810, 4: 22606, 5: 8544, 6: 3229, 7: 1220, 8: 461 }[this.hexMode.res] || 3229;
+    const view = this.map.getView();
+    const lat = ol.proj.toLonLat(view.getCenter() || [0, 0])[1];
+    const mPerPx = (view.getResolution() || 1) * Math.cos(lat * Math.PI / 180);
+    const px = Math.max(3, Math.min(120, Math.sqrt(3) * edge / mPerPx));
+    this.heatLayer.setRadius(px);
+    this.heatLayer.setBlur(px * 1.3);
+  }
+
   // The date range of the figures on the map (set by app.js refreshMap from the From / To filter).
   _periodHtml() {
     return this.dataPeriod ? `<div class="legend-note">${escapeHtml(t("map_legend_period"))}: ${escapeHtml(this.dataPeriod)}</div>` : "";
@@ -718,7 +783,7 @@ class ChoroplethMap {
   _legendNoteHtml() {
     if (this.hexMode) {
       const h = this.hexMode;
-      return `<div class="legend-note">${escapeHtml(t("map_dsm_legend"))}: ${escapeHtml(h.name || "")}` +
+      return `<div class="legend-note">${escapeHtml(t(h.heat ? "map_conc_legend_heat" : "map_dsm_legend"))}: ${escapeHtml(h.name || "")}` +
         `${h.period ? ` (${escapeHtml(h.period)})` : ""}</div>` +
         h.notes.map(n => `<div class="legend-note legend-note-dim">${escapeHtml(n)}</div>`).join("");
     }
@@ -843,11 +908,13 @@ class ChoroplethMap {
   setTransparency(pct) {
     const t = Math.max(0, Math.min(100, Number(pct) || 0));
     this.vectorLayer.setOpacity(1 - t / 100);
+    this.heatLayer.setOpacity(1 - t / 100);
   }
 
   setBaseColor(color) {
     this.baseColor = color;
     this.colors = generateColorRamp(this.baseColor, this.numClasses);
+    this.heatLayer.setGradient(this._heatGradient());
     this.restyle();
   }
 
@@ -921,6 +988,15 @@ class ChoroplethMap {
       return;
     }
     let html = `<div class="legend-title">${metricLabel}</div>` + this._periodHtml() + this._legendNoteHtml();
+    if (this.hexMode && this.hexMode.heat) {
+      // a continuous surface: a light-to-dark bar, darkest from the hexagon value it saturates at
+      const max = formatMetricValue(this.heatMax || 0);
+      html += `<div class="legend-heat" style="background:linear-gradient(to right, ${this._heatGradient().join(", ")})"></div>` +
+        `<div class="legend-heat-labels"><span>${escapeHtml(t("level_low"))}</span>` +
+        `<span>${escapeHtml(t("level_high"))} (≥ ${escapeHtml(max)} ${escapeHtml(t("map_conc_per_hex"))})</span></div>`;
+      this.legendEl.innerHTML = html;
+      return;
+    }
     const decimals = this._legendDecimals(this.breaks[this.breaks.length - 1]);
     const fmt = (v) => v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
     // See _breaksAreDegenerate / colorForValue() - one flat row instead

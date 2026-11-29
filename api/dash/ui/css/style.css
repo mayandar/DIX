@@ -1192,3 +1192,8 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 .records-card .rt-table td.rec-effects, .records-card .rt-table th.rec-effects { text-align: left; min-width: 260px; }
 .rec-eff-line { font-size: 11px; line-height: 1.35; }
 .rec-eff-kind { color: var(--text-muted); font-weight: 600; }
+
+/* Spatial concentration as a heatmap (map.js renderLegend): a light-to-dark bar instead of classes */
+.legend-heat { height: 10px; border-radius: 3px; margin: 6px 0 2px; border: 1px solid #0002; }
+.legend-heat-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
+.legend-heat-labels span::first-letter { text-transform: uppercase; }

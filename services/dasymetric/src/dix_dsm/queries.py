@@ -18,6 +18,9 @@ from dix_dsm import lulc
 VALID_LONLAT = """ST_XMin(ld.geom) >= -180 AND ST_XMax(ld.geom) <= 180
                   AND ST_YMin(ld.geom) >= -90 AND ST_YMax(ld.geom) <= 90"""
 
+SPLIT_POINTS = 2048  # admin_units: a unit with more points is subdivided
+
+
 def region_bounds(reg_id: str) -> tuple | None:
     """(west, south, east, north) of a region's admin units."""
     row = fetch_one(
@@ -31,14 +34,23 @@ def region_bounds(reg_id: str) -> tuple | None:
 def admin_units(reg_id: str) -> list[dict]:
     """Every admin unit of a region with a polygon: {geo_id, level, geojson} (level from the guuid: 5 characters
     per level), simplified to ~10 m, which is finer than the land cover pixels (ST_Simplify, not the GEOS
-    ST_SimplifyPreserveTopology: a unit with an unclosed ring, as in PRT, would stop the whole region)."""
+    ST_SimplifyPreserveTopology: a unit with an unclosed ring, as in PRT, would stop the whole region).
+    A unit of more than SPLIT_POINTS points comes as several rows of the same geo_id (ST_Subdivide, after
+    ST_MakeValid, which subdividing needs): the grid build rasterises, on each raster block, only the pieces
+    that touch it, instead of a whole country outline per block (IND, a single unit, went from ~15 h to
+    minutes)."""
     return fetch_all(
-        """SELECT ld.guuid AS geo_id, length(ld.guuid) / 5 - 1 AS level,
-                  ST_AsGeoJSON(ST_Simplify(ld.geom, 0.0001, true), 6) AS geojson
-           FROM geo.layer_data ld JOIN geo.layers l ON l.lay_id = ld.lay_id
-           WHERE l.reg_id = %s AND l.laytype_id = 'admin' AND ld.geom IS NOT NULL AND NOT ST_IsEmpty(ld.geom)
-             AND ST_Dimension(ld.geom) = 2 AND """ + VALID_LONLAT + """
-           ORDER BY ld.guuid""", (reg_id,))
+        """WITH u AS (SELECT ld.guuid AS geo_id, length(ld.guuid) / 5 - 1 AS level,
+                             ST_Simplify(ld.geom, 0.0001, true) AS g
+                      FROM geo.layer_data ld JOIN geo.layers l ON l.lay_id = ld.lay_id
+                      WHERE l.reg_id = %s AND l.laytype_id = 'admin' AND ld.geom IS NOT NULL
+                        AND NOT ST_IsEmpty(ld.geom) AND ST_Dimension(ld.geom) = 2 AND """ + VALID_LONLAT + """)
+           SELECT geo_id, level, ST_AsGeoJSON(g, 6) AS geojson FROM u WHERE ST_NPoints(g) <= %s
+           UNION ALL
+           SELECT geo_id, level, ST_AsGeoJSON(p, 6) FROM u,
+                  LATERAL ST_Subdivide(ST_CollectionExtract(ST_MakeValid(g), 3), %s) p
+           WHERE ST_NPoints(g) > %s
+           ORDER BY 1""", (reg_id, SPLIT_POINTS, SPLIT_POINTS // 2, SPLIT_POINTS))
 
 
 def region_cover(reg_id: str) -> list[tuple]:

@@ -265,15 +265,23 @@
         <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide">&#9662;</button>
       </div>
       <div class="map-box-body">
-        <!-- Disaggregation layers (Dasymetric service, app.js initDsmLayerList()): the map's values
-             spread over H3 hexagons in proportion to a classification instead of filling the admin
-             units; grouped by classification, the picked one's source, data date and publication below -->
-        <div class="map-control-field" id="mapDsmField">
-          <label for="mapDsmSelect" data-i18n="map_dsm_layer" data-i18n-title="map_dsm_layer_t"
-                 title="Disaggregate the values over H3 hexagons in proportion to a classification">Disaggregation</label>
-          <select id="mapDsmSelect">
+        <!-- Spatial concentration (Dasymetric service, app.js initDsmLayerList()): the map's values spread
+             over H3 hexagons in proportion to a classification instead of filling the admin units, drawn
+             as the hexagons themselves (dasymetric) or as a heatmap of them; "Distribute by" lists the
+             layers grouped by classification, the picked one's source, data date and publication below -->
+        <div class="map-control-field" id="mapConcField">
+          <label for="mapConcSelect" data-i18n="map_conc" data-i18n-title="map_conc_t"
+                 title="Show where the values concentrate inside the admin units">Spatial concentration</label>
+          <select id="mapConcSelect">
             <option value="" data-i18n="map_dsm_none">Admin units</option>
+            <option value="dasymetric" data-i18n="map_conc_dasymetric">Dasymetric</option>
+            <option value="heatmap" data-i18n="map_conc_heatmap">Heatmap</option>
           </select>
+        </div>
+        <div class="map-control-field" id="mapDsmField" hidden>
+          <label for="mapDsmSelect" data-i18n="map_dsm_layer" data-i18n-title="map_dsm_layer_t"
+                 title="The classification the values are spread by over H3 hexagons">Distribute by</label>
+          <select id="mapDsmSelect"></select>
         </div>
         <div class="map-dsm-info" id="mapDsmInfo" hidden></div>
         <div class="map-control-field">
