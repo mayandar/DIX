@@ -1016,6 +1016,12 @@ const MAP_BASE_KEY = "dix.mapBase";
 const MAP_TRANSPARENCY_KEY = "dix.mapTransparency";
 const MAP_DSM_KEY = "dix.mapDsmLayer";
 const MAP_CONC_KEY = "dix.mapConc";
+const MAP_HEX_RES_KEY = "dix.mapHexRes";
+// Hexagon size of the dasymetric map (H3 resolution: 5 big, 6 medium, 7 small); the heatmap always uses
+// HEAT_HEX_RES, fine enough for a smooth surface and light enough to draw (COL: 31,000 hexagons, not 216,000).
+const HEAT_HEX_RES = 6;
+let hexRes = 6;
+try { hexRes = parseInt(localStorage.getItem(MAP_HEX_RES_KEY), 10) || 6; } catch (e) { /* ignore */ }
 
 // The Classification box's "Spatial concentration" (Admin units, Dasymetric, Heatmap) and, for the last
 // two, its "Distribute by" list: every layer of the region(s) -
@@ -1026,21 +1032,58 @@ const MAP_CONC_KEY = "dix.mapConc";
 let dsmLayers = [];
 let dsmMeta = null;
 
+// One entry per weight preset (and region): "<reg>:<preset>"; its layers at H3 5, 6 and 7 are picked by
+// the hexagon size icons (dasymetric) or HEAT_HEX_RES (heatmap).
+const dsmKey = l => `${l.reg_id}:${l.preset}`;
+const dsmPresetName = l => String(l.name || l.preset).replace(/\s*·\s*H3\s*\d+\s*$/, "");
+
+// The layer of a preset entry at a resolution, or the nearest resolution it has.
+function dsmLayerFor(key, res) {
+  const ls = dsmLayers.filter(l => dsmKey(l) === key);
+  if (!ls.length) return null;
+  return ls.reduce((best, l) => Math.abs(l.h3_res - res) < Math.abs(best.h3_res - res) ? l : best);
+}
+
+// The layer the map uses now: the picked preset at the size of the method.
+function pickDsmLayer() {
+  const cur = dsmLayers.find(l => l.layer_id === state.dsmLayer);
+  const key = cur ? dsmKey(cur) : (dsmLayers[0] ? dsmKey(dsmLayers[0]) : "");
+  const l = key ? dsmLayerFor(key, state.concMethod === "heatmap" ? HEAT_HEX_RES : hexRes) : null;
+  state.dsmLayer = l ? l.layer_id : "";
+}
+
 function fillDsmSelect() {
   const select = document.getElementById("mapDsmSelect");
   const groups = new Map();
+  const seen = new Set();
   for (const l of dsmLayers) {
+    if (seen.has(dsmKey(l))) continue;
+    seen.add(dsmKey(l));
     const k = l.scheme || "";
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(l);
   }
-  const option = l => `<option value="${esc(l.layer_id)}" title="${esc(l.description || "")}">${esc(l.name)}` +
+  const option = l => `<option value="${esc(dsmKey(l))}" title="${esc(l.description || "")}">${esc(dsmPresetName(l))}` +
     `${regionList().length > 1 ? ` (${esc(l.reg_id)})` : ""}</option>`;
   const label = k => { const key = `map_dsm_group_${k}`; const v = t(key); return v && v !== key ? v : (k || "-"); };
   select.innerHTML = [...groups].map(([k, ls]) => `<optgroup label="${esc(label(k))}">${ls.map(option).join("")}</optgroup>`).join("");
-  select.value = state.dsmLayer || "";
+  const cur = dsmLayers.find(l => l.layer_id === state.dsmLayer);
+  select.value = cur ? dsmKey(cur) : "";
   document.getElementById("mapConcSelect").value = state.concMethod;
   document.getElementById("mapDsmField").hidden = !state.concMethod || dsmLayers.length === 0;
+  // size icons only on the dasymetric map, the ones the preset has; classes do not apply to a heatmap
+  const sizes = document.getElementById("mapHexSizeField");
+  sizes.hidden = state.concMethod !== "dasymetric" || !cur;
+  const have = new Set(dsmLayers.filter(l => cur && dsmKey(l) === dsmKey(cur)).map(l => l.h3_res));
+  sizes.querySelectorAll(".hex-size-btn").forEach(b => {
+    const r = parseInt(b.dataset.res, 10);
+    b.hidden = !have.has(r);
+    b.classList.toggle("active", !!cur && cur.h3_res === r);
+    b.setAttribute("aria-pressed", String(!!cur && cur.h3_res === r));
+  });
+  const heat = state.concMethod === "heatmap";
+  document.getElementById("mapClassificationField").hidden = heat;
+  document.getElementById("mapClassesField").hidden = heat;
 }
 
 // The dates of the data a layer disaggregates by: a land cover map's year, or the first and last day
@@ -1099,6 +1142,8 @@ async function initDsmLayerList() {
   if (!want && layers.length) want = (layers.find(l => l.h3_res === 6) || layers[0]).layer_id;
   if (!layers.length) state.concMethod = "";
   state.dsmLayer = want;
+  pickDsmLayer();
+  want = state.dsmLayer;
   fillDsmSelect();
   renderDsmInfo();
   if (want && want !== saved) { try { localStorage.setItem(MAP_DSM_KEY, want); } catch (e) { /* ignore */ } }
@@ -1109,16 +1154,31 @@ function initMapControls() {
   document.getElementById("mapConcSelect").addEventListener("change", (e) => {
     state.concMethod = e.target.value;
     try { localStorage.setItem(MAP_CONC_KEY, state.concMethod); } catch (err) { /* ignore */ }
+    // a heatmap starts in the standard heatmap colours (the Color control can still change them)
+    if (state.concMethod === "heatmap") map.setHeatColor(null);
+    pickDsmLayer();
     fillDsmSelect();
     renderDsmInfo();
     refreshMap();
   });
   document.getElementById("mapDsmSelect").addEventListener("change", (e) => {
-    state.dsmLayer = e.target.value;
+    const l = dsmLayerFor(e.target.value, state.concMethod === "heatmap" ? HEAT_HEX_RES : hexRes);
+    state.dsmLayer = l ? l.layer_id : "";
     try { localStorage.setItem(MAP_DSM_KEY, state.dsmLayer); } catch (err) { /* ignore */ }
+    fillDsmSelect();
     renderDsmInfo();
     refreshMap();
   });
+  // hexagon size icons (dasymetric): the same preset at another H3 resolution
+  document.querySelectorAll("#mapHexSizeField .hex-size-btn").forEach(b => b.addEventListener("click", () => {
+    hexRes = parseInt(b.dataset.res, 10);
+    try { localStorage.setItem(MAP_HEX_RES_KEY, String(hexRes)); } catch (err) { /* ignore */ }
+    const before = state.dsmLayer;
+    pickDsmLayer();
+    try { localStorage.setItem(MAP_DSM_KEY, state.dsmLayer); } catch (err) { /* ignore */ }
+    fillDsmSelect();
+    if (state.dsmLayer !== before) refreshMap();
+  }));
   // group titles and class names follow the language
   document.getElementById("languageSelect").addEventListener("change", () => setTimeout(() => {
     fillDsmSelect();
@@ -1135,6 +1195,7 @@ function initMapControls() {
     map.setNumClasses(n);
   });
   document.getElementById("mapColorInput").addEventListener("input", (e) => {
+    if (state.concMethod === "heatmap") map.setHeatColor(e.target.value);
     map.setBaseColor(e.target.value);
   });
   // Transparency of the choropleth (the base map shows through) and the base map: kept for the next visit

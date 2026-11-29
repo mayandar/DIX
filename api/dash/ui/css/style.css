@@ -1197,3 +1197,13 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 .legend-heat { height: 10px; border-radius: 3px; margin: 6px 0 2px; border: 1px solid #0002; }
 .legend-heat-labels { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; }
 .legend-heat-labels span::first-letter { text-transform: uppercase; }
+
+/* Hexagon size icons of the dasymetric map (index.html #mapHexSizeField) */
+.hex-size-group { display: flex; gap: 4px; }
+.hex-size-btn { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 26px; padding: 0;
+  border: 1px solid var(--border, #ccc); border-radius: 4px; background: #fff; cursor: pointer; }
+.hex-size-btn svg polygon { fill: #fff; stroke: var(--text-muted, #666); stroke-width: 1.5; }
+.hex-size-btn:hover { border-color: var(--accent, #006837); }
+.hex-size-btn.active { border-color: var(--accent, #006837); background: var(--accent, #006837); }
+.hex-size-btn.active svg polygon { fill: #fff; stroke: #fff; }
+.hex-size-btn[hidden] { display: none; }

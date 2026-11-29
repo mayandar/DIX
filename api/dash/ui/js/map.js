@@ -5,6 +5,8 @@
 
 // Weight of one hexagon's point at the top value in the spatial concentration heatmap (MapView._fillHeat).
 const HEAT_POINT_WEIGHT = 0.35;
+// Standard heatmap colours (OpenLayers' default: blue, cyan, green, yellow, red), the heatmap's default.
+const HEAT_STANDARD_GRADIENT = ["#0000ff", "#00ffff", "#00ff00", "#ffff00", "#ff0000"];
 
 // ---------------- Classification algorithms ----------------
 //
@@ -301,6 +303,8 @@ class ChoroplethMap {
       weight: f => f.get("__w"),
     });
     this.heatMax = 0;
+    // null: HEAT_STANDARD_GRADIENT; a colour (the Color control, picked while on the heatmap): its ramp
+    this.heatColor = null;
 
     this.baseLayer = new ol.layer.Tile({ source: baseMapSource("osm") });
     this.baseMap = "osm";
@@ -754,9 +758,15 @@ class ChoroplethMap {
     this.heatLayer.setVisible(false);
   }
 
-  // Light to dark in the map's colour, as the choropleth's ramp.
+  // The standard heatmap colours, or light to dark in a picked colour (as the choropleth's ramp).
   _heatGradient() {
-    return generateColorRamp(this.baseColor, 7);
+    return this.heatColor ? generateColorRamp(this.heatColor, 7) : HEAT_STANDARD_GRADIENT;
+  }
+
+  setHeatColor(color) {
+    this.heatColor = color || null;
+    this.heatLayer.setGradient(this._heatGradient());
+    if (this.hexMode && this.hexMode.heat) this.renderLegend(this.metricLabel);
   }
 
   // Radius about the spacing of the layer's hexagons on screen at the current zoom (H3 mean edge length
@@ -914,7 +924,6 @@ class ChoroplethMap {
   setBaseColor(color) {
     this.baseColor = color;
     this.colors = generateColorRamp(this.baseColor, this.numClasses);
-    this.heatLayer.setGradient(this._heatGradient());
     this.restyle();
   }
 
