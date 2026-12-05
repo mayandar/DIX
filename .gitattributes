@@ -1,2 +1,8 @@
 # Files the Rust services embed (include_str!) keep LF line endings on every checkout
 api/** text eol=lf
+# images and other binaries under api/ are not text: never convert their bytes
+api/**/*.png binary
+api/**/*.jpg binary
+api/**/*.ico binary
+api/**/*.gif binary
+api/**/*.woff2 binary
