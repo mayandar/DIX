@@ -172,12 +172,24 @@ function rgbToHex(r, g, b) {
   return `#${c(r)}${c(g)}${c(b)}`;
 }
 
+// White is kept for "No data" (NO_DATA_COLOR), so no class may be white or close to it: the lightest
+// class is a 30% tint of the colour picked, at least MIN_CLASS_DISTANCE from white in its darkest channel,
+// and a colour picked too light for that is darkened first (white itself gives a grey ramp).
+const MIN_CLASS_DISTANCE = 40;   // 0-255, how far the lightest class stays from white
 function generateColorRamp(baseColor, numClasses) {
-  const base = hexToRgb(baseColor);
+  let base = hexToRgb(baseColor);
+  const fromWhite = (c) => Math.max(255 - c.r, 255 - c.g, 255 - c.b);
+  const TINT = 0.3;
+  if (fromWhite(base) * TINT < MIN_CLASS_DISTANCE) {
+    // too light: darken it (towards black) until its 30% tint is far enough from white
+    const want = MIN_CLASS_DISTANCE / TINT, have = fromWhite(base);
+    const k = (255 - want) / Math.max(1, 255 - have);
+    base = { r: base.r * k, g: base.g * k, b: base.b * k };
+  }
   const tint = {
-    r: 255 + (base.r - 255) * 0.15,
-    g: 255 + (base.g - 255) * 0.15,
-    b: 255 + (base.b - 255) * 0.15,
+    r: 255 + (base.r - 255) * TINT,
+    g: 255 + (base.g - 255) * TINT,
+    b: 255 + (base.b - 255) * TINT,
   };
   const colors = [];
   for (let i = 0; i < numClasses; i++) {
@@ -191,32 +203,37 @@ function generateColorRamp(baseColor, numClasses) {
   return colors;
 }
 
-// ---------------- Bivariate scheme ----------------
+// ---------------- Reference circles ----------------
 //
-// Joshua Stevens, "Bivariate Choropleth Maps: A How-to Guide" (2015):
-// 3 classes per variable (9 in all), each variable classified on its own,
-// two sequential single-hue ramps of neighbouring-complementary hues blended
-// (darken/multiply) so that every path - only the target high, only the
-// reference high, both high - grows darker and more saturated. These are his
-// published 3x3 colours. Rows = reference class (0 low .. 2 high, bottom to
-// top), columns = target (damage) class (0 low .. 2 high, left to right):
-// bottom-left low/low (light grey), top-right high/high (darkest).
-const BIVARIATE_COLORS = [
-  ["#e8e8e8", "#e4acac", "#c85a5a"],
-  ["#b0d5df", "#ad9ea5", "#985356"],
-  ["#64acbe", "#627f8c", "#574249"],
-];
-const BIVARIATE_X_COLOR = "#c85a5a"; // target (damage) hue
-const BIVARIATE_Y_COLOR = "#64acbe"; // reference hue
-const NO_DATA_COLOR = "#cccccc";
+// With a reference that has values below the country level (refvar.js, "Multivariate" in the
+// Reference menu) the map keeps the target's choropleth and adds a circle in each unit for the
+// reference: its AREA is proportional to the value (radius ~ square root), as proportional symbols
+// are read. Its hue is the reference's in the charts (charts.js).
+const REFERENCE_COLOR = "#2f7fa8";
+const REF_CIRCLE_MAX_RADIUS = 24;
+const REF_CIRCLE_MIN_RADIUS = 2;
+// "No data" is always white, and only "No data" is (generateColorRamp keeps the classes off white)
+const NO_DATA_COLOR = "#ffffff";
 
-// Tertile class (0, 1, 2) of a value against quantileBreaks(values, 3)
-// upper bounds; null when there is no value. A variable with a single
-// distinct value has no spread to classify: everything is the low class.
-function tertileClass(value, breaks) {
-  if (value == null || isNaN(value)) return null;
-  for (let i = 0; i < breaks.length; i++) if (value <= breaks[i]) return i;
-  return breaks.length - 1;
+// Two significant digits, for the circles' key (12,345 -> 12,000).
+function roundSignificant(v) {
+  if (!v) return 0;
+  const p = Math.pow(10, Math.floor(Math.log10(Math.abs(v))) - 1);
+  return Math.round(v / p) * p;
+}
+
+// A point inside a unit for its circle: the interior point of the polygon, or of a multipolygon's largest part.
+function interiorPoint(geom) {
+  if (!geom) return null;
+  const type = geom.getType();
+  if (type === "Polygon") return geom.getInteriorPoint().getCoordinates().slice(0, 2);
+  if (type === "MultiPolygon") {
+    const parts = geom.getPolygons();
+    if (!parts.length) return null;
+    const big = parts.reduce((a, b) => (b.getArea() > a.getArea() ? b : a));
+    return big.getInteriorPoint().getCoordinates().slice(0, 2);
+  }
+  return ol.extent.getCenter(geom.getExtent());
 }
 
 // Background maps, all OpenStreetMap data and free of keys (tile servers' usage policies apply: light,
@@ -306,6 +323,16 @@ class ChoroplethMap {
     // null: HEAT_STANDARD_GRADIENT; a colour (the Color control, picked while on the heatmap): its ramp
     this.heatColor = null;
 
+    // The reference's circles (render(..., circles)): one point per unit, over the choropleth. The points
+    // carry the unit's properties, so the tooltip describes the unit under a circle as well.
+    this.circleSource = new ol.source.Vector();
+    this.circleLayer = new ol.layer.Vector({
+      source: this.circleSource,
+      style: (feature) => this._styleCircle(feature),
+      // big circles first, so the small ones stay on top and visible
+      renderOrder: (a, b) => (b.get("__ref") || 0) - (a.get("__ref") || 0),
+    });
+
     this.baseLayer = new ol.layer.Tile({ source: baseMapSource("osm") });
     this.baseMap = "osm";
 
@@ -315,6 +342,7 @@ class ChoroplethMap {
         this.baseLayer,
         this.heatLayer,
         this.vectorLayer,
+        this.circleLayer,
         this.boundaryLayer,
         this.hazEventsLayer,
       ],
@@ -338,13 +366,12 @@ class ChoroplethMap {
     this.colors = generateColorRamp(this.baseColor, this.numClasses);
     this.metricLabel = "Total";
     this._lastRows = [];
-    // Second variable (a Reference dataset) - set by render(); when present
-    // the map is a bivariate choropleth (see BIVARIATE_COLORS) and the
-    // classification/ranges/color controls do not apply.
-    // {label, year, values: Map geo_id -> value}, plus its tertile breaks.
+    // Second variable (a Reference dataset) - set by render(): {label, year, values: Map geo_id -> value}.
+    // Shown in the tooltip (and used by the spatial analysis); drawn as circles over the choropleth only
+    // when refCircles is on (a reference with values below the country level, "Multivariate").
     this.reference = null;
-    this.xBreaks = [];
-    this.yBreaks = [];
+    this.refCircles = false;
+    this._circleMax = 0;
     // Set by spatial.js while its window is open: {fill(feature), legend(), tip(feature)}.
     this.analysis = null;
     // Set by renderHexagons(): the values are drawn as a dasymetric layer's H3 hexagons
@@ -395,8 +422,6 @@ class ChoroplethMap {
           if (this.reference) {
             const ref = props.__ref;
             html += `<br>${escapeHtml(this.reference.label)}: ${ref != null ? formatMetricValue(ref) : "N/A"}`;
-            const cls = this._bivariateClasses(val, ref);
-            if (cls) html += `<br><em>${escapeHtml(this._bivariateClassText(cls.x, cls.y))}</em>`;
           }
           const tip = this.analysis && this.analysis.tip ? this.analysis.tip(feature) : "";
           if (tip) html += `<br><em>${escapeHtml(tip)}</em>`;
@@ -556,7 +581,7 @@ class ChoroplethMap {
   }
 
   colorForValue(value) {
-    if (value == null || isNaN(value)) return "#cccccc";
+    if (value == null || isNaN(value)) return NO_DATA_COLOR;
     if (this._breaksAreDegenerate) return this.colors[this.colors.length - 1];
     for (let i = 0; i < this.breaks.length; i++) {
       if (value <= this.breaks[i]) return this.colors[i];
@@ -564,28 +589,30 @@ class ChoroplethMap {
     return this.colors[this.colors.length - 1];
   }
 
-  // {x, y} tertile classes of a (target, reference) pair, or null when
-  // either is missing - such places are painted NO_DATA_COLOR.
-  _bivariateClasses(value, refValue) {
-    const x = tertileClass(value, this.xBreaks);
-    const y = tertileClass(refValue, this.yBreaks);
-    return x == null || y == null ? null : { x, y };
-  }
-
-  _bivariateClassText(x, y) {
-    const lvl = (i) => t(["level_low", "level_medium", "level_high"][i]);
-    return `${this.metricLabel}: ${lvl(x)} · ${this.reference.label}: ${lvl(y)}`;
+  // A unit's circle: area proportional to the reference value over the largest one shown.
+  _styleCircle(feature) {
+    const v = feature.get("__ref");
+    if (!this.refCircles || v == null || !(v > 0) || !this._circleMax) return undefined;
+    const r = Math.max(REF_CIRCLE_MIN_RADIUS, REF_CIRCLE_MAX_RADIUS * Math.sqrt(v / this._circleMax));
+    const key = Math.round(r * 2) / 2;
+    this._circleStyles = this._circleStyles || new Map();
+    let st = this._circleStyles.get(key);
+    if (!st) {
+      st = new ol.style.Style({
+        image: new ol.style.Circle({
+          radius: key,
+          fill: new ol.style.Fill({ color: REFERENCE_COLOR + "99" }),
+          stroke: new ol.style.Stroke({ color: "#ffffff", width: 1.2 }),
+        }),
+      });
+      this._circleStyles.set(key, st);
+    }
+    return st;
   }
 
   styleFeature(feature) {
     const value = feature.get("__value");
-    let fill;
-    if (this.reference) {
-      const cls = this._bivariateClasses(value, feature.get("__ref"));
-      fill = cls ? BIVARIATE_COLORS[cls.y][cls.x] : NO_DATA_COLOR;
-    } else {
-      fill = this.colorForValue(value);
-    }
+    let fill = this.colorForValue(value);
     // While the spatial analysis window is open (spatial.js) the map shows its
     // result instead: distances, neighbours or clusters. {color, strokeColor, strokeWidth}
     const sp = this.analysis ? this.analysis.fill(feature) : null;
@@ -646,9 +673,10 @@ class ChoroplethMap {
    */
   /**
    * reference (optional): {label, year, values: Map geo_id -> value} - the
-   * second variable; given, the map is bivariate (target x reference).
+   * second variable, in the tooltip; circles: also draw it as proportional circles over the
+   * target's choropleth (the multivariate map of the Reference menu).
    */
-  render(rows, geoJsonByGeoId, metricLabel, reference = null, note = "") {
+  render(rows, geoJsonByGeoId, metricLabel, reference = null, note = "", circles = false) {
     this.hexMode = null;
     this._clearHeat();
     this.boundarySource.clear();
@@ -660,7 +688,8 @@ class ChoroplethMap {
 
     const values = rows.map(r => r.value);
     this.breaks = this.computeBreaks(values);
-    this._computeBivariateBreaks();
+    this.refCircles = !!(circles && reference);
+    this.circleSource.clear();
 
     const format = new ol.format.GeoJSON();
     const features = [];
@@ -682,6 +711,20 @@ class ChoroplethMap {
     });
 
     this.vectorSource.addFeatures(features);
+    if (this.refCircles) {
+      const pts = [];
+      features.forEach(f => {
+        const v = f.get("__ref");
+        if (v == null || !(v > 0)) return;
+        const at = interiorPoint(f.getGeometry());
+        if (!at) return;
+        const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
+        p.setProperties({ geo_id: f.get("geo_id"), geo_name: f.get("geo_name"), __value: f.get("__value"), __ref: v, __circle: true });
+        pts.push(p);
+      });
+      this._circleMax = pts.reduce((m, p) => Math.max(m, p.get("__ref")), 0);
+      this.circleSource.addFeatures(pts);
+    }
     // new places and values: the spatial analysis, if its window is open, runs again
     if (typeof SpAnalysis !== "undefined") SpAnalysis.dataChanged();
 
@@ -699,12 +742,14 @@ class ChoroplethMap {
    * POST /dsm/v1/layers/{id}/distribute): fc is its GeoJSON FeatureCollection
    * (properties h3, value, area_ha, units), names a Map geo_id -> name of the
    * places the values came from. Same classification, ramp and legend as the
-   * admin choropleth; no bivariate mode (the reference is per admin unit).
+   * admin choropleth; no reference circles (the reference is per admin unit).
    * heat: drawn as a heatmap of the hexagons (one point per hexagon, weighted by its value) instead.
    */
   renderHexagons(fc, metricLabel, names = new Map(), boundaries = {}, heat = false) {
     this.metricLabel = metricLabel;
     this.reference = null;
+    this.refCircles = false;
+    this.circleSource.clear();
     this.note = "";
     this.hexMode = { name: fc.name, period: fc.period || "", res: fc.h3_res, mode: fc.mode, notes: fc.notes || [], heat };
     this.vectorSource.clear();
@@ -719,7 +764,6 @@ class ChoroplethMap {
     });
     this._lastRows = features.map(f => ({ geo_id: f.get("h3"), geo_name: f.get("geo_name"), value: f.get("value") }));
     this.breaks = this.computeBreaks(this._lastRows.map(r => r.value));
-    this._computeBivariateBreaks();
     this.vectorSource.addFeatures(features);
     this._clearHeat();
     if (heat) this._fillHeat(features);
@@ -800,86 +844,6 @@ class ChoroplethMap {
     return this.note ? `<div class="legend-note legend-note-warn">${escapeHtml(this.note)}</div>` : "";
   }
 
-  // Tertiles of each variable over the places that have BOTH values (the
-  // ones the 3x3 scheme can colour), so each axis splits the mapped places
-  // into thirds.
-  _computeBivariateBreaks() {
-    this.xBreaks = [];
-    this.yBreaks = [];
-    if (!this.reference) return;
-    const pairs = this._lastRows
-      .map(r => [r.value, this.reference.values.get(r.geo_id)])
-      .filter(([x, y]) => x != null && !isNaN(x) && y != null && !isNaN(y));
-    this.xBreaks = quantileBreaks(pairs.map(p => p[0]), 3);
-    this.yBreaks = quantileBreaks(pairs.map(p => p[1]), 3);
-    this._bivariatePairs = pairs.length;
-    this._bivariateSummary = this._summarizeBivariate();
-  }
-
-  // The numbers behind the bivariate map, over the places with both values:
-  // how many there are, Pearson r and Spearman rho (TsMath, tsanalysis.js),
-  // how many fall in each of the 9 classes, how many sit in the same third of
-  // both variables, and the names (highest target first) in three corners.
-  _summarizeBivariate() {
-    const ref = this.reference;
-    const places = this._lastRows
-      .map(r => ({ name: r.geo_name || r.geo_id, x: r.value, y: ref.values.get(r.geo_id) }))
-      .filter(p => p.x != null && !isNaN(p.x) && p.y != null && !isNaN(p.y));
-    if (!places.length) return null;
-    const counts = [[0, 0, 0], [0, 0, 0], [0, 0, 0]]; // [reference class][target class]
-    const corner = { both: [], target: [], reference: [] };
-    places.forEach(p => {
-      const cx = tertileClass(p.x, this.xBreaks), cy = tertileClass(p.y, this.yBreaks);
-      counts[cy][cx]++;
-      if (cx === 2 && cy === 2) corner.both.push(p);
-      else if (cx === 2 && cy === 0) corner.target.push(p);
-      else if (cx === 0 && cy === 2) corner.reference.push(p);
-    });
-    corner.both.sort((a, b) => b.x - a.x);
-    corner.target.sort((a, b) => b.x - a.x);
-    corner.reference.sort((a, b) => b.y - a.y);
-    const xs = places.map(p => p.x), ys = places.map(p => p.y);
-    return {
-      n: places.length,
-      pearson: TsMath.pearson(xs, ys),
-      spearman: TsMath.pearson(TsMath.ranks(xs), TsMath.ranks(ys)),
-      counts,
-      same: counts[0][0] + counts[1][1] + counts[2][2],
-      corner,
-    };
-  }
-
-  _bivariateSummaryHtml() {
-    const s = this._bivariateSummary;
-    if (!s) return "";
-    const esc = escapeHtml;
-    const row = (label, value, title = "") =>
-      `<div class="bv-srow"${title ? ` title="${esc(title)}"` : ""}><span>${esc(label)}</span><span>${value}</span></div>`;
-    const pct = (k) => `${k} <span class="bv-dim">(${Math.round(100 * k / s.n)}%)</span>`;
-    const f = (v) => (v == null ? "–" : v.toFixed(2));
-    let html = `<div class="bv-summary"><div class="bv-stitle">${esc(t("bv_summary"))}</div>`;
-    html += row(t("bv_s_places"), s.n);
-    html += row(t("bv_s_corr"), `r ${f(s.pearson)} · ρ ${f(s.spearman)}`, t("bv_s_corr_t"));
-    if (s.spearman != null) {
-      const a = Math.abs(s.spearman);
-      const text = a < 0.1 ? t("bv_s_none")
-        : t("bv_s_relation")
-          .replace("{strength}", t(a < 0.3 ? "bv_s_weak" : a < 0.5 ? "bv_s_moderate" : "bv_s_strong"))
-          .replace("{direction}", t(s.spearman > 0 ? "bv_s_positive" : "bv_s_negative"));
-      html += `<div class="bv-sread">${esc(text)}</div>`;
-    }
-    html += row(t("bv_s_same"), pct(s.same), t("bv_s_same_t"));
-    const names = (list) => {
-      if (!list.length) return "";
-      const shown = list.slice(0, 3).map(p => p.name).join(", ");
-      return `<div class="bv-snames" title="${esc(list.map(p => p.name).join(", "))}">${esc(shown)}${list.length > 3 ? ` +${list.length - 3}` : ""}</div>`;
-    };
-    html += row(t("bv_corner_both"), pct(s.corner.both.length)) + names(s.corner.both);
-    html += row(t("bv_s_target_only"), pct(s.corner.target.length)) + names(s.corner.target);
-    html += row(t("bv_s_ref_only"), pct(s.corner.reference.length)) + names(s.corner.reference);
-    return html + "</div>";
-  }
-
   // Recompute breaks/legend from the last rendered data and force
   // OpenLayers to re-invoke styleFeature() for every existing feature -
   // classification method/class count/color controls only change how
@@ -941,59 +905,49 @@ class ChoroplethMap {
     return decimalsForMagnitude(maxVal);
   }
 
-  // 3x3 key, high reference on top, high target on the right. No value
-  // ranges in the key: the axes say which variable grows where, the corners
-  // name the four extreme cases, each cell shows how many places are in its
-  // class and its title (and the map tooltip) names the class; the values
-  // are in the tooltip. Under the key, the analysis summary
-  // (_bivariateSummaryHtml).
-  _renderBivariateLegend(metricLabel) {
+  // The circles' key: three nested circles (the largest value shown, about a third and a tenth of
+  // it), the places without a reference value, and how the two variables go together across the
+  // units that have both (Pearson r and Spearman rho, TsMath in tsanalysis.js).
+  _circleLegendHtml() {
+    if (!this.refCircles || !this.reference) return "";
+    const esc = escapeHtml;
     const ref = this.reference;
-    const missing = this._lastRows.filter(r => r.value == null || ref.values.get(r.geo_id) == null).length;
-    const counts = this._bivariateSummary ? this._bivariateSummary.counts : null;
-    let cells = "";
-    for (let y = 2; y >= 0; y--) {
-      for (let x = 0; x <= 2; x++) {
-        const n = counts ? counts[y][x] : "";
-        const title = this._bivariateClassText(x, y) + (counts ? ` (${n})` : "");
-        cells += `<span class="bv-cell${x + y >= 3 ? " bv-dark" : ""}" style="background:${BIVARIATE_COLORS[y][x]}" title="${escapeHtml(title)}">${n}</span>`;
-      }
+    const missing = this._lastRows.filter(r => ref.values.get(r.geo_id) == null).length;
+    let key = "";
+    if (this._circleMax > 0) {
+      const R = REF_CIRCLE_MAX_RADIUS;
+      const vals = [this._circleMax, roundSignificant(this._circleMax / 3), roundSignificant(this._circleMax / 10)];
+      const h = 2 * R + 12; // room above the largest circle for its label
+      const circles = vals.map(v => {
+        const r = Math.max(REF_CIRCLE_MIN_RADIUS, R * Math.sqrt(v / this._circleMax));
+        const cy = h - 2 - r;
+        return `<circle cx="${R + 2}" cy="${cy}" r="${r}" fill="${REFERENCE_COLOR}33" stroke="${REFERENCE_COLOR}" stroke-width="1"/>` +
+          `<line x1="${R + 2}" y1="${cy - r}" x2="${2 * R + 10}" y2="${cy - r}" stroke="${REFERENCE_COLOR}" stroke-width="0.6" stroke-dasharray="2 2"/>` +
+          `<text x="${2 * R + 12}" y="${cy - r + 3}" font-size="10" fill="currentColor">${esc(formatMetricValue(v))}</text>`;
+      }).join("");
+      key = `<svg class="ref-circle-key" width="${2 * R + 90}" height="${h}" aria-hidden="true">${circles}</svg>`;
     }
-    const flat = (b) => b.length && b.every(v => v === b[0]);
-    let notes = "";
-    if (!this._bivariatePairs) {
-      notes += `<div class="bv-note">${escapeHtml(t("bv_no_pairs"))}</div>`;
-    } else if (flat(this.yBreaks)) {
-      notes += `<div class="bv-note">${escapeHtml(t("bv_flat_reference"))}</div>`;
+    const both = this._lastRows
+      .map(r => [r.value, ref.values.get(r.geo_id)])
+      .filter(([x, y]) => x != null && !isNaN(x) && y != null && !isNaN(y));
+    let corr = "";
+    if (both.length >= 3 && typeof TsMath !== "undefined") {
+      const xs = both.map(p => p[0]), ys = both.map(p => p[1]);
+      const r = TsMath.pearson(xs, ys), rho = TsMath.pearson(TsMath.ranks(xs), TsMath.ranks(ys));
+      const f = (v) => (v == null ? "–" : v.toFixed(2));
+      corr = `<div class="legend-note" title="${esc(t("refc_corr_t"))}">${esc(t("refc_corr"))}: r ${f(r)} · ρ ${f(rho)} (${both.length})</div>`;
     }
-    this.legendEl.innerHTML = `
-      <div class="legend-title">${escapeHtml(metricLabel)} × ${escapeHtml(ref.label)}</div>
-      ${this._periodHtml()}
-      <div class="bv-legend">
-        <span class="bv-axis-y" style="color:${BIVARIATE_Y_COLOR}">${escapeHtml(ref.label)} &rarr;</span>
-        <div class="bv-key">
-          <span class="bv-corner bv-tl">${escapeHtml(t("bv_corner_ref_only"))}</span>
-          <span class="bv-corner bv-tr">${escapeHtml(t("bv_corner_both"))}</span>
-          <div class="bv-grid">${cells}</div>
-          <span class="bv-corner bv-bl">${escapeHtml(t("bv_corner_neither"))}</span>
-          <span class="bv-corner bv-br">${escapeHtml(t("bv_corner_target_only"))}</span>
-        </div>
-      </div>
-      <div class="bv-axis-x" style="color:${BIVARIATE_X_COLOR}">${escapeHtml(metricLabel)} &rarr;</div>
-      <div class="bv-note">${escapeHtml(t("bv_tertiles"))}</div>
-      ${missing ? `<div class="legend-row"><span class="legend-swatch" style="background:${NO_DATA_COLOR}"></span><span>${escapeHtml(t("bv_missing"))} (${missing})</span></div>` : ""}
-      ${notes}
-      ${this._bivariateSummaryHtml()}`;
+    return `<div class="ref-circle-legend">
+      <div class="legend-title" style="color:${REFERENCE_COLOR}">&#9679; ${esc(ref.label)}</div>
+      ${key}
+      ${missing ? `<div class="legend-note legend-note-dim">${esc(t("refc_missing"))} (${missing})</div>` : ""}
+      ${corr}</div>`;
   }
 
   renderLegend(metricLabel) {
     if (!this.legendEl) return;
     if (this.analysis) {
       this.legendEl.innerHTML = this.analysis.legend();
-      return;
-    }
-    if (this.reference) {
-      this._renderBivariateLegend(metricLabel);
       return;
     }
     let html = `<div class="legend-title">${metricLabel}</div>` + this._periodHtml() + this._legendNoteHtml();
@@ -1018,10 +972,10 @@ class ChoroplethMap {
         <span>${fmt(this.breaks[0])}</span>
       </div>`;
       html += `<div class="legend-row">
-        <span class="legend-swatch" style="background:#cccccc"></span>
+        <span class="legend-swatch" style="background:${NO_DATA_COLOR}"></span>
         <span>${t("map_no_data")}</span>
       </div>`;
-      this.legendEl.innerHTML = html;
+      this.legendEl.innerHTML = html + this._circleLegendHtml();
       return;
     }
     let prev = 0;
@@ -1042,9 +996,9 @@ class ChoroplethMap {
       prev = upper;
     });
     html += `<div class="legend-row">
-      <span class="legend-swatch" style="background:#cccccc"></span>
+      <span class="legend-swatch" style="background:${NO_DATA_COLOR}"></span>
       <span>${t("map_no_data")}</span>
     </div>`;
-    this.legendEl.innerHTML = html;
+    this.legendEl.innerHTML = html + this._circleLegendHtml();
   }
 }

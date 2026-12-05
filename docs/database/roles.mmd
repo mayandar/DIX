@@ -1,0 +1,23 @@
+flowchart LR
+    subgraph roles
+        svc[dix_service]
+        geo_r[dix_geo]; ref_r[dix_ref]; dmg_r[dix_dmg]; rpt_r[dix_rpt]; dsm_r[dix_dsm]; etl_r[dix_etl]
+        reader[rpt_reader]
+    end
+    geo_r & ref_r & dmg_r & rpt_r & dsm_r -. member of .-> svc
+    rpt_r -. member of .-> reader
+    etl_r -. member of .-> dmg_r
+
+    geo_r ==>|ALL| GEO[(geo)]
+    ref_r ==>|ALL| REF[(ref)]
+    dmg_r ==>|ALL + owns matviews| DMG[(dmg)]
+    rpt_r ==>|ALL| RPT[(rpt)]
+    dsm_r ==>|ALL| DSM[(dsm)]
+    etl_r ==>|ALL| ETL[(etl)]
+    etl_r ==>|SELECT INSERT UPDATE: region, layers, layer_data| GEO
+
+    ref_r -->|SELECT| GEO
+    dmg_r -->|SELECT| GEO
+    dsm_r -->|SELECT| GEO
+    reader -->|SELECT| GEO & REF & DMG & DSM
+    svc -->|USAGE; api_keys SELECT, UPDATE last_used_at| SYS[(sys)]

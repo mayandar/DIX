@@ -1,0 +1,66 @@
+erDiagram
+    reports ||--o{ rpsections : "rep_id (cascade)"
+    reports ||--o{ rpcitations : "rep_id (cascade)"
+    reports ||--o{ rp_report_regions : "rep_id (cascade)"
+    geo_region ||--o{ rp_report_regions : "region_id"
+    rpsections ||--o{ rpqueries : "sct_id (cascade)"
+    rpqueries ||--o{ rpresults : "qry_id (cascade)"
+    rpsections ||--o{ rpscenarios : "sct_id (cascade)"
+    rpscenarios ||--o{ rpscen_details : "sce_id (cascade)"
+    ref_reference ||--o{ rpscen_details : "ref_id"
+    rp_functions ||--o{ rpscen_details : "fnc_id"
+    rp_functions ||--o{ rp_function_inputs : "fnc_id"
+    ref_reference ||--o{ rp_function_inputs : "ref_id"
+    reports ||--o{ rp_analysis_runs : "rep_id (set null)"
+    reports ||--o{ rp_ai_runs : "rep_id (set null)"
+    rpsections ||--o{ rp_ai_runs : "sct_id (set null)"
+    rp_sources ||--o{ rp_source_cache : "src_id (cascade)"
+    reports ||--o{ rp_embeddings : "rep_id (no FK)"
+
+    reports {
+        varchar rep_id PK
+        varchar title
+        varchar author
+        varchar status
+    }
+    rpsections {
+        varchar sct_id PK
+        varchar rep_id FK
+        int order
+        json layout
+    }
+    rpqueries {
+        varchar qry_id PK
+        varchar sct_id FK
+        json query
+    }
+    rpresults {
+        varchar res_id PK
+        varchar qry_id FK
+        json style
+    }
+    rpscenarios {
+        varchar sce_id PK
+        varchar sct_id FK
+    }
+    rpscen_details {
+        varchar scd_id PK
+        varchar sce_id FK
+        varchar ref_id FK
+        varchar fnc_id FK
+        json links
+    }
+    rp_functions {
+        varchar fnc_id PK
+        json formula
+    }
+    rp_calculators {
+        varchar calc_id PK
+        jsonb steps "fnc_id per step (no FK)"
+    }
+    rp_embeddings {
+        bigint emb_id PK
+        varchar object_type UK
+        varchar object_id UK
+        tsvector tsv
+    }

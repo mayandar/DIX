@@ -1,0 +1,45 @@
+flowchart TB
+    subgraph GEO[geo - Geography]
+        region[region]
+        layers[layers]
+        layer_data[layer_data<br/>guuid tree + geom]
+    end
+    subgraph REF[ref - Reference]
+        reference[reference]
+        ref_items[ref_items<br/>value per unit x year]
+        ref_series[ref_series<br/>value per unit x period]
+    end
+    subgraph DMG[dmg - Damages]
+        records[records]
+        facts[human / damages / disruptions]
+        georecord[georecord]
+        groups[groups = HIPs]
+        events[events]
+        mv[[record_impacts / record_dsi]]
+    end
+    subgraph DSM[dsm - Dasymetric]
+        grids[grids] --- grid_cells[grid_cells<br/>H3 x unit x class ha]
+        dlayers[layers]
+    end
+    subgraph RPT[rpt - Reports]
+        reports[reports > sections > queries / scenarios]
+        functions[rp_functions]
+    end
+    subgraph ETL[etl - DIX_ETL]
+        etl_regions[regions / delta_ids / runs]
+    end
+
+    region --> layers --> layer_data
+    layer_data --> ref_items & ref_series & georecord
+    reference --> ref_items & ref_series
+    records --> facts & georecord
+    records --> groups
+    groups --> events
+    records --> mv
+    region --> records
+    region --> grids
+    grid_cells -. geo_id prefix .-> layer_data
+    reports --> reference
+    reports --> functions
+    region --> etl_regions
+    etl_regions -. writes .-> records & layer_data

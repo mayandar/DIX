@@ -35,6 +35,10 @@ const SERVICES: &[(&str, &str, &str)] = &[
 struct Dash {
     peers: Vec<(&'static str, Option<String>)>,
     http: reqwest::Client,
+    /// the installation's name, "<DIX_INSTANCE>-dix" (e.g. my-dix)
+    instance: String,
+    /// the project title shown next to the logo (DIX_TITLE, default DIX)
+    title: String,
 }
 
 impl Dash {
@@ -65,6 +69,11 @@ async fn health(State(d): S) -> Response {
     }
     let ok = out.values().all(|v| v == "ok");
     axum::Json(json!({"service": "dash", "status": if ok { "ok" } else { "degraded" }, "peers": out})).into_response()
+}
+
+/// The project title (next to the logo of the page) and the installation's name (in its settings menu).
+async fn instance(State(d): S) -> Response {
+    axum::Json(json!({"name": d.instance, "title": d.title})).into_response()
 }
 
 async fn forward(d: &Dash, key: &str, path: &str, method: Method, uri: &Uri, headers: &HeaderMap, body: Bytes) -> Response {
@@ -154,7 +163,8 @@ async fn main() -> anyhow::Result<()> {
         .connect_timeout(Duration::from_secs(5))
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
-    let dash = Arc::new(Dash { peers, http });
+    let title = settings.get("DIX_TITLE").unwrap_or_else(|| "DIX".into());
+    let dash = Arc::new(Dash { peers, http, instance: settings.install_name(), title });
     let dir = ui_dir(&settings);
     if !dir.join("index.html").exists() {
         tracing::warn!("dashboard files not found in {} (DASH_UI_DIR)", dir.display());
@@ -164,7 +174,7 @@ async fn main() -> anyhow::Result<()> {
     let ui = Router::new()
         .fallback_service(ServeDir::new(&dir).append_index_html_on_directories(true))
         .layer(axum::middleware::map_response(static_headers));
-    let mut app = Router::new().route("/health", get(health));
+    let mut app = Router::new().route("/health", get(health)).route("/instance", get(instance));
     for (key, _, _) in SERVICES {
         app = app.route(&format!("/{key}/{{*path}}"), proxy(key));
     }

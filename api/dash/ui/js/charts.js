@@ -71,10 +71,12 @@ class ChartsPanel {
     // kept so the spatial analysis (spatial.js) can take the canvas and give it back
     this.geoInput = [rows, metricLabel, titlePrefix, reference];
     if (typeof SpAnalysis !== "undefined" && SpAnalysis.drawChart(this, metricLabel)) return;
-    const labels = rows.map(r => r.label);
+    // with a geographic level, the last bar holds what is recorded at a coarser level (not_disaggregated:
+    // the country, a department when municipalities are asked): darker than "Other", never ranked
+    const labels = rows.map(r => r.not_disaggregated ? t("geo_not_disaggregated") : r.label);
     const data = rows.map(r => r.value);
     const palette = this._palette(labels.length);
-    const colors = labels.map((l, i) => l === "Other" ? "#999999" : palette[i]);
+    const colors = rows.map((r, i) => r.not_disaggregated ? "#5c6670" : r.label === "Other" ? "#999999" : palette[i]);
     const datasets = [{ label: metricLabel, data, backgroundColor: colors, yAxisID: "y" }];
     if (reference) datasets.push(this._referenceDataset(reference.label, reference.values, false));
 
@@ -118,17 +120,35 @@ class ChartsPanel {
     // kept so the multi-hazard analysis (multihazard.js) can take the card and give it back
     this.hazInput = [rows, metricLabel];
     if (typeof MhAnalysis !== "undefined" && MhAnalysis.onChart(metricLabel)) return;
-    const agg = {};
+    // hips_name is the HIPS path ("Type/Cluster/Specific Hazard"): a slice is named by the hazard's
+    // own name, as in the query panel's hazard tree (a name may hold a "/" itself: "Power Outage/ or
+    // Blackout"); the full path stays in the tooltip; largest first
+    const agg = new Map();
     rows.forEach(r => {
-      agg[r.hips_name] = (agg[r.hips_name] || 0) + (r.value || 0);
+      const key = r.hips_id || r.hips_name || "";
+      const s = agg.get(key) || { path: r.hips_name || "", id: r.hips_id, value: 0 };
+      s.value += r.value || 0;
+      agg.set(key, s);
     });
-    const labels = Object.keys(agg);
-    const data = Object.values(agg);
+    const tree = typeof hipsTreeControl !== "undefined" && hipsTreeControl ? hipsTreeControl.nodes : [];
+    const treeLabel = (nodes, id) => {
+      for (const n of nodes || []) {
+        if (n.id === id) return n.label;
+        const found = treeLabel(n.children, id);
+        if (found) return found;
+      }
+      return null;
+    };
+    const ownName = (s) => (s.id && treeLabel(tree, s.id))
+      || (typeof shortHipsName === "function" ? shortHipsName(s.path) : s.path) || s.path;
+    const slices = [...agg.values()].map(s => ({ ...s, name: ownName(s) })).sort((a, b) => b.value - a.value);
+    const labels = slices.map(s => s.name);
+    const data = slices.map(s => s.value);
     const palette = this._palette(labels.length);
 
     this._makeOrUpdate("chartByHazard", {
       type: "pie",
-      data: { labels, datasets: [{ data, backgroundColor: palette }] },
+      data: { labels, datasets: [{ data, backgroundColor: palette, hipsPaths: slices.map(s => s.path) }] },
       options: {
         responsive: true,
         // Fill whatever height .chart-card actually has (see style.css)
@@ -140,7 +160,11 @@ class ChartsPanel {
         // whatever aspect ratio they picked up at first render stuck
         // even as the actual available width changed.
         maintainAspectRatio: false,
-        plugins: { legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } }, title: { display: true, text: `${t("chart_by_hazard")} - ${metricLabel}` } },
+        plugins: {
+          legend: { position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } },
+          title: { display: true, text: `${t("chart_by_hazard")} - ${metricLabel}` },
+          tooltip: { callbacks: { title: (items) => items.length ? (items[0].dataset.hipsPaths || [])[items[0].dataIndex] || items[0].label : "" } },
+        },
       },
       plugins: [{ id: "mhaIcon", afterRender: (chart) => this._placeTitleIcon(chart, "mhaOpenBtn") }],
     });
@@ -268,7 +292,7 @@ class ChartsPanel {
       case "upper": return { ...base, borderWidth: 0, pointRadius: 0, tension: 0, fill: "-1", backgroundColor: this._alpha(color, 0.18) };
       // what the reference explains (regression): a dash-dot line in the reference's hue
       case "reffit": {
-        const hue = typeof BIVARIATE_Y_COLOR !== "undefined" ? BIVARIATE_Y_COLOR : "#64acbe";
+        const hue = typeof REFERENCE_COLOR !== "undefined" ? REFERENCE_COLOR : "#2f7fa8";
         return { ...base, borderDash: [9, 3, 2, 3], borderWidth: 2, pointRadius: 0, tension: 0, spanGaps: true, borderColor: hue, backgroundColor: hue };
       }
       case "anomaly": return { ...base, showLine: false, pointRadius: 6, pointHoverRadius: 8, pointStyle: "triangle", borderColor: "#b3382c", backgroundColor: "#b3382c" };
@@ -318,10 +342,10 @@ class ChartsPanel {
     Object.values(this.charts).forEach(c => c.resize());
   }
 
-  // The reference's hue is the bivariate map's (BIVARIATE_Y_COLOR, map.js), so
+  // The reference's hue is the map's reference circles' (REFERENCE_COLOR, map.js), so
   // the second variable reads the same in the map and the charts.
   _referenceDataset(label, values, asLine) {
-    const color = typeof BIVARIATE_Y_COLOR !== "undefined" ? BIVARIATE_Y_COLOR : "#64acbe";
+    const color = typeof REFERENCE_COLOR !== "undefined" ? REFERENCE_COLOR : "#2f7fa8";
     return {
       type: "line", label, data: values, yAxisID: "y1", order: -1,
       borderColor: color, backgroundColor: color,
@@ -332,7 +356,7 @@ class ChartsPanel {
   }
 
   _referenceAxis(title) {
-    const color = typeof BIVARIATE_Y_COLOR !== "undefined" ? BIVARIATE_Y_COLOR : "#64acbe";
+    const color = typeof REFERENCE_COLOR !== "undefined" ? REFERENCE_COLOR : "#2f7fa8";
     return {
       position: "right", beginAtZero: true,
       grid: { drawOnChartArea: false },

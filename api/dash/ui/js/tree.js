@@ -5,19 +5,31 @@
 
 /**
  * Renders a checkbox tree into `container` from a nested node structure:
- * [{id, label, parent_id, children: [...] }, ...]
+ * [{id, label, parent_id, extra, children: [...] }, ...]
  *
  * onChange(selectedIds: string[]) fires whenever the checked set changes.
  * Checking a parent auto-checks all descendants; a parent shows
  * indeterminate state if only some descendants are checked.
+ *
+ * options:
+ *   independent - every node is checked on its own (no cascade to descendants, no
+ *                 indeterminate parents): the human effects, where a headline and its
+ *                 disaggregations count the same people.
+ *   conflicts(node) - ids to uncheck when `node` is checked.
+ * A node with extra.group has no checkbox (a heading); extra.collapsed starts it folded.
+ * setAvailable(fn) greys out the nodes fn(node) says have no results (still clickable
+ * when checked, so a selection can always be taken back).
  */
 class TreeControl {
-  constructor(container, nodes, onChange) {
+  constructor(container, nodes, onChange, options = {}) {
     this.container = container;
     this.nodes = nodes;
     this.onChange = onChange;
+    this.options = options;
     this.checked = new Set();
     this.checkboxes = new Map(); // id -> input element
+    this.rows = new Map(); // id -> {row, node}
+    this.available = null;
     this.render();
   }
 
@@ -50,9 +62,28 @@ class TreeControl {
   render() {
     this.container.innerHTML = "";
     this.checkboxes = new Map();
+    this.rows = new Map();
     const root = document.createElement("ul");
     this.nodes.forEach(n => root.appendChild(this.renderNode(n)));
     this.container.appendChild(root);
+    this.applyAvailable();
+  }
+
+  /** fn(node) -> false for a node with no results with the rest of the query; null: all available. */
+  setAvailable(fn) {
+    this.available = fn;
+    this.applyAvailable();
+  }
+
+  applyAvailable() {
+    const title = typeof t === "function" ? t("option_empty") : "No results with the rest of the query";
+    this.rows.forEach(({ row, node }, id) => {
+      const empty = !!this.available && !this.available(node);
+      row.classList.toggle("tree-node--empty", empty);
+      row.title = empty ? title : "";
+      const cb = this.checkboxes.get(id);
+      if (cb) cb.disabled = empty && !cb.checked && !cb.indeterminate;
+    });
   }
 
   renderNode(node) {
@@ -67,16 +98,23 @@ class TreeControl {
     toggle.textContent = hasChildren ? "▾" : "•";
     row.appendChild(toggle);
 
+    const isGroup = !!(node.extra && node.extra.group);
     const checkbox = document.createElement("input");
     checkbox.type = "checkbox";
     checkbox.className = "tree-checkbox";
     checkbox.dataset.id = node.id;
-    this.checkboxes.set(node.id, checkbox);
-    row.appendChild(checkbox);
+    if (!isGroup) {
+      this.checkboxes.set(node.id, checkbox);
+      row.appendChild(checkbox);
+    } else {
+      row.classList.add("tree-node--group");
+    }
+    this.rows.set(node.id, { row, node });
 
     const label = document.createElement("span");
     label.className = "tree-label";
     label.textContent = node.label;
+    if (node.extra && node.extra.full && node.extra.full !== node.label) label.title = node.extra.full;
     row.appendChild(label);
 
     li.appendChild(row);
@@ -90,19 +128,36 @@ class TreeControl {
       childrenWrap.appendChild(ul);
       li.appendChild(childrenWrap);
 
-      toggle.addEventListener("click", () => {
+      const fold = () => {
         childrenWrap.classList.toggle("collapsed");
         toggle.textContent = childrenWrap.classList.contains("collapsed") ? "▸" : "▾";
-      });
+      };
+      if (node.extra && node.extra.collapsed && !this.hasCheckedBelow(node)) fold();
+      toggle.addEventListener("click", fold);
+      if (isGroup) label.addEventListener("click", fold);
     }
+    if (isGroup) return li;
 
     checkbox.addEventListener("change", () => {
-      this.setCheckedRecursive(node, checkbox.checked);
+      if (this.options.independent) {
+        if (checkbox.checked) this.checked.add(node.id); else this.checked.delete(node.id);
+      } else {
+        this.setCheckedRecursive(node, checkbox.checked);
+      }
+      if (checkbox.checked && this.options.conflicts) {
+        this.options.conflicts(node).forEach(id => {
+          this.checked.delete(id);
+          const cb = this.checkboxes.get(id);
+          if (cb) cb.checked = false;
+        });
+      }
       this.updateAncestors(node);
+      this.applyAvailable();
       this.onChange(this.getSelectedIds());
     });
 
     label.addEventListener("click", () => {
+      if (checkbox.disabled) return;
       checkbox.checked = !checkbox.checked;
       checkbox.dispatchEvent(new Event("change"));
     });
@@ -137,13 +192,17 @@ class TreeControl {
 
   setCheckedRecursive(node, isChecked) {
     const cb = this.checkboxes.get(node.id);
-    cb.checked = isChecked;
-    cb.indeterminate = false;
+    if (cb) { cb.checked = isChecked; cb.indeterminate = false; }
     if (isChecked) this.checked.add(node.id); else this.checked.delete(node.id);
     (node.children || []).forEach(c => this.setCheckedRecursive(c, isChecked));
   }
 
+  hasCheckedBelow(node) {
+    return (node.children || []).some(c => this.checked.has(c.id) || this.hasCheckedBelow(c));
+  }
+
   updateAncestors(node) {
+    if (this.options.independent) return; // nodes stand alone
     // Recompute parent states by walking the whole tree (simple + correct)
     const computeState = (n) => {
       if (!n.children || n.children.length === 0) {

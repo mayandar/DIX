@@ -12,13 +12,13 @@
 // in the middle of the screen.
 const TUTORIAL_STEPS = [
   { ch: "areas", key: "welcome" },
-  { ch: "areas", key: "targets", anchor: "#targetList" },
+  { ch: "areas", key: "targets", anchor: "#targetSelect" },
   { ch: "areas", key: "hazards", anchor: "#hipsTree", parent: true },
   { ch: "areas", key: "geography", anchor: "#geoTree", parent: true },
-  { ch: "areas", key: "dates", anchor: ["#dateFromInput", "#resetFiltersBtn"], parents: true },
+  { ch: "areas", key: "dates", anchor: ["#dateSlider", "#resetFiltersBtn"], parents: true },
   { ch: "areas", key: "totals", anchor: ["#hazardLevelSelect", "#temporalBucketSelect"], parents: true },
   // { ch: "areas", key: "ai", anchor: "#aiPromptInput", parent: true },  // AI Prompt hidden (index.html)
-  { ch: "areas", key: "reference", anchor: "#refVariableSelect", parent: true },
+  { ch: "areas", key: "reference", anchor: "#refMenuBtn" },
   { ch: "areas", key: "settings", anchor: "#setupMenuBtn" },
   { ch: "areas", key: "map", anchor: "#map" },
   { ch: "areas", key: "classes", anchor: "#mapControls" },
@@ -86,7 +86,7 @@ const TUTORIAL_TEXT = {
       (dates as YYYY-MM-DD). Leave them empty to use all dates.</p>
       <p><b>Reset</b> clears every choice and goes back to the start.</p>`],
     totals: ["5. How to group the totals (Totalization)", `<p>Decide how the results are broken down:</p><ul>
-      <li><b>HIPS</b>: by hazard: broad type, cluster or specific hazard.</li>
+      <li><b>Hazards</b>: by hazard: broad type, cluster or specific hazard.</li>
       <li><b>Geographic levels</b>: by country, province, municipality…</li>
       <li><b>Temporality</b>: by year, month or day, or by <i>season</i>: for example "Monthly" puts all
         the Januaries together, to see in which months disasters hit hardest.</li></ul>
@@ -95,11 +95,12 @@ const TUTORIAL_TEXT = {
       <i>"deaths from floods since 2015 by province"</i>, and press Enter.</p>
       <p>The answer opens in a panel. It can also set up the dashboard for you, so you can keep exploring
       from there.</p>`],
-    reference: ["6. Compare with another figure (Reference)", `<p>Add a second variable that does not come from
-      the disaster records: population, minimum wage… and its year.</p>
-      <p>The map then shows both at once (two-colour map) and the graphs add it on a second axis.
-      It helps to judge damages <b>in proportion</b>: many deaths in a big city is not the same as in a small
-      village.</p>`],
+    reference: ["6. Compare with another figure (Reference)", `<p>The chart-and-line button left of the "?" adds a
+      second variable that does not come from the disaster records: population, minimum wage… and its year.</p>
+      <p>The graphs add it on a second axis. When it has values below the country level, the map can be
+      <b>multivariate</b>: the colours stay the damage, and a circle in each place, bigger for a larger value,
+      shows the reference. It helps to judge damages <b>in proportion</b>: many deaths in a big city is not the
+      same as in a small village.</p>`],
     settings: ["7. Settings", `<p>The gear holds: <b>Login</b> (for protected data), <b>Regions</b>
       (the countries analysed; several can be analysed together), <b>Language</b> and day/night
       <b>Theme</b>.</p>`],
@@ -296,7 +297,7 @@ const TUTORIAL_TEXT = {
       (fechas como AAAA-MM-DD). Vacías, se usan todas las fechas.</p>
       <p><b>Restablecer</b> borra todas las elecciones y vuelve al inicio.</p>`],
     totals: ["5. Cómo agrupar los totales (Totalización)", `<p>Decida cómo se desglosan los resultados:</p><ul>
-      <li><b>HIPS</b>: por amenaza: tipo general, grupo o amenaza específica.</li>
+      <li><b>Amenazas</b>: por amenaza: tipo general, grupo o amenaza específica.</li>
       <li><b>Niveles geográficos</b>: por país, departamento, municipio…</li>
       <li><b>Temporalidad</b>: por año, mes o día, o por <i>estación</i>: por ejemplo "Mensual" junta todos
         los eneros, para ver en qué meses golpean más los desastres.</li></ul>
@@ -305,11 +306,12 @@ const TUTORIAL_TEXT = {
       ejemplo <i>"muertes por inundaciones desde 2015 por departamento"</i>, y presione Enter.</p>
       <p>La respuesta se abre en un panel. También puede dejar el tablero listo para seguir explorando
       desde ahí.</p>`],
-    reference: ["6. Comparar con otra cifra (Referencia)", `<p>Agrega una segunda variable que no viene de los
-      registros de desastres: población, salario mínimo… y su año.</p>
-      <p>El mapa muestra entonces las dos a la vez (mapa de dos colores) y los gráficos la añaden en un
-      segundo eje. Sirve para juzgar los daños <b>en proporción</b>: muchas muertes en una gran ciudad no
-      es lo mismo que en un pueblo.</p>`],
+    reference: ["6. Comparar con otra cifra (Referencia)", `<p>El botón de barras y línea a la izquierda del "?"
+      agrega una segunda variable que no viene de los registros de desastres: población, salario mínimo… y su año.</p>
+      <p>Los gráficos la añaden en un segundo eje. Si tiene valores por debajo del nivel nacional, el mapa puede
+      ser <b>multivariado</b>: los colores siguen siendo el daño y un círculo en cada lugar, más grande para un
+      valor mayor, muestra la referencia. Sirve para juzgar los daños <b>en proporción</b>: muchas muertes en una
+      gran ciudad no es lo mismo que en un pueblo.</p>`],
     settings: ["7. Configuración", `<p>El engranaje contiene: <b>Ingresar</b> (para datos protegidos),
       <b>Regiones</b> (los países analizados; se pueden analizar varios juntos), <b>Idioma</b> y
       <b>Tema</b> día/noche.</p>`],

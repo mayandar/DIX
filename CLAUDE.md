@@ -8,7 +8,7 @@ Dasymetric 9005) over one PostgreSQL/PostGIS database, plus the dashboard (`dix-
 frontend, proxying the five) and DIX_ETL (`dix-etl` CLI, schema `etl`; Copyright UNDRR, version 5.0.0),
 uv workspace, Python 3.12+. All GPL-3.0-or-later, designed by Mario Yandar. See README.md.
 
-**Continuing work? Read `docs/HANDOFF.md` first** - decisions, current state, local
+**Continuing work? Read `docs/HANDOFF.md` first** (database diagrams and data dictionary: `docs/DATABASE.md`) - decisions, current state, local
 environment (my-dix database, my-dix-verify test copy) and the ordered next steps.
 DIX_4 source for porting: `C:\Users\mayan\DEVEL\DIX_4\analytics` (backend/app/routers/*.py,
 frontend/, docs/data-model.md). Do not modify the `DIX` database or DIX_4 code unless the

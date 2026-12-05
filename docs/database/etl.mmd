@@ -1,0 +1,43 @@
+erDiagram
+    geo_region ||--o| regions : "region_id"
+    runs ||--o{ transfer_log : "run_id (set null)"
+    regions ||--o{ delta_ids : "region_id (no FK)"
+    regions ||--o{ runs : "region_id (no FK)"
+    regions ||--o{ geo_aliases : "region_id (no FK)"
+    geo_layer_data ||--o{ geo_aliases : "geo_id (no FK)"
+
+    regions {
+        varchar region_id PK,FK
+        varchar source "DI.net"
+        varchar delta_url
+        bool enabled
+    }
+    delta_ids {
+        varchar region_id PK
+        varchar kind PK
+        varchar local_id PK
+        varchar delta_id
+    }
+    runs {
+        uuid run_id PK
+        varchar command
+        varchar status
+        jsonb stats
+    }
+    transfer_log {
+        bigint log_id PK
+        uuid run_id FK
+        varchar record_id
+    }
+    geo_aliases {
+        varchar region_id PK
+        int level PK
+        varchar code PK
+        varchar geo_id
+    }
+    translations {
+        text src_text PK
+        varchar src_lang PK
+        varchar dest_lang PK
+        text translated
+    }

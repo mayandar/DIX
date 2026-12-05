@@ -1,13 +1,14 @@
 -- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 -- Description: dix clean database structure (no data) - schemas geo, ref,
--- dmg, rpt, etl and sys exactly as migrations 001-012 leave them, without the
+-- dmg, rpt, dsm, etl and sys exactly as migrations 001-022 leave them, without the
 -- DIX_4 compatibility views in `public` and without region-specific views.
 -- Load into an EMPTY database (PostGIS required; pgvector not needed - the
 -- Reports retrieval index rpt.rp_embeddings stores real[] embeddings, migration 005):
 --   createdb -U postgres my-dix
 --   psql -U postgres -d my-dix -v ON_ERROR_STOP=1 -f db/dix_schema.sql
 -- Generated from a migrated database with pg_dump --schema-only; migrations
--- are recorded as applied, so `dix-migrate` continues from 013 onwards.
+-- are recorded as applied, so `dix-migrate` continues from 023 onwards.
+-- Documented in docs/DATABASE.md.
 
 -- ------------------------------------------------------ extensions, roles
 CREATE EXTENSION IF NOT EXISTS postgis;
@@ -15,14 +16,15 @@ CREATE EXTENSION IF NOT EXISTS postgis;
 DO $$
 DECLARE r text;
 BEGIN
-    FOREACH r IN ARRAY ARRAY['dix_service', 'dix_geo', 'dix_ref', 'dix_dmg', 'dix_rpt', 'rpt_reader', 'dix_etl'] LOOP
+    FOREACH r IN ARRAY ARRAY['dix_service', 'dix_geo', 'dix_ref', 'dix_dmg', 'dix_rpt', 'dix_dsm', 'rpt_reader', 'dix_etl'] LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r) THEN
             EXECUTE format('CREATE ROLE %I NOLOGIN', r);
         END IF;
     END LOOP;
 END $$;
-GRANT dix_service TO dix_geo, dix_ref, dix_dmg, dix_rpt;
+GRANT dix_service TO dix_geo, dix_ref, dix_dmg, dix_rpt, dix_dsm;
 GRANT rpt_reader TO dix_rpt;
+GRANT dix_dmg TO dix_etl;
 
 -- ---------------------------------------------------------- structure
 --
@@ -58,6 +60,20 @@ COMMENT ON SCHEMA dmg IS 'dix Damages service: records, impacts, HIPs catalogue'
 
 
 --
+-- Name: dsm; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA dsm;
+
+
+--
+-- Name: SCHEMA dsm; Type: COMMENT; Schema: -; Owner: -
+--
+
+COMMENT ON SCHEMA dsm IS 'dix Dasymetric service: H3 hexagon grids from land cover and the layers that spread values over them';
+
+
+--
 -- Name: etl; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -68,7 +84,7 @@ CREATE SCHEMA etl;
 -- Name: SCHEMA etl; Type: COMMENT; Schema: -; Owner: -
 --
 
-COMMENT ON SCHEMA etl IS 'dix ETL state (dix-etl only): regions, DELTA ids, runs, transfer log, translation cache';
+COMMENT ON SCHEMA etl IS 'dix ETL state (dix-etl only): regions, DELTA ids, runs, transfer log, translation cache, place-code aliases';
 
 
 --
@@ -177,7 +193,7 @@ CREATE TABLE dmg.assets (
     extid character varying,
     code character varying,
     kind character varying DEFAULT 'asset'::character varying NOT NULL,
-    CONSTRAINT assets_kind_check CHECK (((kind)::text = ANY ((ARRAY['asset'::character varying, 'metadata'::character varying, 'money'::character varying, 'indicator'::character varying, 'people'::character varying, 'relief'::character varying, 'response'::character varying])::text[])))
+    CONSTRAINT assets_kind_check CHECK (((kind)::text = ANY (ARRAY[('asset'::character varying)::text, ('metadata'::character varying)::text, ('money'::character varying)::text, ('indicator'::character varying)::text, ('people'::character varying)::text, ('relief'::character varying)::text, ('response'::character varying)::text])))
 );
 
 
@@ -247,40 +263,6 @@ CREATE TABLE dmg.disruptions (
 --
 
 COMMENT ON TABLE dmg.disruptions IS 'number of disruptions';
-
-
---
--- Name: transfer_log; Type: TABLE; Schema: dmg; Owner: -
---
-
-CREATE TABLE dmg.transfer_log (
-    id integer NOT NULL,
-    reg_id character varying NOT NULL,
-    recordid character varying,
-    lastupdate timestamp without time zone,
-    recordnumber integer,
-    log text
-);
-
-
---
--- Name: dts_log_id_seq; Type: SEQUENCE; Schema: dmg; Owner: -
---
-
-CREATE SEQUENCE dmg.dts_log_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: dts_log_id_seq; Type: SEQUENCE OWNED BY; Schema: dmg; Owner: -
---
-
-ALTER SEQUENCE dmg.dts_log_id_seq OWNED BY dmg.transfer_log.id;
 
 
 --
@@ -480,6 +462,50 @@ COMMENT ON TABLE dmg.records IS ':: Disasters Records';
 
 
 --
+-- Name: record_dsi; Type: MATERIALIZED VIEW; Schema: dmg; Owner: -
+--
+
+CREATE MATERIALIZED VIEW dmg.record_dsi AS
+ WITH d AS (
+         SELECT d_1.record_id,
+            sum(d_1.damaged) FILTER (WHERE ((a.sector_id)::text = '0101'::text)) AS affected_crop_area,
+            sum(d_1.destroyed) FILTER (WHERE ((a.sector_id)::text = '0101'::text)) AS crop_failure_area,
+            sum(d_1.destroyed) FILTER (WHERE ((a.sector_id)::text = '0203'::text)) AS collapsed_houses,
+            sum(d_1.damaged) FILTER (WHERE ((a.sector_id)::text = '0203'::text)) AS damaged_houses
+           FROM (dmg.damages d_1
+             JOIN dmg.assets a ON (((a.id)::text = (d_1.asset_id)::text)))
+          WHERE (((a.sector_id)::text = ANY ((ARRAY['0101'::character varying, '0203'::character varying])::text[])) AND ((d_1.total > (0)::double precision) OR (d_1.damaged > (0)::double precision) OR (d_1.destroyed > (0)::double precision)))
+          GROUP BY d_1.record_id
+        ), h AS (
+         SELECT hm.record_id,
+            sum(hm.value) FILTER (WHERE ((hm.humaneff_id)::text = 'b4_tot'::text)) AS affected_population,
+            sum(hm.value) FILTER (WHERE ((hm.humaneff_id)::text = ANY ((ARRAY['a2a_tot'::character varying, 'a3a_tot'::character varying])::text[]))) AS mortality_missing
+           FROM dmg.human hm
+          WHERE ((hm.value > 0) AND ((hm.humaneff_id)::text = ANY ((ARRAY['b4_tot'::character varying, 'a2a_tot'::character varying, 'a3a_tot'::character varying])::text[])))
+          GROUP BY hm.record_id
+        )
+ SELECT r.rec_uuid AS record_id,
+    COALESCE(h.affected_population, (0)::bigint) AS affected_population,
+    COALESCE(h.mortality_missing, (0)::bigint) AS mortality_missing,
+    COALESCE(d.affected_crop_area, (0)::real) AS affected_crop_area,
+    COALESCE(d.crop_failure_area, (0)::real) AS crop_failure_area,
+    COALESCE(d.collapsed_houses, (0)::real) AS collapsed_houses,
+    COALESCE(d.damaged_houses, (0)::real) AS damaged_houses
+   FROM ((dmg.records r
+     LEFT JOIN d ON (((d.record_id)::text = (r.rec_uuid)::text)))
+     LEFT JOIN h ON (((h.record_id)::text = (r.rec_uuid)::text)))
+  WHERE ((d.record_id IS NOT NULL) OR (h.record_id IS NOT NULL))
+  WITH NO DATA;
+
+
+--
+-- Name: MATERIALIZED VIEW record_dsi; Type: COMMENT; Schema: dmg; Owner: -
+--
+
+COMMENT ON MATERIALIZED VIEW dmg.record_dsi IS 'Disaster Severity Index indicators per record (crops 0101, housing 0203, b4_tot, a2a_tot + a3a_tot); REFRESH MATERIALIZED VIEW CONCURRENTLY after imports, with dmg.record_impacts';
+
+
+--
 -- Name: record_impacts; Type: MATERIALIZED VIEW; Schema: dmg; Owner: -
 --
 
@@ -530,7 +556,7 @@ CREATE MATERIALIZED VIEW dmg.record_impacts AS
                         END AS value
                    FROM (v
                      JOIN dmg.humaneff e ON (((e.id)::text !~ '_(adults|children|disabled|elder|female|male|poor)$|='::text)))
-                  WHERE ((v.j ? (e.id)::text) OR ((e.id)::text = ANY ((ARRAY['a2a_tot'::character varying, 'a3a_tot'::character varying, 'b2_tot'::character varying])::text[])))) x
+                  WHERE ((v.j ? (e.id)::text) OR ((e.id)::text = ANY (ARRAY[('a2a_tot'::character varying)::text, ('a3a_tot'::character varying)::text, ('b2_tot'::character varying)::text])))) x
              JOIN dmg.humaneff he ON (((he.id)::text = (x.humaneff_id)::text)))
           WHERE (x.value > (0)::numeric)
           GROUP BY x.rec_uuid
@@ -625,6 +651,108 @@ COMMENT ON TABLE dmg.sectrecord IS 'Sector and Records relation';
 
 
 --
+-- Name: translation; Type: TABLE; Schema: dmg; Owner: -
+--
+
+CREATE TABLE dmg.translation (
+    entity character varying NOT NULL,
+    id character varying NOT NULL,
+    lang character varying NOT NULL,
+    name character varying NOT NULL,
+    description text,
+    CONSTRAINT translation_entity_check CHECK (((entity)::text = ANY ((ARRAY['sector'::character varying, 'asset'::character varying, 'hazard'::character varying])::text[]))),
+    CONSTRAINT translation_lang_check CHECK (((lang)::text ~ '^[a-z]{2,3}(-[A-Za-z0-9]+)?$'::text))
+);
+
+
+--
+-- Name: TABLE translation; Type: COMMENT; Schema: dmg; Owner: -
+--
+
+COMMENT ON TABLE dmg.translation IS 'Names of sectors, assets and hazards (HIPs) in other languages (?lang=xx on the Damages API; the stored name is the fallback)';
+
+
+--
+-- Name: grid_cells; Type: TABLE; Schema: dsm; Owner: -
+--
+
+CREATE TABLE dsm.grid_cells (
+    grid_id character varying NOT NULL,
+    h3 character varying(16) NOT NULL,
+    geo_id character varying NOT NULL,
+    area_ha real NOT NULL,
+    class_ha real[] NOT NULL
+);
+
+
+--
+-- Name: grids; Type: TABLE; Schema: dsm; Owner: -
+--
+
+CREATE TABLE dsm.grids (
+    grid_id character varying NOT NULL,
+    reg_id character varying NOT NULL,
+    src_id character varying NOT NULL,
+    h3_res smallint NOT NULL,
+    cells integer,
+    pieces integer,
+    units integer,
+    area_ha double precision,
+    seconds real,
+    built_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT grids_h3_res_check CHECK (((h3_res >= 0) AND (h3_res <= 15)))
+);
+
+
+--
+-- Name: layers; Type: TABLE; Schema: dsm; Owner: -
+--
+
+CREATE TABLE dsm.layers (
+    layer_id character varying NOT NULL,
+    grid_id character varying NOT NULL,
+    name character varying NOT NULL,
+    description text,
+    preset character varying,
+    weights jsonb NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL
+);
+
+
+--
+-- Name: sources; Type: TABLE; Schema: dsm; Owner: -
+--
+
+CREATE TABLE dsm.sources (
+    src_id character varying NOT NULL,
+    name character varying NOT NULL,
+    path character varying NOT NULL,
+    scheme character varying DEFAULT 'io-lulc'::character varying NOT NULL,
+    year smallint,
+    resolution_m real,
+    bounds double precision[],
+    notes text,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    date_from date,
+    date_to date
+);
+
+
+--
+-- Name: COLUMN sources.date_from; Type: COMMENT; Schema: dsm; Owner: -
+--
+
+COMMENT ON COLUMN dsm.sources.date_from IS 'first day the data covers (NULL: the whole year)';
+
+
+--
+-- Name: COLUMN sources.date_to; Type: COMMENT; Schema: dsm; Owner: -
+--
+
+COMMENT ON COLUMN dsm.sources.date_to IS 'last day the data covers (NULL: the whole year)';
+
+
+--
 -- Name: delta_ids; Type: TABLE; Schema: etl; Owner: -
 --
 
@@ -635,6 +763,27 @@ CREATE TABLE etl.delta_ids (
     delta_id character varying NOT NULL,
     updated_at timestamp with time zone DEFAULT now() NOT NULL
 );
+
+
+--
+-- Name: geo_aliases; Type: TABLE; Schema: etl; Owner: -
+--
+
+CREATE TABLE etl.geo_aliases (
+    region_id character varying NOT NULL,
+    level integer NOT NULL,
+    code character varying NOT NULL,
+    geo_id character varying NOT NULL,
+    note text,
+    CONSTRAINT geo_aliases_level_check CHECK (((level >= 1) AND (level <= 6)))
+);
+
+
+--
+-- Name: TABLE geo_aliases; Type: COMMENT; Schema: etl; Owner: -
+--
+
+COMMENT ON TABLE etl.geo_aliases IS 'DesInventar place codes merged into another unit: datacards resolve to geo_id, geography imports skip the code';
 
 
 --
@@ -667,7 +816,7 @@ CREATE TABLE etl.runs (
     error text,
     started_at timestamp with time zone DEFAULT now() NOT NULL,
     finished_at timestamp with time zone,
-    CONSTRAINT runs_status_check CHECK (((status)::text = ANY ((ARRAY['running'::character varying, 'done'::character varying, 'failed'::character varying])::text[])))
+    CONSTRAINT runs_status_check CHECK (((status)::text = ANY (ARRAY[('running'::character varying)::text, ('done'::character varying)::text, ('failed'::character varying)::text])))
 );
 
 
@@ -880,6 +1029,27 @@ COMMENT ON TABLE ref.ref_regions IS 'Regions a reference applies to; no rows = a
 
 
 --
+-- Name: ref_series; Type: TABLE; Schema: ref; Owner: -
+--
+
+CREATE TABLE ref.ref_series (
+    ref_id character varying NOT NULL,
+    geogra_id character varying NOT NULL,
+    date_ini date NOT NULL,
+    days smallint NOT NULL,
+    value real,
+    CONSTRAINT ref_series_days_check CHECK ((days > 0))
+);
+
+
+--
+-- Name: TABLE ref_series; Type: COMMENT; Schema: ref; Owner: -
+--
+
+COMMENT ON TABLE ref.ref_series IS 'Reference system - values per admin unit and sub-yearly period (date_ini, days)';
+
+
+--
 -- Name: reference; Type: TABLE; Schema: ref; Owner: -
 --
 
@@ -920,6 +1090,26 @@ COMMENT ON COLUMN ref.reference.ext_reference IS 'Connection mode to external re
 --
 
 COMMENT ON COLUMN ref.reference.options IS 'options to show the relations to: Sector, Assets, Human effects or economic damages.';
+
+
+--
+-- Name: translation; Type: TABLE; Schema: ref; Owner: -
+--
+
+CREATE TABLE ref.translation (
+    ref_id character varying NOT NULL,
+    lang character varying NOT NULL,
+    name character varying NOT NULL,
+    description text,
+    CONSTRAINT translation_lang_check CHECK (((lang)::text ~ '^[a-z]{2,3}(-[A-Za-z0-9]+)?$'::text))
+);
+
+
+--
+-- Name: TABLE translation; Type: COMMENT; Schema: ref; Owner: -
+--
+
+COMMENT ON TABLE ref.translation IS 'Names of references in other languages (?lang=xx on the Reference API; the stored name is the fallback)';
 
 
 --
@@ -1380,13 +1570,6 @@ CREATE VIEW sys.unvalidated_constraints AS
 
 
 --
--- Name: transfer_log id; Type: DEFAULT; Schema: dmg; Owner: -
---
-
-ALTER TABLE ONLY dmg.transfer_log ALTER COLUMN id SET DEFAULT nextval('dmg.dts_log_id_seq'::regclass);
-
-
---
 -- Name: transfer_log log_id; Type: DEFAULT; Schema: etl; Owner: -
 --
 
@@ -1537,11 +1720,67 @@ ALTER TABLE ONLY dmg.sectrecord
 
 
 --
+-- Name: translation translation_pkey; Type: CONSTRAINT; Schema: dmg; Owner: -
+--
+
+ALTER TABLE ONLY dmg.translation
+    ADD CONSTRAINT translation_pkey PRIMARY KEY (entity, lang, id);
+
+
+--
+-- Name: grid_cells grid_cells_pkey; Type: CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.grid_cells
+    ADD CONSTRAINT grid_cells_pkey PRIMARY KEY (grid_id, h3, geo_id);
+
+
+--
+-- Name: grids grids_pkey; Type: CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.grids
+    ADD CONSTRAINT grids_pkey PRIMARY KEY (grid_id);
+
+
+--
+-- Name: grids grids_reg_id_src_id_h3_res_key; Type: CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.grids
+    ADD CONSTRAINT grids_reg_id_src_id_h3_res_key UNIQUE (reg_id, src_id, h3_res);
+
+
+--
+-- Name: layers layers_pkey; Type: CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.layers
+    ADD CONSTRAINT layers_pkey PRIMARY KEY (layer_id);
+
+
+--
+-- Name: sources sources_pkey; Type: CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.sources
+    ADD CONSTRAINT sources_pkey PRIMARY KEY (src_id);
+
+
+--
 -- Name: delta_ids delta_ids_pkey; Type: CONSTRAINT; Schema: etl; Owner: -
 --
 
 ALTER TABLE ONLY etl.delta_ids
     ADD CONSTRAINT delta_ids_pkey PRIMARY KEY (region_id, kind, local_id);
+
+
+--
+-- Name: geo_aliases geo_aliases_pkey; Type: CONSTRAINT; Schema: etl; Owner: -
+--
+
+ALTER TABLE ONLY etl.geo_aliases
+    ADD CONSTRAINT geo_aliases_pkey PRIMARY KEY (region_id, level, code);
 
 
 --
@@ -1633,11 +1872,27 @@ ALTER TABLE ONLY ref.ref_regions
 
 
 --
+-- Name: ref_series ref_series_pkey; Type: CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.ref_series
+    ADD CONSTRAINT ref_series_pkey PRIMARY KEY (ref_id, geogra_id, date_ini);
+
+
+--
 -- Name: reference reference_pkey; Type: CONSTRAINT; Schema: ref; Owner: -
 --
 
 ALTER TABLE ONLY ref.reference
     ADD CONSTRAINT reference_pkey PRIMARY KEY (ref_id);
+
+
+--
+-- Name: translation translation_pkey; Type: CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.translation
+    ADD CONSTRAINT translation_pkey PRIMARY KEY (lang, ref_id);
 
 
 --
@@ -1864,10 +2119,31 @@ CREATE INDEX idx_records_reg_status ON dmg.records USING btree (reg_id, status);
 
 
 --
+-- Name: record_dsi_pk; Type: INDEX; Schema: dmg; Owner: -
+--
+
+CREATE UNIQUE INDEX record_dsi_pk ON dmg.record_dsi USING btree (record_id);
+
+
+--
 -- Name: record_impacts_pk; Type: INDEX; Schema: dmg; Owner: -
 --
 
 CREATE UNIQUE INDEX record_impacts_pk ON dmg.record_impacts USING btree (record_id);
+
+
+--
+-- Name: grid_cells_geo_idx; Type: INDEX; Schema: dsm; Owner: -
+--
+
+CREATE INDEX grid_cells_geo_idx ON dsm.grid_cells USING btree (grid_id, geo_id varchar_pattern_ops);
+
+
+--
+-- Name: layers_grid_idx; Type: INDEX; Schema: dsm; Owner: -
+--
+
+CREATE INDEX layers_grid_idx ON dsm.layers USING btree (grid_id);
 
 
 --
@@ -1878,17 +2154,38 @@ CREATE INDEX delta_ids_delta ON etl.delta_ids USING btree (region_id, kind, delt
 
 
 --
--- Name: idx_layerdata; Type: INDEX; Schema: geo; Owner: -
---
-
-CREATE INDEX idx_layerdata ON geo.layer_data USING gist (geom);
-
-
---
 -- Name: layer_data_idx; Type: INDEX; Schema: geo; Owner: -
 --
 
 CREATE INDEX layer_data_idx ON geo.layer_data USING gist (geom);
+
+
+--
+-- Name: layer_data_lay_idx; Type: INDEX; Schema: geo; Owner: -
+--
+
+CREATE INDEX layer_data_lay_idx ON geo.layer_data USING btree (lay_id);
+
+
+--
+-- Name: layer_data_parent_idx; Type: INDEX; Schema: geo; Owner: -
+--
+
+CREATE INDEX layer_data_parent_idx ON geo.layer_data USING btree (guuid_parent);
+
+
+--
+-- Name: ref_items_ref_idx; Type: INDEX; Schema: ref; Owner: -
+--
+
+CREATE INDEX ref_items_ref_idx ON ref.ref_items USING btree (ref_id, geogra_id);
+
+
+--
+-- Name: ref_series_date_idx; Type: INDEX; Schema: ref; Owner: -
+--
+
+CREATE INDEX ref_series_date_idx ON ref.ref_series USING btree (ref_id, date_ini);
 
 
 --
@@ -1965,14 +2262,6 @@ ALTER TABLE ONLY dmg.disruptions
 
 ALTER TABLE ONLY dmg.disruptions
     ADD CONSTRAINT disruptions_sectors_id_fkey FOREIGN KEY (sector_id) REFERENCES dmg.sectors(id);
-
-
---
--- Name: transfer_log dts_log_reg_id_fkey; Type: FK CONSTRAINT; Schema: dmg; Owner: -
---
-
-ALTER TABLE ONLY dmg.transfer_log
-    ADD CONSTRAINT dts_log_reg_id_fkey FOREIGN KEY (reg_id) REFERENCES geo.region(region_id);
 
 
 --
@@ -2160,6 +2449,38 @@ ALTER TABLE ONLY dmg.sectrecord
 
 
 --
+-- Name: grid_cells grid_cells_grid_id_fkey; Type: FK CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.grid_cells
+    ADD CONSTRAINT grid_cells_grid_id_fkey FOREIGN KEY (grid_id) REFERENCES dsm.grids(grid_id) ON DELETE CASCADE;
+
+
+--
+-- Name: grids grids_reg_id_fkey; Type: FK CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.grids
+    ADD CONSTRAINT grids_reg_id_fkey FOREIGN KEY (reg_id) REFERENCES geo.region(region_id);
+
+
+--
+-- Name: grids grids_src_id_fkey; Type: FK CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.grids
+    ADD CONSTRAINT grids_src_id_fkey FOREIGN KEY (src_id) REFERENCES dsm.sources(src_id);
+
+
+--
+-- Name: layers layers_grid_id_fkey; Type: FK CONSTRAINT; Schema: dsm; Owner: -
+--
+
+ALTER TABLE ONLY dsm.layers
+    ADD CONSTRAINT layers_grid_id_fkey FOREIGN KEY (grid_id) REFERENCES dsm.grids(grid_id) ON DELETE CASCADE;
+
+
+--
 -- Name: regions regions_region_id_fkey; Type: FK CONSTRAINT; Schema: etl; Owner: -
 --
 
@@ -2261,6 +2582,22 @@ ALTER TABLE ONLY ref.ref_regions
 
 ALTER TABLE ONLY ref.ref_regions
     ADD CONSTRAINT ref_regions_region_id_fkey FOREIGN KEY (region_id) REFERENCES geo.region(region_id);
+
+
+--
+-- Name: ref_series ref_series_geogra_id_fkey; Type: FK CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.ref_series
+    ADD CONSTRAINT ref_series_geogra_id_fkey FOREIGN KEY (geogra_id) REFERENCES geo.layer_data(guuid);
+
+
+--
+-- Name: ref_series ref_series_ref_id_fkey; Type: FK CONSTRAINT; Schema: ref; Owner: -
+--
+
+ALTER TABLE ONLY ref.ref_series
+    ADD CONSTRAINT ref_series_ref_id_fkey FOREIGN KEY (ref_id) REFERENCES ref.reference(ref_id) ON DELETE CASCADE;
 
 
 --
@@ -2400,6 +2737,14 @@ GRANT USAGE ON SCHEMA dmg TO rpt_reader;
 
 
 --
+-- Name: SCHEMA dsm; Type: ACL; Schema: -; Owner: -
+--
+
+GRANT ALL ON SCHEMA dsm TO dix_dsm;
+GRANT USAGE ON SCHEMA dsm TO rpt_reader;
+
+
+--
 -- Name: SCHEMA etl; Type: ACL; Schema: -; Owner: -
 --
 
@@ -2415,6 +2760,7 @@ GRANT USAGE ON SCHEMA geo TO dix_ref;
 GRANT USAGE ON SCHEMA geo TO dix_dmg;
 GRANT USAGE ON SCHEMA geo TO rpt_reader;
 GRANT USAGE ON SCHEMA geo TO dix_etl;
+GRANT USAGE ON SCHEMA geo TO dix_dsm;
 
 
 --
@@ -2469,21 +2815,6 @@ GRANT SELECT ON TABLE dmg.damages TO rpt_reader;
 
 GRANT ALL ON TABLE dmg.disruptions TO dix_dmg;
 GRANT SELECT ON TABLE dmg.disruptions TO rpt_reader;
-
-
---
--- Name: TABLE transfer_log; Type: ACL; Schema: dmg; Owner: -
---
-
-GRANT ALL ON TABLE dmg.transfer_log TO dix_dmg;
-GRANT SELECT ON TABLE dmg.transfer_log TO rpt_reader;
-
-
---
--- Name: SEQUENCE dts_log_id_seq; Type: ACL; Schema: dmg; Owner: -
---
-
-GRANT ALL ON SEQUENCE dmg.dts_log_id_seq TO dix_dmg;
 
 
 --
@@ -2567,6 +2898,13 @@ GRANT SELECT ON TABLE dmg.records TO rpt_reader;
 
 
 --
+-- Name: TABLE record_dsi; Type: ACL; Schema: dmg; Owner: -
+--
+
+GRANT SELECT ON TABLE dmg.record_dsi TO rpt_reader;
+
+
+--
 -- Name: TABLE record_impacts; Type: ACL; Schema: dmg; Owner: -
 --
 
@@ -2598,10 +2936,57 @@ GRANT SELECT ON TABLE dmg.sectrecord TO rpt_reader;
 
 
 --
+-- Name: TABLE translation; Type: ACL; Schema: dmg; Owner: -
+--
+
+GRANT ALL ON TABLE dmg.translation TO dix_dmg;
+GRANT SELECT ON TABLE dmg.translation TO rpt_reader;
+
+
+--
+-- Name: TABLE grid_cells; Type: ACL; Schema: dsm; Owner: -
+--
+
+GRANT SELECT ON TABLE dsm.grid_cells TO rpt_reader;
+GRANT ALL ON TABLE dsm.grid_cells TO dix_dsm;
+
+
+--
+-- Name: TABLE grids; Type: ACL; Schema: dsm; Owner: -
+--
+
+GRANT SELECT ON TABLE dsm.grids TO rpt_reader;
+GRANT ALL ON TABLE dsm.grids TO dix_dsm;
+
+
+--
+-- Name: TABLE layers; Type: ACL; Schema: dsm; Owner: -
+--
+
+GRANT SELECT ON TABLE dsm.layers TO rpt_reader;
+GRANT ALL ON TABLE dsm.layers TO dix_dsm;
+
+
+--
+-- Name: TABLE sources; Type: ACL; Schema: dsm; Owner: -
+--
+
+GRANT SELECT ON TABLE dsm.sources TO rpt_reader;
+GRANT ALL ON TABLE dsm.sources TO dix_dsm;
+
+
+--
 -- Name: TABLE delta_ids; Type: ACL; Schema: etl; Owner: -
 --
 
 GRANT ALL ON TABLE etl.delta_ids TO dix_etl;
+
+
+--
+-- Name: TABLE geo_aliases; Type: ACL; Schema: etl; Owner: -
+--
+
+GRANT ALL ON TABLE etl.geo_aliases TO dix_etl;
 
 
 --
@@ -2647,6 +3032,7 @@ GRANT ALL ON TABLE geo.laydata_edges TO dix_geo;
 GRANT SELECT ON TABLE geo.laydata_edges TO dix_ref;
 GRANT SELECT ON TABLE geo.laydata_edges TO dix_dmg;
 GRANT SELECT ON TABLE geo.laydata_edges TO rpt_reader;
+GRANT SELECT ON TABLE geo.laydata_edges TO dix_dsm;
 
 
 --
@@ -2657,6 +3043,8 @@ GRANT ALL ON TABLE geo.layer_data TO dix_geo;
 GRANT SELECT ON TABLE geo.layer_data TO dix_ref;
 GRANT SELECT ON TABLE geo.layer_data TO dix_dmg;
 GRANT SELECT ON TABLE geo.layer_data TO rpt_reader;
+GRANT SELECT,INSERT,UPDATE ON TABLE geo.layer_data TO dix_etl;
+GRANT SELECT ON TABLE geo.layer_data TO dix_dsm;
 
 
 --
@@ -2667,6 +3055,7 @@ GRANT ALL ON TABLE geo.layer_type TO dix_geo;
 GRANT SELECT ON TABLE geo.layer_type TO dix_ref;
 GRANT SELECT ON TABLE geo.layer_type TO dix_dmg;
 GRANT SELECT ON TABLE geo.layer_type TO rpt_reader;
+GRANT SELECT ON TABLE geo.layer_type TO dix_dsm;
 
 
 --
@@ -2677,6 +3066,8 @@ GRANT ALL ON TABLE geo.layers TO dix_geo;
 GRANT SELECT ON TABLE geo.layers TO dix_ref;
 GRANT SELECT ON TABLE geo.layers TO dix_dmg;
 GRANT SELECT ON TABLE geo.layers TO rpt_reader;
+GRANT SELECT,INSERT,UPDATE ON TABLE geo.layers TO dix_etl;
+GRANT SELECT ON TABLE geo.layers TO dix_dsm;
 
 
 --
@@ -2687,7 +3078,8 @@ GRANT ALL ON TABLE geo.region TO dix_geo;
 GRANT SELECT ON TABLE geo.region TO dix_ref;
 GRANT SELECT ON TABLE geo.region TO dix_dmg;
 GRANT SELECT ON TABLE geo.region TO rpt_reader;
-GRANT SELECT ON TABLE geo.region TO dix_etl;
+GRANT SELECT,INSERT,UPDATE ON TABLE geo.region TO dix_etl;
+GRANT SELECT ON TABLE geo.region TO dix_dsm;
 
 
 --
@@ -2707,11 +3099,27 @@ GRANT SELECT ON TABLE ref.ref_regions TO rpt_reader;
 
 
 --
+-- Name: TABLE ref_series; Type: ACL; Schema: ref; Owner: -
+--
+
+GRANT ALL ON TABLE ref.ref_series TO dix_ref;
+GRANT SELECT ON TABLE ref.ref_series TO rpt_reader;
+
+
+--
 -- Name: TABLE reference; Type: ACL; Schema: ref; Owner: -
 --
 
 GRANT ALL ON TABLE ref.reference TO dix_ref;
 GRANT SELECT ON TABLE ref.reference TO rpt_reader;
+
+
+--
+-- Name: TABLE translation; Type: ACL; Schema: ref; Owner: -
+--
+
+GRANT ALL ON TABLE ref.translation TO dix_ref;
+GRANT SELECT ON TABLE ref.translation TO rpt_reader;
 
 
 --
@@ -2863,6 +3271,14 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA dmg GRANT SELECT ON TABLES 
 
 
 --
+-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: dsm; Owner: -
+--
+
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA dsm GRANT SELECT ON TABLES TO rpt_reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA dsm GRANT ALL ON TABLES TO dix_dsm;
+
+
+--
 -- Name: DEFAULT PRIVILEGES FOR SEQUENCES; Type: DEFAULT ACL; Schema: etl; Owner: -
 --
 
@@ -2884,6 +3300,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA geo GRANT ALL ON TABLES TO 
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA geo GRANT SELECT ON TABLES TO dix_ref;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA geo GRANT SELECT ON TABLES TO dix_dmg;
 ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA geo GRANT SELECT ON TABLES TO rpt_reader;
+ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA geo GRANT SELECT ON TABLES TO dix_dsm;
 
 
 --
@@ -2909,7 +3326,9 @@ ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA rpt GRANT ALL ON TABLES TO 
 -- ------------------------------------------------------------ finishing
 SET search_path = public;
 ALTER MATERIALIZED VIEW dmg.record_impacts OWNER TO dix_dmg;
+ALTER MATERIALIZED VIEW dmg.record_dsi OWNER TO dix_dmg;
 REFRESH MATERIALIZED VIEW dmg.record_impacts;
+REFRESH MATERIALIZED VIEW dmg.record_dsi;
 
 INSERT INTO sys.schema_migrations (version, checksum) VALUES
     ('001_service_schemas', '71c0f1ee3e56b9e5'),
@@ -2923,5 +3342,15 @@ INSERT INTO sys.schema_migrations (version, checksum) VALUES
     ('009_hazard_events', 'e83c1619f4481c00'),
     ('010_headline_standard_effects', '5bff6544a5525133'),
     ('011_asset_kind', '0f9b9b69302d85db'),
-    ('012_headline_overlaps', 'd30571fb76b11f4b')
+    ('012_headline_overlaps', 'd30571fb76b11f4b'),
+    ('013_reference_series', '875e0b84dd3fa1f3'),
+    ('014_geography_indexes', 'e37ac100f69f4a53'),
+    ('015_etl_direct_access', 'be0b21d0c9184adc'),
+    ('016_record_dsi', '24ea4b5be06ea651'),
+    ('017_translations', 'fb6f96c1b8d0c945'),
+    ('018_translation_hazards', '40a5e9ff48c7d632'),
+    ('019_dasymetric_schema', '6e3cc052473f24d2'),
+    ('020_dsm_source_dates', '2c761edad6a53403'),
+    ('021_etl_geo_aliases', 'c5dde345c3beb006'),
+    ('022_housekeeping', 'ba372322f944a66d')
 ON CONFLICT (version) DO NOTHING;

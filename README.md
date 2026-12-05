@@ -67,8 +67,9 @@ copy .env.example .env       # then edit DB_* and JWT_SECRET
 ### New empty database (structure only)
 
 `db/dix_schema.sql` holds the full dix structure - schemas `geo`, `ref`, `dmg`, `rpt`,
-`etl`, `sys`, roles and grants - with no data and without the DIX_4 compatibility views. It
-records migrations 001-012 as applied, so `dix-migrate` continues from 013.
+`dsm`, `etl`, `sys`, roles and grants - with no data and without the DIX_4 compatibility views. It
+records migrations 001-022 as applied, so `dix-migrate` continues from 023. Diagrams and data
+dictionary of the database: `docs/DATABASE.md`.
 
 ```
 powershell -ExecutionPolicy Bypass -File scripts\create_dix_db.ps1     # creates my-dix, sets DB_NAME=my-dix in .env

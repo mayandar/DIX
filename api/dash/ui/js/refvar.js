@@ -1,8 +1,10 @@
 /* Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
  * Description: The dashboard's second variable - a Reference dataset with
- * values in the selected region(s), picked next to the AI Prompt. It turns
- * the map into a bivariate choropleth (target x reference, map.js) and adds
- * the reference on a second axis of the By Geography and Time Series charts.
+ * values in the selected region(s), picked in the Reference menu next to the
+ * "?" of the top bar. The map stays the target's choropleth; for a reference
+ * with values below the country level the "Multivariate" option adds the
+ * reference as proportional circles over it (map.js). The reference is also
+ * on a second axis of the By Geography and Time Series charts.
  * Series references (values per pentad... in ref_series, `series: true`) are
  * drawn in the Time Series only, their periods regrouped into its buckets.
  */
@@ -18,6 +20,9 @@ const RefVar = {
   refId: "",
   // "" = automatic: the year the date filter ends in, within the reference's years
   year: "",
+  // the map with a subnational reference: "multivariate" (the target's colours and the reference's
+  // circles) or "thematic" (the target only); a national-only reference always leaves the thematic map
+  mapMode: "multivariate",
   // request cache: "agg|ref|reg|level|year" and "series|ref|geo" -> promise
   cache: new Map(),
   regsKey: "",
@@ -39,6 +44,16 @@ function autoReferenceYear(ref) {
   const end = state.dateTo ? Number(String(state.dateTo).slice(0, 4)) : NaN;
   const y = Number.isFinite(end) ? end : ref.max_year;
   return Math.max(ref.min_year, Math.min(ref.max_year, y));
+}
+
+// A reference with values below the country level (and per year, not per period):
+// the only kind that can vary across the map's places, so the only kind drawn on it.
+function isSubnationalReference(ref) {
+  return !!ref && !ref.series && Array.isArray(ref.levels) && ref.levels.length > 0 && Math.max(...ref.levels) > 0;
+}
+
+function multivariateOn() {
+  return RefVar.mapMode === "multivariate" && isSubnationalReference(currentReference());
 }
 
 function referenceLabel() {
@@ -66,7 +81,11 @@ function regionOfGeoId(geoId) {
 async function referenceValuesFor(geoIds) {
   const ref = currentReference();
   if (!ref || ref.series) return null; // per-period references: Time Series only
-  const year = referenceYear();
+  return referenceValuesOf(ref, referenceYear(), referenceLabel(), geoIds);
+}
+
+// The same for any reference at a given year.
+async function referenceValuesOf(ref, year, label, geoIds) {
   const groups = new Set();
   geoIds.forEach(id => {
     if (!id || id.length % 5) return;
@@ -84,7 +103,7 @@ async function referenceValuesFor(geoIds) {
       console.warn("reference values", ref.ref_id, g, e);
     }
   }));
-  return { label: referenceLabel(), year, values };
+  return { label, year, values };
 }
 
 // Year(s) a time-series bucket label spans: "2015", "2015-03", "2015-03-02"
@@ -336,22 +355,10 @@ async function periodSeries(ref) {
 
 // ---------------- Controls ----------------
 
-// The bivariate map has its own fixed 3x3 scheme (tertiles), so the
-// classification / ranges / color controls are disabled while it is on.
-function syncMapControlsForReference() {
-  const on = !!currentReference() && !currentReference().series;
-  ["mapClassificationSelect", "mapClassesInput", "mapColorInput"].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.disabled = on;
-    el.title = on ? t("bv_controls_off") : "";
-  });
-}
-
 function renderReferenceYearOptions() {
   const sel = document.getElementById("refYearSelect");
   const ref = currentReference();
-  sel.hidden = !ref || !!ref.series;
+  document.getElementById("refYearRow").hidden = !ref || !!ref.series;
   sel.replaceChildren();
   if (!ref || ref.series) return;
   const auto = document.createElement("option");
@@ -461,10 +468,69 @@ async function loadReferenceChoices() {
   }
   renderReferenceOptions();
   renderReferenceYearOptions();
-  syncMapControlsForReference();
+  renderReferenceMapMode();
+}
+
+// The map part of the menu: thematic / multivariate (offered only for a subnational
+// reference); and the dot on the menu's button that tells a reference is in use.
+function renderReferenceMapMode() {
+  const ref = currentReference();
+  const box = document.getElementById("refMapMode");
+  box.hidden = !ref || !!ref.series;
+  const sub = isSubnationalReference(ref);
+  box.querySelector('input[value="multivariate"]').disabled = !sub;
+  document.getElementById("refMultiOption").classList.toggle("disabled", !sub);
+  document.getElementById("refMultiHint").hidden = !ref || sub || !!ref.series;
+  const multi = multivariateOn();
+  box.querySelector(`input[value="${multi ? "multivariate" : "thematic"}"]`).checked = true;
+
+  const btn = document.getElementById("refMenuBtn");
+  btn.querySelector(".ref-menu-dot").hidden = !ref;
+  btn.classList.toggle("active", !!ref);
+  btn.title = ref ? `${t("ref_variable_label")}: ${ref.name}${multi ? ` · ${t("ref_map_multivariate")}` : ""}` : t("ref_variable_title");
+  btn.setAttribute("aria-label", t("ref_variable_label"));
+}
+
+// Back to no reference (the Reset of the query panel).
+function resetReference() {
+  RefVar.refId = "";
+  RefVar.year = "";
+  RefVar.mapMode = "multivariate";
+  document.getElementById("refVariableSelect").value = "";
+  document.getElementById("refMessage").hidden = true;
+  renderReferenceYearOptions();
+  renderReferenceMapMode();
+}
+
+// The menu opens under its button, next to the "?"; an outside click or Escape closes it.
+function initReferenceMenu() {
+  const menu = document.getElementById("refMenu");
+  const btn = document.getElementById("refMenuBtn");
+  const panel = document.getElementById("refMenuPanel");
+  const open = (show) => {
+    panel.hidden = !show;
+    btn.setAttribute("aria-expanded", String(show));
+  };
+  btn.title = t("ref_variable_title");
+  btn.addEventListener("click", () => open(panel.hidden));
+  document.addEventListener("click", (e) => {
+    if (!panel.hidden && !e.target.closest("#refMenu")) open(false);
+  });
+  menu.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !panel.hidden) { open(false); btn.focus(); }
+  });
 }
 
 function initReferenceControls() {
+  initReferenceMenu();
+  const redrawMap = () => withLoading(refreshMap());
+  document.querySelectorAll('input[name="refMapMode"]').forEach(r => r.addEventListener("change", (e) => {
+    if (!e.target.checked) return;
+    RefVar.mapMode = e.target.value;
+    renderReferenceMapMode();
+    redrawMap();
+  }));
+
   document.getElementById("refVariableSelect").addEventListener("change", (e) => {
     RefVar.refId = e.target.value;
     RefVar.year = "";
@@ -474,7 +540,7 @@ function initReferenceControls() {
     if (picked && picked.series) msg.textContent = t("ref_series_only").replace("{name}", picked.name);
     e.target.title = currentReference() ? e.target.selectedOptions[0].title : t("ref_variable_title");
     renderReferenceYearOptions();
-    syncMapControlsForReference();
+    renderReferenceMapMode();
     withLoading(Promise.all([refreshMap(), refreshCharts()]));
   });
   document.getElementById("refYearSelect").addEventListener("change", (e) => {
@@ -484,5 +550,6 @@ function initReferenceControls() {
   document.getElementById("languageSelect").addEventListener("change", () => {
     renderReferenceOptions();
     renderReferenceYearOptions();
+    renderReferenceMapMode();
   });
 }

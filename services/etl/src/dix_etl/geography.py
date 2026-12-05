@@ -9,7 +9,9 @@
 # one is accepted only when its coordinates are longitude/latitude; --source-crs
 # overrides a wrong .prj (AGO: a WGS84 .prj on UTM 33S coordinates).
 # Datacard place codes resolve to geo_ids; the DTS geography files (CSV +
-# one RFC 7946 GeoJSON FeatureCollection per unit) are written from schema geo.
+# one RFC 7946 GeoJSON FeatureCollection per unit) are written from schema geo,
+# without a level-1 unit that copies the country (same code: DesInventar's level 0
+# is the country for ATG, DMA, GRD, LCA, URY, VCT), whose national_id DELTA rejects.
 
 import csv
 import io
@@ -260,14 +262,21 @@ def export_geofiles(region: dict, path: Path | None = None) -> Path:
     reg, lang = region["region_id"], region.get("lang") or "en"
     path = Path(path or Path(settings.etl_reports_dir) / "dts" / reg)
     (path / "geojson").mkdir(parents=True, exist_ok=True)
-    units, code_of = [], {}
+    units, code_of, country_copy = [], {}, {}
     for level in range(7):
         rows = level_units(reg, level)
         if not rows and level > 0:
             break
+        if level == 1:  # DesInventar's level 0 is the country itself (ATG, DMA, GRD, LCA, URY, VCT): a level-1 copy
+            country = {str(u["code"]).strip(): u["geo_id"] for u, _ in units}  # of it repeats its national_id, which
+            country_copy = {u["geo_id"]: country[str(u["code"]).strip()]   # DELTA rejects: left out, its children
+                            for u in rows if str(u["code"]).strip() in country}  # hang from the country
+            rows = [u for u in rows if u["geo_id"] not in country_copy]
         geoms = unit_geometries([u["geo_id"] for u in rows])
         for u in sorted(rows, key=lambda u: str(u["code"])):
             code_of[u["geo_id"]] = u["code"]
+            if u.get("parent_id") in country_copy:
+                u = {**u, "parent_id": country_copy[u["parent_id"]]}
             units.append((u, geoms.get(u["geo_id"])))
     english = lang == "en"
     # file-safe ids: no whitespace, control or Windows-reserved characters (IDN has a code "kebayoran\n\n")

@@ -154,12 +154,24 @@ function cached(key, load) {
 
 async function hipsNodes(regId) {
   const roots = await apiGet("/dmg/v1/hips/tree", { reg_id: regId });
-  // only hazards recorded in the region, plus their ancestors (records_total counts descendants)
-  const convert = (n, parentId) => n.records_total > 0 ? {
-    id: n.id, label: n.label, parent_id: parentId, extra: { code: n.code },
-    children: n.children.map(c => convert(c, n.id)).filter(Boolean),
+  // only hazards recorded in the region, plus their ancestors (records_total counts descendants);
+  // a node shows its own name only ("Infectious Diseases", not "Biological/Infectious Diseases"):
+  // the full name stays in extra.full for titles and reports
+  const convert = (n, parent) => n.records_total > 0 ? {
+    id: n.id, label: shortHipsName(n.label, parent && parent.label), parent_id: parent ? parent.id : null,
+    extra: { code: n.code, full: n.label },
+    children: n.children.map(c => convert(c, n)).filter(Boolean),
   } : null;
   return sortTree(roots.map(r => convert(r, null)).filter(Boolean));
+}
+
+// A HIP's name without its parent's: the catalogue names a cluster "Type/Cluster" and a specific
+// hazard "Type/Cluster/Hazard" (or "Cluster/Hazard").
+function shortHipsName(label, parentLabel) {
+  const name = String(label || "");
+  if (parentLabel && name.startsWith(parentLabel + "/")) return name.slice(parentLabel.length + 1).trim() || name;
+  const i = name.lastIndexOf("/");
+  return i > 0 && i < name.length - 1 ? name.slice(i + 1).trim() : name;
 }
 
 // Several regions: one country branch each.
@@ -187,19 +199,63 @@ async function geoNodesOf(regId) {
   return sortTree([country]);
 }
 
+// Sendai disaggregations of a headline effect: <base>_tot is the headline, <base>_<suffix> its
+// breakdowns, by dimension (selecting across dimensions, or a breakdown with its headline, counts
+// the same people twice: the tree keeps one dimension per headline, see app.js humanEffectConflicts()).
+const HUMANEFF_DISAGG = {
+  children: "age", adults: "age", elder: "age", female: "sex", male: "sex", disabled: "disabled", poor: "poor",
+};
+const HUMANEFF_DISAGG_ORDER = ["children", "adults", "elder", "female", "male", "disabled", "poor"];
+
 async function humanEffectNodes(regId) {
   const rows = await apiGet("/dmg/v1/human-effects", { reg_id: regId });
-  const groups = new Map();
+  const label = (r) => r.name || (r.description || "").slice(0, 40).trim() || r.id; // some effects have no name
+  const parts = (id) => (/=/.test(id) ? null : id.match(/^(.+)_(tot|adults|children|disabled|elder|female|male|poor)$/));
+  const headlines = new Map(); // base -> headline node
   rows.forEach(r => {
+    const m = parts(r.id);
+    if (m && m[2] === "tot") headlines.set(m[1], null);
+  });
+  const groups = new Map();
+  const group = (type) => {
+    if (!groups.has(type)) {
+      groups.set(type, { id: `type:${type}`, label: HUMANEFF_TYPE_LABELS[type] || type, parent_id: null,
+        extra: { group: true }, children: [] });
+    }
+    return groups.get(type);
+  };
+  // headlines and standalone effects first, under their type
+  rows.forEach(r => {
+    const m = parts(r.id);
+    if (m && m[2] !== "tot" && headlines.has(m[1])) return;
     const type = r.type || "otherhuman";
-    if (!groups.has(type)) groups.set(type, { id: `type:${type}`, label: HUMANEFF_TYPE_LABELS[type] || type, parent_id: null, extra: null, children: [] });
-    groups.get(type).children.push({
-      // some effects have no name: their description (shortened) says what they count
-      id: r.id, label: r.name || (r.description || "").slice(0, 40).trim() || r.id, parent_id: `type:${type}`,
-      extra: { type: r.type, description: r.description, code: r.description }, children: [],
+    const node = {
+      id: r.id, label: label(r), parent_id: `type:${type}`,
+      extra: { type: r.type, description: r.description, code: r.description, full: label(r), collapsed: true },
+      children: [],
+    };
+    if (m && m[2] === "tot") { node.extra.family = m[1]; node.extra.dim = "total"; headlines.set(m[1], node); }
+    group(type).children.push(node);
+  });
+  // then each breakdown under its headline, named without the headline's name ("0-14", "female")
+  rows.forEach(r => {
+    const m = parts(r.id);
+    const head = m && m[2] !== "tot" && headlines.get(m[1]);
+    if (!head) return;
+    let short = label(r);
+    if (short.startsWith(head.label)) short = short.slice(head.label.length).replace(/^[\s\-–:]+/, "") || short;
+    head.children.push({
+      id: r.id, label: short, parent_id: head.id,
+      extra: { type: r.type, description: r.description, code: r.description, full: label(r),
+        family: m[1], dim: HUMANEFF_DISAGG[m[2]], order: HUMANEFF_DISAGG_ORDER.indexOf(m[2]) },
+      children: [],
     });
   });
-  return sortTree([...groups.values()]);
+  headlines.forEach(h => h && h.children.sort((a, b) => a.extra.order - b.extra.order));
+  const out = [...groups.values()];
+  out.sort((a, b) => a.label.localeCompare(b.label));
+  out.forEach(g => g.children.sort((a, b) => a.label.localeCompare(b.label)));
+  return out;
 }
 
 // ---------------- geometries ----------------
@@ -263,7 +319,11 @@ const Api = {
     const reg = regionOf(regId);
     return filterTree(await cached(`human:${reg}`, () => humanEffectNodes(reg)), q);
   },
-  dateBounds: (regId) => apiGet("/dmg/v1/analysis/assets/date-range", { reg_id: regionOf(regId) }),
+  // Which hazards, places, items and targets still give results with the rest of the query
+  // ({hips_ids, geo_ids, items, sector_ids, targets: {target: bool}}).
+  availability: (target, params) => apiGet(`/dmg/v1/analysis/${target}/availability`, params),
+  // first and last event date of the region's published records (the Period slider's ends)
+  dateBounds: (regId) => apiGet("/dmg/v1/analysis/records/date-range", { reg_id: regionOf(regId) }),
   geometries,
   // Hazard-event footprints (the map's optional "Layers" overlay), one request per region.
   hazEvents: async (regId) => {
@@ -272,7 +332,7 @@ const Api = {
         .catch(() => ({ features: [] }))));
     return { type: "FeatureCollection", features: collections.flatMap(fc => fc.features || []) };
   },
-  // Dasymetric hexagon layers of the region(s) (the Classification box's list); none when the
+  // Dasymetric hexagon layers of the region(s) (the Map options box's list); none when the
   // Dasymetric service is not running.
   dsmLayers: async (regId) => {
     const lists = await Promise.all(regionList(regId).map(reg =>

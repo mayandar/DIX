@@ -1,0 +1,58 @@
+erDiagram
+    catalogue ||--o{ groups : "cat_id"
+    groups ||--o{ groups : "parent_id"
+    groups ||--o{ groups_edges : "source"
+    groups ||--o{ groups_edges : "target"
+    groups ||--o{ layer_group : "grp_id"
+    geo_layer_data ||--o{ layer_group : "geo_id"
+    groups ||--o{ events : "hip_id"
+    events ||--o{ event_records : "event_id (cascade)"
+    records ||--o{ event_records : "record_id (cascade)"
+    geo_region ||--o{ regeffects : "reg_id"
+    humaneff ||--o{ regeffects : "humaneff_id"
+    sectors ||--o{ regeffects : "sector_id"
+    assets ||--o{ regeffects : "asset_id"
+    sectors ||--o{ sectors : "parent_id"
+    assets ||--o{ assets : "parent_id"
+    groups ||--o{ translation : "entity=hazard (no FK)"
+    sectors ||--o{ translation : "entity=sector (no FK)"
+    assets ||--o{ translation : "entity=asset (no FK)"
+
+    catalogue {
+        varchar id PK "hips2.1.0, disaster_events"
+        varchar name
+    }
+    groups {
+        varchar cat_id FK
+        varchar id PK "hips210_1042"
+        varchar code "MH, MH0600"
+        int level "1 type, 2 cluster, 3 hazard"
+        varchar parent_id FK
+        varchar join_rules
+    }
+    events {
+        varchar event_id PK "gdacs:EQ:1358924"
+        varchar source UK
+        varchar event_type UK
+        varchar source_id UK
+        varchar hip_id FK
+        timestamptz date_from
+        varchar_array regions
+    }
+    event_records {
+        varchar event_id PK,FK
+        varchar record_id PK,FK
+        varchar status "candidate, accepted, rejected"
+    }
+    regeffects {
+        varchar reg_id FK
+        varchar humaneff_id FK
+        varchar sector_id FK
+        varchar asset_id FK
+    }
+    translation {
+        varchar entity PK "sector, asset, hazard"
+        varchar lang PK
+        varchar id PK
+        varchar name
+    }

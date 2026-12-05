@@ -1,0 +1,79 @@
+erDiagram
+    geo_region ||--o{ records : "reg_id"
+    records ||--o{ human : "record_id"
+    records ||--o{ damages : "record_id"
+    records ||--o{ disruptions : "record_id"
+    records ||--o{ sectrecord : "record_id"
+    records ||--o{ georecord : "record_id"
+    records ||--o{ groupsrecord : "record_id"
+    records ||--|| record_impacts : "matview, 1 row per record"
+    records ||--o| record_dsi : "matview, records with DSI data"
+    humaneff ||--o{ human : "humaneff_id"
+    assets ||--o{ damages : "asset_id"
+    sectors ||--o{ assets : "sector_id"
+    sectors ||--o{ disruptions : "sector_id"
+    sectors ||--o{ sectrecord : "sector_id"
+    geo_layer_data ||--o{ georecord : "geogra_id"
+    groups ||--o{ groupsrecord : "grp_id"
+
+    records {
+        varchar rec_uuid PK
+        varchar reg_id FK
+        varchar serial
+        int year "dirty"
+        int month "dirty"
+        int day "dirty"
+        rec_status status
+        real eff_econusd
+        int duration
+    }
+    human {
+        varchar record_id PK,FK
+        varchar humaneff_id PK,FK
+        int value
+    }
+    damages {
+        varchar record_id PK,FK
+        varchar asset_id PK,FK
+        real total
+        real destroyed
+        real damaged
+        real economic
+    }
+    disruptions {
+        varchar record_id PK,FK
+        varchar sector_id PK,FK
+        int disruptnum
+    }
+    sectrecord {
+        varchar record_id PK,FK
+        varchar sector_id PK,FK
+        bool has_damage
+        bool has_disruption
+    }
+    georecord {
+        varchar record_id PK,FK
+        varchar geogra_id PK,FK
+    }
+    groupsrecord {
+        varchar record_id PK,FK
+        varchar grp_id PK,FK
+    }
+    humaneff {
+        varchar id PK "a2a_tot, b4_female, COL=var"
+        eff_type type
+    }
+    assets {
+        varchar id PK
+        varchar sector_id FK
+        varchar parent_id FK
+        varchar kind "asset, money, metadata..."
+    }
+    sectors {
+        varchar id PK "0101, 0203..."
+        varchar parent_id FK
+    }
+    groups {
+        varchar id PK
+        varchar cat_id FK
+    }

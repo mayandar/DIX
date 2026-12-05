@@ -53,7 +53,13 @@ const state = {
   // eff_econlcu - see analysis.py's ECONOMIC_METRIC_COLUMNS). Default
   // matches index.html's default-checked radio.
   currency: "usd",
+  // Totalization function (results top bar): how the records of each group combine - "sum", or
+  // "max" / "avg" of the per-record values (Damages analysis ?agg=).
+  agg: "sum",
 };
+
+// The agg parameter of every analysis request (left out for the default sum).
+const aggParam = () => (state.agg && state.agg !== "sum" ? state.agg : undefined);
 
 const TABLE_PAGE_SIZE = 15;
 const RECORDS_PAGE_SIZE = 50;
@@ -87,7 +93,7 @@ const sectorMetricLabel = () => t("sector_metric");
 
 function findTreeNodeLabel(nodes, id) {
   for (const n of nodes) {
-    if (n.id === id) return n.label;
+    if (n.id === id) return (n.extra && n.extra.full) || n.label; // a hazard's or breakdown's whole name
     if (n.children && n.children.length) {
       const found = findTreeNodeLabel(n.children, id);
       if (found) return found;
@@ -136,6 +142,7 @@ function currentFilters() {
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
     date_to: state.dateTo || undefined,
+    agg: aggParam(),
   };
 }
 
@@ -147,6 +154,7 @@ function currentHumanFilters() {
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
     date_to: state.dateTo || undefined,
+    agg: aggParam(),
   };
 }
 
@@ -158,6 +166,7 @@ function currentDurationFilters() {
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
     date_to: state.dateTo || undefined,
+    agg: aggParam(),
   };
 }
 
@@ -168,6 +177,7 @@ function currentDsiFilters() {
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
     date_to: state.dateTo || undefined,
+    agg: aggParam(),
   };
 }
 
@@ -179,6 +189,7 @@ function currentEconomicFilters() {
     date_from: state.dateFrom || undefined,
     date_to: state.dateTo || undefined,
     currency: state.currency,
+    agg: aggParam(),
   };
 }
 
@@ -200,14 +211,16 @@ function humanByGeographyFetch(filters) {
     ? Api.totalsGeographyHuman({ ...filters, geo_level: state.geoLevel })
     : Api.humanByGeography(filters);
 }
-function byHipsFetch(filters) {
-  return state.hazardLevel
-    ? Api.totalsHazards({ ...filters, hazard_level: state.hazardLevel })
+// The by-hazard fetchers take the HIPS level to group by (default: the HIPS totalization); the By
+// Hazard pie always asks for 3, the Specific Hazard (refreshCharts).
+function byHipsFetch(filters, level = state.hazardLevel) {
+  return level
+    ? Api.totalsHazards({ ...filters, hazard_level: level })
     : Api.byHips(filters);
 }
-function humanByHipsFetch(filters) {
-  return state.hazardLevel
-    ? Api.totalsHazardsHuman({ ...filters, hazard_level: state.hazardLevel })
+function humanByHipsFetch(filters, level = state.hazardLevel) {
+  return level
+    ? Api.totalsHazardsHuman({ ...filters, hazard_level: level })
     : Api.humanByHips(filters);
 }
 function timeseriesFetch(filters) {
@@ -240,9 +253,9 @@ function durationByGeographyFetch(filters) {
     ? Api.totalsGeographyDuration({ ...filters, geo_level: state.geoLevel })
     : Api.durationByGeography(filters);
 }
-function durationByHipsFetch(filters) {
-  return state.hazardLevel
-    ? Api.totalsHazardsDuration({ ...filters, hazard_level: state.hazardLevel })
+function durationByHipsFetch(filters, level = state.hazardLevel) {
+  return level
+    ? Api.totalsHazardsDuration({ ...filters, hazard_level: level })
     : Api.durationByHips(filters);
 }
 function durationTimeseriesFetch(filters) {
@@ -265,8 +278,8 @@ function durationGeographyDistributionFetch(filters) {
 function dsiByGeographyFetch(filters) {
   return Api.dsiByGeography(state.geoLevel ? { ...filters, geo_level: state.geoLevel } : filters);
 }
-function dsiByHipsFetch(filters) {
-  return Api.dsiByHips(state.hazardLevel ? { ...filters, hazard_level: state.hazardLevel } : filters);
+function dsiByHipsFetch(filters, level = state.hazardLevel) {
+  return Api.dsiByHips(level ? { ...filters, hazard_level: level } : filters);
 }
 function dsiTimeseriesFetch(filters) {
   return Api.dsiTimeseries(state.temporalBucket ? { ...filters, temporal_bucket: state.temporalBucket } : filters);
@@ -284,8 +297,8 @@ function dsiGeographyDistributionFetch(filters) {
 function recordsByGeographyFetch(filters) {
   return Api.recordsByGeography(filters);
 }
-function recordsByHipsFetch(filters) {
-  return Api.recordsByHips(filters);
+function recordsByHipsFetch(filters, level = null) {
+  return Api.recordsByHips(level ? { ...filters, hazard_level: level } : filters);
 }
 function recordsTimeseriesFetch(filters) {
   return Api.recordsTimeseries(filters);
@@ -306,9 +319,9 @@ function economicByGeographyFetch(filters) {
     ? Api.totalsGeographyEconomic({ ...filters, geo_level: state.geoLevel })
     : Api.economicByGeography(filters);
 }
-function economicByHipsFetch(filters) {
-  return state.hazardLevel
-    ? Api.totalsHazardsEconomic({ ...filters, hazard_level: state.hazardLevel })
+function economicByHipsFetch(filters, level = state.hazardLevel) {
+  return level
+    ? Api.totalsHazardsEconomic({ ...filters, hazard_level: level })
     : Api.economicByHips(filters);
 }
 function economicTimeseriesFetch(filters) {
@@ -410,6 +423,18 @@ const TARGET_DEFS = {
   },
 };
 
+// With the Max or Average function, the titles and legends say so ("Average per record: Deaths").
+function aggLabel(label) {
+  if (!aggParam() || state.target === "records") return label;
+  return `${t(state.agg === "max" ? "agg_max_prefix" : "agg_avg_prefix")} ${label}`;
+}
+Object.values(TARGET_DEFS).forEach(def => {
+  ["valueLabel", "mapTitle"].forEach(k => {
+    const f = def[k];
+    def[k] = (...args) => aggLabel(f(...args));
+  });
+});
+
 // Populates the Geography totalization dropdown from the region's
 // actual admin layers (depth varies by region - LAO has 4 levels, COL
 // has 3, confirmed against the live DB). Region-scoped data only - safe
@@ -440,6 +465,10 @@ async function loadGeographyLevels() {
 async function initTotalizationControls() {
   await loadGeographyLevels();
 
+  document.getElementById("aggSelect").addEventListener("change", (e) => {
+    state.agg = e.target.value || "sum";
+    scheduleAutoApply();
+  });
   document.getElementById("hazardLevelSelect").addEventListener("change", (e) => {
     state.hazardLevel = e.target.value ? Number(e.target.value) : null;
     scheduleAutoApply();
@@ -546,12 +575,28 @@ async function initGeoTree() {
   });
 }
 
+// Human effects are nested: type > headline effect (Deaths) > its Sendai disaggregations (0-14,
+// female, ...). Each node is selected on its own (no cascade): a headline and its breakdowns count
+// the same people, so one headline family keeps either the headline or the breakdowns of ONE
+// dimension (age, sex, disability or poverty) - checking another drops the rest of the family.
+function humanEffectConflicts(node) {
+  const fam = node.extra && node.extra.family;
+  if (!fam || !humanEffectTreeControl) return [];
+  const out = [];
+  const walk = (nodes) => nodes.forEach(n => {
+    if (n.extra && n.extra.family === fam && n.id !== node.id && n.extra.dim !== node.extra.dim) out.push(n.id);
+    walk(n.children || []);
+  });
+  walk(humanEffectTreeControl.nodes);
+  return out;
+}
+
 async function initHumanEffectTree() {
   const nodes = await Api.humanEffectTree(undefined, state.reg_id);
   humanEffectTreeControl = new TreeControl(document.getElementById("humanEffectTree"), nodes, (selected) => {
     state.humanEffectIds = selected;
     scheduleAutoApply();
-  });
+  }, { independent: true, conflicts: humanEffectConflicts });
 }
 
 // ---------------- Target selection (5-way, mutually exclusive) ----------------
@@ -614,12 +659,46 @@ async function setTarget(target) {
   scheduleAutoApply();
 }
 
+// The Targets list right of the title: a button showing the chosen target (icon and name) that
+// opens the list of targets; the options are the target radios themselves.
+function syncTargetSelect() {
+  const input = document.querySelector(`input[name="target"][value="${state.target}"]`);
+  if (input) input.checked = true;
+  const opt = (input || document.querySelector('input[name="target"]:checked'))?.closest(".tsel-option");
+  if (!opt) return;
+  document.getElementById("targetSelectIcon").innerHTML = opt.querySelector(".tsel-icon").innerHTML;
+  const name = opt.querySelector(".tsel-text [data-i18n]").textContent;
+  document.getElementById("targetSelectName").textContent = name;
+  document.getElementById("targetSelectBtn").title = `${t("targets")}: ${name}`;
+}
+
 function initTargetControls() {
+  const btn = document.getElementById("targetSelectBtn");
+  const list = document.getElementById("targetList");
+  const open = (on) => {
+    list.hidden = !on;
+    btn.setAttribute("aria-expanded", String(on));
+    if (on) list.querySelector("input:checked")?.focus({ preventScroll: true });
+  };
+  btn.addEventListener("click", (e) => { e.stopPropagation(); open(list.hidden); });
+  document.addEventListener("click", (e) => { if (!list.hidden && !e.target.closest("#targetSelect")) open(false); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && !list.hidden) { open(false); btn.focus(); }
+  });
+  // a click on the chosen target (no change event) closes the list too
+  list.addEventListener("click", (e) => {
+    const opt = e.target.closest(".tsel-option");
+    if (opt && !e.target.closest("a") && opt.querySelector("input").checked) open(false);
+  });
   document.querySelectorAll('input[name="target"]').forEach(input => {
     input.addEventListener("change", () => {
-      if (input.checked) setTarget(input.value);
+      if (!input.checked) return;
+      open(false);
+      setTarget(input.value).then(syncTargetSelect);
+      syncTargetSelect();
     });
   });
+  syncTargetSelect();
 }
 
 function initCurrencyControls() {
@@ -748,64 +827,203 @@ async function refreshAssetList(preserveSelection = false) {
       container.appendChild(node);
     });
   });
+  if (optionAvailability) applyAvailability();
 }
 
-// ---------------- Date range inputs ----------------
+// ---------------- Period slider ----------------
 //
-// Plain text inputs (not <input type="date">) so the displayed format is
-// always exactly YYYY-MM-DD for every user, regardless of browser/OS
-// locale - a native date input's picker/display format follows the
-// locale (e.g. renders as DD/MM/YYYY) and that cannot be overridden.
+// Two handles over the region's first..last event date (Damages records/date-range). Spans longer
+// than two years move by whole months (from = the month's first day, to = its last, kept inside the
+// bounds), shorter ones by days. Dragging shows the period; releasing applies it.
 
-const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const DAY_MS = 86400000;
+const isoDay = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
+const dayIso = (day) => new Date(day * DAY_MS).toISOString().slice(0, 10);
+const monthOf = (iso) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
 
-function isValidISODate(str) {
-  if (!ISO_DATE_RE.test(str)) return false;
-  const [y, m, d] = str.split("-").map(Number);
-  if (m < 1 || m > 12) return false;
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
+const DateSlider = {
+  min: null, max: null, unit: "day", count: 0,
+
+  setBounds(min, max) {
+    this.min = min || null;
+    this.max = max || null;
+    if (!this.min || !this.max) {
+      this.count = 0;
+    } else if (isoDay(this.max) - isoDay(this.min) > 730) {
+      this.unit = "month";
+      this.count = monthOf(this.max) - monthOf(this.min);
+    } else {
+      this.unit = "day";
+      this.count = isoDay(this.max) - isoDay(this.min);
+    }
+    ["dateFromRange", "dateToRange"].forEach(id => {
+      const el = document.getElementById(id);
+      el.max = String(this.count);
+      el.disabled = !this.count;
+    });
+    document.getElementById("dateSliderMin").textContent = this.min || "";
+    document.getElementById("dateSliderMax").textContent = this.max || "";
+  },
+
+  // slider position of a date (clamped to the ends)
+  index(iso) {
+    if (!iso || !this.min) return null;
+    const i = this.unit === "month" ? monthOf(iso) - monthOf(this.min) : isoDay(iso) - isoDay(this.min);
+    return Math.max(0, Math.min(this.count, i));
+  },
+
+  // date of a slider position: a month's first day (from) or last day (to), kept inside the ends
+  date(i, end) {
+    if (!this.min) return null;
+    let iso;
+    if (this.unit === "day") {
+      iso = dayIso(isoDay(this.min) + i);
+    } else {
+      const m = monthOf(this.min) + i;
+      const y = Math.floor(m / 12), mo = m % 12;
+      iso = dayIso(Math.round((end ? Date.UTC(y, mo + 1, 0) : Date.UTC(y, mo, 1)) / DAY_MS));
+    }
+    if (iso < this.min) iso = this.min;
+    if (iso > this.max) iso = this.max;
+    return iso;
+  },
+
+  // handles, fill and label from two dates
+  show(from, to) {
+    const fi = this.index(from) ?? 0;
+    const ti = this.index(to) ?? this.count;
+    document.getElementById("dateFromRange").value = String(fi);
+    document.getElementById("dateToRange").value = String(ti);
+    this.paint(fi, ti, from || this.min, to || this.max);
+  },
+
+  paint(fi, ti, from, to) {
+    const pct = (i) => (this.count ? (100 * i) / this.count : 0);
+    const fill = document.getElementById("dateSliderFill");
+    fill.style.left = `${pct(fi)}%`;
+    fill.style.width = `${Math.max(0, pct(ti) - pct(fi))}%`;
+    // both handles at the right end: the From handle on top, so it can be moved back
+    document.getElementById("dateFromRange").style.zIndex = fi >= this.count ? "3" : "1";
+    document.getElementById("dateSliderValue").textContent = from && to ? `${from} – ${to}` : "";
+  },
+};
 
 function syncDateInputs() {
-  document.getElementById("dateFromInput").value = state.dateFrom || "";
-  document.getElementById("dateToInput").value = state.dateTo || "";
+  DateSlider.show(state.dateFrom, state.dateTo);
 }
 
-function bindDateInput(input, applyValue) {
-  input.addEventListener("change", () => {
-    const val = input.value.trim();
-    if (val && !isValidISODate(val)) {
-      input.classList.add("invalid");
-      return;
-    }
-    input.classList.remove("invalid");
-    applyValue(val || null);
-    scheduleAutoApply();
-  });
-}
-
-// Region-scoped data only - safe to re-run on a region change (see
-// changeRegion()), unlike bindDateInput()'s listeners below, which
-// attach to the SAME persistent <input> elements and would stack on
-// repeat calls.
+// Region-scoped data only - safe to re-run on a region change (see changeRegion()); the slider's
+// listeners are bound once in initDateRangeInputs().
 async function loadDateBounds() {
-  const fromInput = document.getElementById("dateFromInput");
-  const toInput = document.getElementById("dateToInput");
-  fromInput.classList.remove("invalid");
-  toInput.classList.remove("invalid");
-
   const bounds = await Api.dateBounds(state.reg_id);
+  DateSlider.setBounds(bounds.min_date, bounds.max_date);
   state.dateFrom = bounds.min_date || null;
   state.dateTo = bounds.max_date || null;
-  fromInput.value = state.dateFrom || "";
-  toInput.value = state.dateTo || "";
+  syncDateInputs();
 }
 
 async function initDateRangeInputs() {
   await loadDateBounds();
-  bindDateInput(document.getElementById("dateFromInput"), (val) => { state.dateFrom = val; });
-  bindDateInput(document.getElementById("dateToInput"), (val) => { state.dateTo = val; });
+  const fromEl = document.getElementById("dateFromRange");
+  const toEl = document.getElementById("dateToRange");
+  // the two handles never cross: the one moved stops at the other
+  const positions = (moved) => {
+    let fi = Number(fromEl.value), ti = Number(toEl.value);
+    if (fi > ti) {
+      if (moved === fromEl) fi = ti; else ti = fi;
+      fromEl.value = String(fi);
+      toEl.value = String(ti);
+    }
+    return [fi, ti];
+  };
+  [fromEl, toEl].forEach(el => {
+    el.addEventListener("input", () => {
+      const [fi, ti] = positions(el);
+      DateSlider.paint(fi, ti, DateSlider.date(fi, false), DateSlider.date(ti, true));
+    });
+    el.addEventListener("change", () => {
+      const [fi, ti] = positions(el);
+      state.dateFrom = DateSlider.date(fi, false);
+      state.dateTo = DateSlider.date(ti, true);
+      syncDateInputs();
+      scheduleAutoApply();
+    });
+  });
+}
+
+// ---------------- Options with no results ----------------
+//
+// With each refresh, one Damages request (/analysis/{target}/availability) says which hazards,
+// places, target items (human effects; sectors and assets) and targets still give results with the
+// rest of the query; the others are greyed out and cannot be picked (a checked one can still be
+// unchecked). Each dimension is reviewed without its own selection, so picking one hazard does not
+// grey out the other hazards.
+
+let optionAvailability = null;
+let reviewToken = 0;
+
+async function reviewOptions() {
+  const myToken = ++reviewToken;
+  const params = { ...TARGET_DEFS[state.target].filters() };
+  delete params.agg;
+  let av;
+  try {
+    av = await Api.availability(state.target, params);
+  } catch (e) {
+    console.warn("option review", e);
+    return;
+  }
+  if (myToken !== reviewToken) return;
+  optionAvailability = { target: state.target, ...av };
+  applyAvailability();
+}
+
+// fn(node): the node, or something under it, has results (a hazard type or a department is
+// available when one of its members is).
+function availableIn(has) {
+  const memo = new WeakMap();
+  const ok = (n) => {
+    if (memo.has(n)) return memo.get(n);
+    const v = has(n.id) || (n.children || []).some(ok);
+    memo.set(n, v);
+    return v;
+  };
+  return ok;
+}
+
+function applyAvailability() {
+  const av = optionAvailability;
+  if (!av) return;
+  const hips = new Set(av.hips_ids || []);
+  hipsTreeControl.setAvailable(availableIn(id => hips.has(id)));
+  // a place has results when a record is in it or under it (guuid prefixes)
+  const places = new Set();
+  (av.geo_ids || []).forEach(g => { for (let l = 5; l <= g.length; l += 5) places.add(g.slice(0, l)); });
+  geoTreeControl.setAvailable(availableIn(id => places.has(id)));
+  const sameTarget = av.target === state.target;
+  const items = new Set(av.items || []);
+  const sectors = new Set(av.sector_ids || []);
+  humanEffectTreeControl.setAvailable(sameTarget && state.target === "human" ? availableIn(id => items.has(id)) : null);
+  sectorTreeControl.setAvailable(sameTarget && (state.target === "sectors" || state.target === "assets")
+    ? availableIn(id => sectors.has(id)) : null);
+  document.querySelectorAll('input[name="assetSelect"]').forEach(radio => {
+    const row = radio.closest(".asset-row");
+    const empty = sameTarget && state.target === "assets" && !items.has(radio.value) && !radio.checked;
+    radio.disabled = empty;
+    if (row) {
+      row.classList.toggle("asset-empty", empty);
+      row.title = empty ? t("option_empty") : "";
+    }
+  });
+  document.querySelectorAll('input[name="target"]').forEach(input => {
+    const empty = !!av.targets && av.targets[input.value] === false && input.value !== state.target;
+    input.disabled = empty;
+    const opt = input.closest(".tsel-option");
+    if (!opt) return;
+    if (opt.dataset.title === undefined) opt.dataset.title = opt.title || "";
+    opt.classList.toggle("tsel-empty", empty);
+    opt.title = empty ? t("target_empty") : opt.dataset.title;
+  });
 }
 
 // ---------------- Map data loading ----------------
@@ -818,6 +1036,9 @@ async function initDateRangeInputs() {
 // when it returns false (e.g. Assets before a specific asset is
 // picked), nothing is fetched at all rather than aggregating across
 // everything that target could mean.
+
+// characters per admin level in a guuid (dix_common.sql.GUUID_SEGMENT): level n is (n + 1) * 5 long
+const GUUID_SEGMENT = 5;
 
 // Bumped on every call, checked after each await below - refreshMap()
 // has two: def.byGeography() and Api.geometries(). Two filter changes
@@ -862,7 +1083,13 @@ async function refreshMap() {
   const idField = def.breakdownIdField || "asset_id";
   const idsPresent = [...new Set(geoRows.map(r => r[idField]))];
   const primaryId = idsPresent[0];
-  const filteredRows = geoRows.filter(r => r[idField] === primaryId);
+  // With a geographic level picked, only that level's units are drawn: a record placed at a coarser
+  // level (the country, a department when municipalities are asked) comes back keyed by that coarser unit,
+  // whose polygon would lie under the others; By Geography shows its total in a last bar instead.
+  const level = geoLevelNumber(state.geoLevel);
+  const atLevel = (r) => level == null
+    || (typeof r.geo_id === "string" && r.geo_id.length === (level + 1) * GUUID_SEGMENT);
+  const filteredRows = geoRows.filter(r => r[idField] === primaryId && atLevel(r));
 
   // Geometry lookup by geo_id directly against layer_data - not the
   // OGC-items fact-table filter, which only matches a record's own
@@ -871,7 +1098,7 @@ async function refreshMap() {
   // admin-level ancestors (see byGeographyFetch()/the duration/records
   // equivalents), which the OGC items endpoint would never find a
   // match for.
-  // Spatial concentration picked in the Classification box: the same values spread over a dasymetric
+  // Spatial concentration picked in the Map options box: the same values spread over a dasymetric
   // layer's H3 hexagons by land cover (counts divided, indices averaged - TARGET_DEFS[].dsmMode), drawn as
   // the hexagons or as a heatmap of them.
   let dsmNote = "";
@@ -879,8 +1106,9 @@ async function refreshMap() {
     try {
       // the units' outlines come along (drawn over the hexagons); without them the hexagons still show
       const [fc, outlines] = await Promise.all([
+        // a maximum or an average is not split over the hexagons: each takes its unit's value
         Api.dsmDistribute(state.dsmLayer, filteredRows.map(r => ({ geo_id: r.geo_id, value: r.value })),
-          def.dsmMode || "spread"),
+          aggParam() ? "assign" : (def.dsmMode || "spread")),
         Api.geometries(filteredRows.map(r => r.geo_id)).catch(() => ({})),
       ]);
       if (myToken !== mapRefreshToken) return;
@@ -895,15 +1123,15 @@ async function refreshMap() {
   }
 
   const geoIds = filteredRows.map(r => r.geo_id);
-  // With a reference picked (refvar.js) the map is bivariate: its values
-  // for the same places come with the geometries.
+  // With a reference picked (refvar.js) its values for the same places come with the geometries: in
+  // the tooltip, and as circles over the target's colours when the map is multivariate.
   const [geoJsonByGeoId, reference] = await Promise.all([
     geoIds.length ? Api.geometries(geoIds) : {},
     referenceValuesFor(geoIds),
   ]);
   if (myToken !== mapRefreshToken) return;
 
-  map.render(filteredRows, geoJsonByGeoId, def.mapTitle(filteredRows), reference, dsmNote);
+  map.render(filteredRows, geoJsonByGeoId, def.mapTitle(filteredRows), reference, dsmNote, multivariateOn());
 }
 
 // ---------------- OGC API Features URL (CQL2) ----------------
@@ -1023,7 +1251,7 @@ const HEAT_HEX_RES = 6;
 let hexRes = 6;
 try { hexRes = parseInt(localStorage.getItem(MAP_HEX_RES_KEY), 10) || 6; } catch (e) { /* ignore */ }
 
-// The Classification box's "Spatial concentration" (Admin units, Dasymetric, Heatmap) and, for the last
+// The Map options box's "Spatial concentration" (Admin units, Dasymetric, Heatmap) and, for the last
 // two, its "Distribute by" list: every layer of the region(s) -
 // each weight preset at each H3 resolution (5, 6, 7) - grouped by classification (land cover, vegetation
 // disturbance...). Reloaded on region change; a remembered layer of another region is dropped. The field
@@ -1113,8 +1341,8 @@ function renderDsmInfo() {
 
 // The date range of the figures on the map (the From / To filter, else the dates the inputs show).
 function dataPeriodText() {
-  const from = state.dateFrom || document.getElementById("dateFromInput")?.value || "";
-  const to = state.dateTo || document.getElementById("dateToInput")?.value || "";
+  const from = state.dateFrom || DateSlider.min || "";
+  const to = state.dateTo || DateSlider.max || "";
   return from || to ? `${from || "…"} – ${to || "…"}` : "";
 }
 
@@ -1240,6 +1468,8 @@ function initMapBoxToggles() {
       btn.innerHTML = collapsed ? "&#9656;" : "&#9662;";
       btn.title = collapsed ? "Show" : "Hide";
     });
+    // small screens (style.css, max-width 900px): the boxes start collapsed, the map stays in sight
+    if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) btn.click();
   });
 }
 
@@ -1317,7 +1547,8 @@ function initSetupMenu() {
   const versionLabel = document.getElementById("appVersionLabel");
   const loginBtn = document.getElementById("loginBtn");
 
-  versionLabel.textContent = `dix Dashboard v${APP_VERSION}`;
+  // the installation's name is added by initInstanceName() once dix-dash answers
+  versionLabel.textContent = `v${APP_VERSION}`;
 
   btn.addEventListener("click", () => {
     panel.hidden = !panel.hidden;
@@ -1335,6 +1566,23 @@ function initSetupMenu() {
     panel.hidden = true;
     Auth.ask(Auth.get() ? "A token is stored in this browser." : "");
   });
+}
+
+// ---------------- Installation name (top bar) ----------------
+//
+// dix-dash's /instance gives the project title (DIX_TITLE, shown next to the logo) and the
+// installation's name ("<DIX_INSTANCE>-dix", e.g. my-dix, shown with the version at the bottom of
+// the settings menu); "DIX" and the version alone stay when it cannot be read.
+async function initInstanceName() {
+  try {
+    const r = await fetch("/instance");
+    if (!r.ok) return;
+    const { name, title } = await r.json();
+    if (title) document.getElementById("projectTitle").textContent = title;
+    if (name) document.getElementById("appVersionLabel").textContent = `${name} · v${APP_VERSION}`;
+  } catch (e) {
+    /* keep the defaults */
+  }
 }
 
 // ---------------- Region switching (Settings menu) ----------------
@@ -1642,6 +1890,7 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
     await setTarget(v.target);
     // setTarget() follows the radios; a view set from code checks the matching one itself
     document.querySelectorAll('input[name="target"]').forEach(input => { input.checked = input.value === state.target; });
+    syncTargetSelect();
   }
   const lists = { sector_ids: "sectorIds", asset_ids: "assetIds", human_effect_ids: "humanEffectIds", hips_ids: "hipsIds", geo_ids: "geoIds" };
   Object.entries(lists).forEach(([k, s]) => { if (Array.isArray(v[k])) state[s] = v[k].slice(); });
@@ -1655,6 +1904,9 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
   if ("hazard_level" in v) state.hazardLevel = v.hazard_level != null && v.hazard_level !== "" ? Number(v.hazard_level) : null;
   if ("geo_level" in v) state.geoLevel = geoLevelOption(v.geo_level);
   if ("temporal_bucket" in v) state.temporalBucket = v.temporal_bucket || null;
+  // the totalization function is hidden and always Sum: a view asking for max / avg adds up too
+  state.agg = "sum";
+  document.getElementById("aggSelect").value = state.agg;
   document.getElementById("hazardLevelSelect").value = state.hazardLevel != null ? String(state.hazardLevel) : "";
   document.getElementById("geoLevelSelect").value = state.geoLevel || "";
   document.getElementById("temporalBucketSelect").value = state.temporalBucket || "";
@@ -1675,6 +1927,14 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
   // repopulates the list and reflects state.metric in their checked state.
   await refreshAssetList(true);
   if (refresh) await refreshDashboard();
+}
+
+// The admin level number of a level select value ("COL_lev2" -> 2, "COL_country" -> 0, "1" -> 1), as the
+// Damages service reads geo_level; null for none.
+function geoLevelNumber(value) {
+  if (value == null || value === "") return null;
+  const n = Number(String(value).replace(/^.*_lev/, "").replace(/^.*_country$/, "0"));
+  return Number.isInteger(n) && n >= 0 ? n : null;
 }
 
 // A geography level as one of the level select's values: the value itself
@@ -1751,6 +2011,9 @@ function markdownToHtml(md) {
 // until the user has settled on one specific value" rule applies here.
 // See mapRefreshToken above - same out-of-order-response problem, same fix.
 let chartsRefreshToken = 0;
+// the By Hazard pie always groups the records by Specific Hazard (HIPS level 3), whatever the HIPS
+// totalization; a record classified only by type or cluster keeps that name (it has no specific hazard)
+const PIE_HAZARD_LEVEL = 3;
 
 async function refreshCharts() {
   const myToken = ++chartsRefreshToken;
@@ -1769,7 +2032,7 @@ async function refreshCharts() {
 
   const [geoDist, byHips, ts] = await Promise.all([
     def.geographyDistribution(filters),
-    def.byHips(filters),
+    def.byHips(filters, PIE_HAZARD_LEVEL),
     def.timeseries(filters),
   ]);
   if (myToken !== chartsRefreshToken) return;
@@ -1820,7 +2083,7 @@ function activeTotalizationLabel(dimension) {
 // backend combines/labels them in (hazard -> geography -> temporal).
 function activeTotalizationDimensions() {
   const dims = [];
-  if (state.hazardLevel) dims.push({ key: "hazard", name: t("hips") });
+  if (state.hazardLevel) dims.push({ key: "hazard", name: t("hazards") });
   if (state.geoLevel) dims.push({ key: "geography", name: t("geographic_levels") });
   if (state.temporalBucket) dims.push({ key: "temporal", name: t("temporality") });
   return dims;
@@ -2097,6 +2360,7 @@ async function withLoading(promise) {
 }
 
 async function refreshDashboard() {
+  reviewOptions(); // alongside: greys out the options with no results (not waited for)
   // The Reference list (and the chosen reference) follows the query's
   // geography and period, so it is matched before the panels redraw (refvar.js) - only
   // when one is chosen: otherwise the list (seconds for a large region) loads alongside.
@@ -2129,16 +2393,14 @@ async function resetFilterSelections() {
   state.currency = "usd";
   state.hazardLevel = null;
   state.temporalBucket = null;
+  state.agg = "sum";
   state.tablePage = 0;
   state.recordsPage = 0;
 
+  document.getElementById("aggSelect").value = "sum";
   document.getElementById("hazardLevelSelect").value = "";
   document.getElementById("temporalBucketSelect").value = "";
-  RefVar.refId = "";
-  RefVar.year = "";
-  document.getElementById("refVariableSelect").value = "";
-  renderReferenceYearOptions();
-  syncMapControlsForReference();
+  resetReference();
 
   // Reset to the default target directly (not via setTarget(), which
   // is built for transitions - everything it would clear is already
@@ -2147,6 +2409,7 @@ async function resetFilterSelections() {
   document.querySelectorAll('input[name="target"]').forEach(input => {
     input.checked = input.value === "dsi";
   });
+  syncTargetSelect();
   document.querySelectorAll('input[name="currency"]').forEach(input => {
     input.checked = input.value === "usd";
   });
@@ -2194,6 +2457,7 @@ document.getElementById("resetFiltersBtn").addEventListener("click", async () =>
   initThemeToggle();
   initLanguageControl();
   initSetupMenu();
+  initInstanceName();
   await initRegionSelector();
   await initDateRangeInputs();
   await Promise.all([initSectorTree(), initHipsTree(), initGeoTree(), initHumanEffectTree(), initTotalizationControls()]);
@@ -2218,6 +2482,7 @@ function initLanguageReload() {
       hipsTreeControl.updateNodes(hipsNodes);
       if (typeof MhAnalysis !== "undefined") { MhAnalysis.net = null; MhAnalysis.g = null; } // hazard names of the network
       await refreshAssetList(true);
+      syncTargetSelect();
     } catch (e) {
       console.warn("language reload", e);
     }

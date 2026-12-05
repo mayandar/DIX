@@ -34,10 +34,11 @@ const SP_DEFAULTS = {
   svar: "value", per: 1, bivar: false,
 };
 
+// "No data" (none) is white, as on the main map (map.js NO_DATA_COLOR), and no other class is near white
 const SP_COLORS = {
-  HH: "#d7191c", LL: "#2c7bb6", HL: "#f4a6a0", LH: "#a6cfe3", ns: "#eeeeee", none: "#cccccc",
+  HH: "#d7191c", LL: "#2c7bb6", HL: "#f4a6a0", LH: "#a6cfe3", ns: "#d9d9d9", none: "#ffffff",
   hot: ["#fcae91", "#fb6a4a", "#cb181d"], cold: ["#bdd7e7", "#6baed6", "#2171b5"],
-  nbr: ["#b3382c", "#edf8e9", "#bae4b3", "#74c476", "#238b45"], sel: "#ff9800",
+  nbr: ["#b3382c", "#d9f0d3", "#bae4b3", "#74c476", "#238b45"], sel: "#ff9800",
 };
 
 const SpMath = {

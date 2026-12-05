@@ -5,6 +5,9 @@
  * it the whole graphs column, where its own tools have room (the Time Series
  * and By Geography open their analysis windows). Reports mode moves both panels elsewhere and is
  * left alone: the separator and the focus only act in the dashboard layout.
+ * Small screens (style.css, max-width 900px) stack the top bar, map and graphs in one column and
+ * turn the query panel into a drawer, opened by the top bar's button and closed by the backdrop,
+ * Escape or a wider window.
  */
 
 const PaneLayout = {
@@ -23,7 +26,35 @@ const PaneLayout = {
     this.setShare(share, false);
     this.bindSplitter();
     this.bindFocus();
+    this.bindDrawer();
     window.addEventListener("resize", () => this.setShare(this.share, false));
+  },
+
+  // ---------------- Small screens: the query panel as a drawer ----------------
+
+  SMALL: "(max-width: 900px)",
+
+  bindDrawer() {
+    const btn = document.getElementById("filtersToggleBtn");
+    const backdrop = document.getElementById("filtersBackdrop");
+    if (!btn) return;
+    btn.addEventListener("click", () => this.drawer(!document.body.classList.contains("filters-open")));
+    if (backdrop) backdrop.addEventListener("click", () => this.drawer(false));
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && document.body.classList.contains("filters-open")) this.drawer(false);
+    });
+    const mq = window.matchMedia(this.SMALL);
+    const changed = () => { if (!mq.matches) this.drawer(false); this.resized(); };
+    if (mq.addEventListener) mq.addEventListener("change", changed); else mq.addListener(changed);
+  },
+
+  drawer(open) {
+    open = !!open && window.matchMedia(this.SMALL).matches;
+    document.body.classList.toggle("filters-open", open);
+    const btn = document.getElementById("filtersToggleBtn");
+    const backdrop = document.getElementById("filtersBackdrop");
+    if (btn) btn.setAttribute("aria-expanded", String(open));
+    if (backdrop) backdrop.hidden = !open;
   },
 
   // The width map and graphs share: the layout's, less the query panel.

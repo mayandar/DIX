@@ -53,7 +53,7 @@ First increment done and tested in a cloud copy against the DIX_4 COL dump (51,3
 - Services: Geography (complete first API), Reference (datasets, best fit, aggregation, map),
   Damages (HIPs, records + validated upsert, summaries), Reports (reports read, formulas,
   calculators, 3 analytics methods, AI layer).
-- `db/dix_schema.sql`: clean structure, no data, migrations 001-012 marked applied (regenerated 2026-11-05).
+- `db/dix_schema.sql`: clean structure, no data, migrations 001-022 marked applied (regenerated 2026-12-03).
 - `scripts/create_dix_db.ps1`: creates my-dix from that file and sets `DB_NAME=my-dix` in `.env`.
 
 ## 4. Local environment (this PC)
@@ -560,7 +560,7 @@ gh keyring login). No hooks or automatic sync: commit and `git push` by hand.
 - **In the repo**: source code (packages, services, dashboard, DIX_ETL), tests, scripts, docs,
   examples (code and `*.src.html` templates), migrations, `db/dix_schema.sql`, `db/seeds/`
   (Colombia minimum wage) and the `db/fixes/` data-patch scripts.
-- **Structure, no data**: `db/dix_schema.sql` was regenerated from migrations 001-012 (pg_dump
+- **Structure, no data**: `db/dix_schema.sql` was regenerated from migrations 001-022 on 2026-12-03 (pg_dump
   --schema-only of a throwaway database built from the old snapshot + `dix-migrate`; round trip
   checked). Its only rows are `sys.schema_migrations`. Regenerate it whenever a migration is added,
   so new clones start from the latest structure.
@@ -1329,3 +1329,113 @@ grids rebuilt with `dix-dsm-build`.
 - Same for the other regions whose country unit had no geometry while level 1 had (BDI, LCA, SYR): country =
   ST_UnaryUnion of the level-1 units (ST_MakeValid first): Burundi 25,099 km2, Saint Lucia 603 km2 (4 parts),
   Syria 187,480 km2; all valid. Their dasymetric grids were not rebuilt (level 1 already covers the country).
+
+## 58. my-dix brought up to date from DIX_5's DIX5 (2026-12-03)
+
+User decision: DIX_6 / `my-dix` is now the main DIX project; DIX_5 (database `DIX5`) is the toolset that
+updates it (importers and geography scripts run with `DB_NAME=my-dix`). DIX_5's work after 2026-11-26, done
+on `DIX5` only, applied to `my-dix` (DIX_5 `docs/HANDOFF.md` sections 58-61 for the details). Backup first:
+`C:\Users\mayan\DEVEL\DIX_5\db\backups\my-dix_before_dix5_sync_2026-12-03.dump` (pg_dump -Fc, without
+`dsm.grid_cells` data, 1.5 GB).
+- Migration **021_etl_geo_aliases** (DIX_5's 020; DIX_6's 020 is `dsm_source_dates`): `etl.geo_aliases`.
+- Geography reviews, scripts in DIX_5 `docs/reviews/geography/`: Gambia (`gmb_fix.sql`, `gmb_aliases.sql`:
+  7 / 48 / 129 units), Maldives (`mdv_fix.sql`; the 21 atoll boundaries of `mdv_atolls.py` copied from DIX5 by
+  guuid; "Alif Dhaal"), Saint Kitts and Nevis (`kna_fix.sql`, `kna_aliases.sql`: 2 islands / 14 parishes), Togo
+  (`tgo_upgrade.sql`: 6 / 39 / 117, 2019 division from the country's shapefiles) and the 2,571 ANPC Togo records
+  (`dix-dmg-anpc`, source "Agence Nationale de la Protection Civile (Togo)").
+- Gambia's `card_version` of its 3,259 re-imported cards; DIX_ETL bookkeeping of the DTS/DELTA runs made from
+  DIX5 (70 `etl.runs`, 39,224 `etl.transfer_log` rows, 183,135 `etl.delta_ids` for 24 regions), so a sync from
+  my-dix does not upload those again.
+- Checked: records (versions, extids, places), every geography unit and layer, every reference dataset, effect
+  catalogues, links, aliases and regions identical in both databases. Views refreshed. Dasymetric grids of GMB,
+  KNA, MDV, TGO rebuilt (land cover, OPERA DIST, GHS-POP) with `grid.build_region` from the rasters on disk.
+- Open: the MDV OPERA DIST raster was cut to the old geography (3,566 km2 of the 22,816 the atolls now cover):
+  rerun `dix-dsm-opera --reg MDV`. A TGO DTS/DELTA upload (`setup`, then `disrecords` started 09:26) ran on
+  my-dix during the sync; its `disrecords` run was still 'running'. DIX_6's ETL code does not read
+  `etl.geo_aliases` yet (DIX_5 `services/etl` does).
+
+## 59. Database documentation and housekeeping (2026-12-03)
+
+- `docs/DATABASE.md`: roles and grants, an ER diagram per schema, conventions (guuid, dirty dates, headline
+  impacts), the data dictionary of every table and column, indexes, migrations. Update it with each migration.
+- Migration **022_housekeeping** (applied to my-dix): drops the duplicate GiST index `geo.idx_layerdata`
+  (`layer_data_idx` stays), sets the schema comments back to "dix" (they said DIX_5), drops DIX_4's empty
+  `dmg.transfer_log` (superseded by `etl.transfer_log`; kept with a notice where it has rows).
+- `ANALYZE` of the 21 small tables that had never been analyzed.
+- `db/dix_schema.sql` regenerated for 001-022 (was 001-012; roles now include `dix_dsm` and `dix_etl` in
+  `dix_dmg`). Round trip checked: a database loaded from it has nothing pending and the same structure as
+  my-dix.
+- Kept on purpose: the `extid` columns (still read by Damages, Geography and the ETL) and the free-text
+  `regions` columns of `ref.reference` / `rpt.reports` (still written next to the junction tables).
+- Open: `dmg.sectrecord` is empty while `etl.delta_ids` holds 617 k `sector_record` ids from DIX_4.
+
+## 60. DTS geography files without the country's level-1 copy (2026-12-03)
+
+ATG's geography import into DELTA failed: `division` rejected unit `ATG_L1`, a level-1 copy of the country
+(DesInventar's level 0 is the country: same code `ATG`, so the same national_id, which DELTA keeps unique).
+Same pattern in DMA, GRD, LCA, URY, VCT (KNA was fixed in the data, DIX_5 `kna_fix.sql`). User decision: fix
+the export, not the data. `geography.export_geofiles` leaves out a level-1 unit whose code is the country's
+and hangs its children from the country; records on the copy still resolve (division ids are looked up by
+code, which is the country's). ATG files regenerated in `reports/etl/dts/ATG` (+ `ATG.zip`, built by hand
+like the previous one); the six regions export with no duplicate national_id and no orphan parent.
+
+## 61. Database documentation as images and Word (2026-12-03)
+
+`docs/DATABASE.md` shows its diagrams as images: `docs/database/<name>.png`, rendered from the Mermaid sources
+`docs/database/<name>.mmd`. `docs/database/make_docs.js` re-renders them (`--render`, Mermaid CLI with the
+installed Edge) and builds `docs/database/my-dix_database.docx` from DATABASE.md (contents page, styled tables,
+wide diagrams on landscape pages). Needs the npm packages `docx` and `@mermaid-js/mermaid-cli` through
+NODE_PATH (see the script's header). After editing DATABASE.md or a `.mmd`, run it again.
+
+## 62. Dashboard: logo, responsive layout, hazard pie by specific hazard (2026-12-04)
+
+- The dix logo (`api/dash/ui/img/dix.png`, a copy of `images/dix.png`) sits left of "Totalization" in the top bar.
+- Responsive (`style.css`, end of file; `layout.js` `bindDrawer`): up to 1200px the query panel narrows to 260px;
+  up to 900px the page is one scrolling column (sticky top bar, map at 60% of the height, graphs two per row)
+  and the query panel is a drawer opened by the top bar's button (backdrop or Escape closes it); the map's
+  overlay boxes start collapsed, the analysis windows become bottom sheets, Reports mode stacks its columns.
+  Up to 560px the top bar's fields go two per row and stop sticking.
+- By Hazard pie: always grouped by Specific Hazard (`app.js` `PIE_HAZARD_LEVEL = 3`, passed to the target's
+  by-hips fetcher whatever the HIPS totalization; a record classified only by type or cluster keeps that
+  name). `charts.js renderByHazard` names each slice by the hazard's own name from the query panel's hazard
+  tree (some names hold a "/": "Power Outage/ or Blackout"), the full path in the tooltip, largest first.
+- Geographic level picked: the map draws only that level's units (`app.js refreshMap`, `geoLevelNumber`;
+  a row keyed by a coarser unit - a record placed only by country or province - used to paint that unit's
+  polygon under the others). By Geography (`geography-distribution`, Rust `analysis.rs` and Python
+  `analysis.py`) ranks only that level's units (top 10 + Other) and ends with one "Not disaggregated" bar
+  (`not_disaggregated: true`, label translated, dark grey `#5c6670`) holding what is recorded at a coarser
+  level or with no place, combined like "Other" (sum, max or mean).
+- Map colours: "No data" is always white (`map.js NO_DATA_COLOR`, the legends, spatial analysis `none`) and
+  no class is near white: `generateColorRamp` starts at a 30% tint kept at least 40 (of 255) from white,
+  darkening a colour picked too light first; the bivariate low/low grey is `#d4d4d4` (Stevens' `#e8e8e8`),
+  the spatial analysis' "not significant" `#d9d9d9` and its nearest-neighbour light green `#d9f0d3`.
+- Found while testing: Costa Rica's 495 districts (`CRI_lev3`) have no geometry in my-dix (3 of the 85
+  cantons neither), so the District level draws an empty map.
+
+## 63. Dashboard: Reference menu; no bivariate map, reference circles instead (2026-12-04)
+
+- The Reference picker left the Totalization bar: it is its own button (bar chart + line icon) left of the "?"
+  (`#refMenu` in `#reportsNavHeader`, before `#setupMenu`; tutorial.js puts the "?" between them). Its panel holds
+  the reference, its year and the map mode. A dot on the button shows a reference is in use.
+- **The bivariate map is gone** (user decision 2026-12-04; a k-means "groups of places" map was tried the same day
+  and dropped). The map is always the target's choropleth, with its classification / ranges / colour controls.
+  - A reference with no values below the country level (`isSubnationalReference`: not a series, max level > 0)
+    leaves the thematic map as it is; the multivariate option is disabled, with a hint.
+  - A subnational reference offers **Multivariate** (default) or **Thematic**. Multivariate adds proportional
+    circles (`circleLayer` in map.js: area ~ value, max radius 24 px, at each unit's interior point / largest part,
+    `REFERENCE_COLOR` #2f7fa8, also the reference's colour in the charts). Legend: the classes, then a nested-circle
+    key, the units without a reference value and Pearson r / Spearman rho with the target.
+- The reference values still reach `map.reference` (tooltip, spatial analysis) whatever the mode.
+- Charts unchanged: the reference on the second axis of By Geography and the Time Series.
+- Costa Rica test: WorldPop 2015-2030 at canton level -> 82 circles, r 0.31 / rho 0.38 with the DSI.
+
+## 64. Dashboard top bar: installation name, one Totalization section, always Sum (2026-12-04)
+
+- Left: the logo and the project title, `DIX_TITLE` in `.env` (default `DIX`; also in `.env.example`). The
+  installation's name (`<DIX_INSTANCE>-dix`, e.g. my-dix) and the version are at the bottom of the settings
+  menu ("my-dix · v5.0"). Both come from the new `GET /instance` of dix-dash (Rust `api/dash/src/main.rs` and
+  Python `services/dashboard`: `{"name": "my-dix", "title": "DIX"}`). Dix-dash rebuilt and restarted.
+- Centre: one boxed "Totalization" section with Hazards (was "HIPS"), Geographic levels and Temporality. On
+  tablets and phones it takes its own row under the logo and buttons.
+- The totalization function is hidden and always Sum: `#aggSelect` stays in the page (hidden), and a saved or
+  AI view asking for max / avg is applied as Sum. Damages still accepts `?agg=` for the API and MCP.

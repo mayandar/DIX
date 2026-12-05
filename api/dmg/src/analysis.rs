@@ -6,6 +6,7 @@
 // record with several places or hazards is never counted twice in one group; records without
 // geography or a current-catalogue hazard are kept ("not specified"); hips_ids and geo_ids include
 // descendants; human totals skip the Sendai disaggregations unless humaneff_ids asks for them;
+// agg=max|avg takes the largest or the mean of the group's per-record values instead of their sum;
 // reg_id may name several regions ('ETH,KEN') analysed together.
 
 use std::cmp::Ordering;
@@ -95,7 +96,11 @@ pub struct Filters {
     pub sector_ids: Option<Vec<String>>,   // assets, sectors
     pub asset_ids: Option<Vec<String>>,    // assets
     pub humaneff_ids: Option<Vec<String>>, // human
+    /// How a group's records combine: sum (default), max or avg of the per-record values.
+    pub agg: Option<String>,
 }
+
+pub const AGGS: &[&str] = &["sum", "max", "avg"];
 
 #[derive(Debug)]
 pub enum AnError {
@@ -342,6 +347,29 @@ fn aggregates(target: &str, metric: &str) -> Vec<String> {
     }
 }
 
+/// Value columns of a target's fact rows (what `aggregates` adds up).
+fn value_cols(target: &str) -> Vec<&'static str> {
+    match target {
+        "assets" => DAMAGE_METRICS.to_vec(),
+        "records" => vec![],
+        "dsi" => DSI_WEIGHTS.iter().map(|(i, _)| *i).collect(),
+        _ => vec!["value"],
+    }
+}
+
+/// Max or average over the records of a group: each record's values are first added up in the group
+/// (`inner` groups by the group columns and rec_uuid), then the group takes MAX / AVG of them.
+fn per_record_aggregates(target: &str, metric: &str, func: &str) -> Vec<String> {
+    let mut v: Vec<String> = value_cols(target).iter().map(|c| format!("{func}(k.{c}) AS {c}")).collect();
+    if target == "assets" {
+        v.push(format!("{func}(k.{metric}) AS value"));
+    }
+    if target == "assets" || target == "human" {
+        v.push("COUNT(DISTINCT k.rec_uuid) AS records_count".into());
+    }
+    v
+}
+
 fn item_extra(target: &str) -> &'static [&'static str] {
     match target {
         "assets" => &["item_measure", "sector_id", "sector"],
@@ -476,6 +504,9 @@ impl An<'_> {
     /// the target's item (asset, human effect, sector...) to the group.
     pub async fn aggregate(&self, target: &str, reg_id: &str, f: &Filters, by: &[&str], d: &Dims) -> R<Vec<Row>> {
         check(target, &d.metric, &d.currency, Some(&d.temporal_bucket))?;
+        if let Some(a) = f.agg.as_deref().filter(|a| !AGGS.contains(a)) {
+            return bad(format!("agg must be one of {}, got '{a}'", AGGS.join(", ")));
+        }
         regions(reg_id, &d.currency, target)?;
         let (cte, mut p) = self.records_cte(reg_id, f, true)?;
         let (facts_sql, fp) = facts(target, f, &d.currency);
@@ -520,15 +551,29 @@ impl An<'_> {
         }
         let group_cols: Vec<&str> = keys.iter().map(|(k, _)| *k).chain(item_cols.iter().copied()).collect();
         let mut selects: Vec<String> = group_cols.iter().map(|c| format!("k.{c}")).collect();
-        selects.extend(aggregates(target, &d.metric));
+        let func = match f.agg.as_deref() {
+            Some("max") if target != "records" => Some("MAX"),
+            Some("avg") if target != "records" => Some("AVG"),
+            _ => None,
+        };
+        match func {
+            Some(func) => selects.extend(per_record_aggregates(target, &d.metric, func)),
+            None => selects.extend(aggregates(target, &d.metric)),
+        }
         let key_list = keys.iter().map(|(k, e)| format!("{e} AS {k}")).collect::<Vec<_>>().join(", ");
-        let source = if !joins.is_empty() {
+        let mut source = if !joins.is_empty() {
             format!("(SELECT DISTINCT {key_list}, f.*\n                      FROM facts f {}) k", joins.join(" "))
         } else if !keys.is_empty() {
             format!("(SELECT {key_list}, f.* FROM facts f) k")
         } else {
             "facts k".into()
         };
+        if func.is_some() {
+            // each record's values added up within the group first, then MAX / AVG over the records
+            let inner_keys: Vec<String> = group_cols.iter().map(|c| format!("k.{c}")).chain(["k.rec_uuid".to_string()]).collect();
+            let sums = value_cols(target).iter().map(|c| format!("SUM(k.{c}) AS {c}")).collect::<Vec<_>>().join(", ");
+            source = format!("(SELECT {keys}, {sums} FROM {source} GROUP BY {keys}) k", keys = inner_keys.join(", "));
+        }
         let group = if group_cols.is_empty() {
             String::new()
         } else {
@@ -846,10 +891,34 @@ impl An<'_> {
         Ok(json!({"total_count": total, "columns": columns, "rows": page}))
     }
 
-    /// Top 10 geographies by value plus one 'Other' bar summing the rest (rn 1..11).
+    /// Top 10 geographies by value plus one 'Other' bar summing the rest (rn 1..11); with agg max or avg,
+    /// 'Other' is the largest or the mean of the rest. With a geo_level, only the units of that level are
+    /// ranked: what is recorded at a coarser level (or with no place) cannot be split among them and comes
+    /// last, in one 'Not disaggregated' bar (`not_disaggregated: true`), combined the same way as 'Other'.
     pub async fn geography_distribution(&self, target: &str, reg_id: &str, f: &Filters, geo_level: Option<i64>, metric: &str, currency: &str) -> R<Vec<Value>> {
         let d = Dims { geo_level, breakdown: false, metric: metric.into(), currency: currency.into(), ..Default::default() };
         let ranked = rank(self.aggregate(target, reg_id, f, &["geography"], &d).await?, None);
+        let (ranked, coarser): (Vec<Row>, Vec<Row>) = match geo_level {
+            Some(lv) => {
+                let width = ((lv + 1) * GUUID_SEGMENT as i64) as usize;
+                ranked.into_iter().partition(|r| r.get("geo_id").and_then(Value::as_str).is_some_and(|g| g.chars().count() == width))
+            }
+            None => (ranked, vec![]),
+        };
+        let combine = |rest: &[Row]| -> Value {
+            let all_int = rest.iter().all(|r| r.get("value").is_none_or(|v| v.is_null() || v.is_i64() || v.is_u64()));
+            let nums = || rest.iter().filter_map(|r| num(r, "value"));
+            if f.agg.as_deref() == Some("max") && target != "records" {
+                json!(nums().fold(f64::NEG_INFINITY, f64::max))
+            } else if f.agg.as_deref() == Some("avg") && target != "records" {
+                let v: Vec<f64> = nums().collect();
+                json!(if v.is_empty() { 0.0 } else { py_sum(v.iter().copied()) / v.len() as f64 })
+            } else if all_int {
+                json!(rest.iter().map(|r| r.get("value").and_then(Value::as_i64).unwrap_or(0)).sum::<i64>())
+            } else {
+                json!(py_sum(rest.iter().map(|r| num(r, "value").unwrap_or(0.0))))
+            }
+        };
         let mut out: Vec<Value> = ranked
             .iter()
             .take(10)
@@ -857,14 +926,11 @@ impl An<'_> {
             .map(|(i, r)| json!({"label": r.get("geo_name"), "geo_id": r.get("geo_id"), "value": r.get("value"), "rn": i + 1}))
             .collect();
         if ranked.len() > 10 {
-            let rest = &ranked[10..];
-            let all_int = rest.iter().all(|r| r.get("value").is_none_or(|v| v.is_null() || v.is_i64() || v.is_u64()));
-            let value = if all_int {
-                json!(rest.iter().map(|r| r.get("value").and_then(Value::as_i64).unwrap_or(0)).sum::<i64>())
-            } else {
-                json!(py_sum(rest.iter().map(|r| num(r, "value").unwrap_or(0.0))))
-            };
-            out.push(json!({"label": "Other", "geo_id": null, "value": value, "rn": 11}));
+            out.push(json!({"label": "Other", "geo_id": null, "value": combine(&ranked[10..]), "rn": 11}));
+        }
+        if !coarser.is_empty() {
+            let rn = out.len() + 1;
+            out.push(json!({"label": "Not disaggregated", "geo_id": null, "value": combine(&coarser), "rn": rn, "not_disaggregated": true}));
         }
         Ok(out)
     }
@@ -1059,6 +1125,135 @@ impl An<'_> {
             .await?
             .unwrap_or_default();
         Ok(json!({"min_date": row.get("min_date"), "max_date": row.get("max_date")}))
+    }
+
+    /// The published records of the region(s) passing the filters, as WHERE clauses on `r`
+    /// (dmg.records); `skip` leaves one dimension's own selection out ("hips" or "geo").
+    fn record_where(&self, reg_id: &str, f: &Filters, skip: &str) -> R<(Vec<String>, Vec<P>)> {
+        let ed = event_date_expr();
+        let mut wh = vec!["r.reg_id = ANY(%s)".to_string(), "r.status = 'published'".into()];
+        let mut p = vec![P::TextArr(regions(reg_id, "usd", "")?)];
+        if let Some(d) = f.date_from.as_ref().filter(|d| !d.is_empty()) {
+            wh.push(format!("{ed} >= %s::date"));
+            p.push(P::from(d.as_str()));
+        }
+        if let Some(d) = f.date_to.as_ref().filter(|d| !d.is_empty()) {
+            wh.push(format!("{ed} <= %s::date"));
+            p.push(P::from(d.as_str()));
+        }
+        if skip != "hips"
+            && let Some(h) = self.hips_filter(f)
+        {
+            wh.push("EXISTS (SELECT 1 FROM dmg.groupsrecord gr0 WHERE gr0.record_id = r.rec_uuid AND gr0.grp_id = ANY(%s))".into());
+            p.push(P::TextArr(h));
+        }
+        if skip != "geo" && some(&f.geo_ids).is_some() {
+            wh.push("EXISTS (SELECT 1 FROM dmg.georecord g0 WHERE g0.record_id = r.rec_uuid AND g0.geogra_id LIKE ANY(%s))".into());
+            p.push(P::TextArr(geo_patterns(f)));
+        }
+        Ok((wh, p))
+    }
+
+    /// Which choices of the query panel still give results with the rest of the query: the hazards,
+    /// places and target items (human effects; sectors and assets) with data when that dimension's
+    /// own selection is left out, and whether each target has data with the hazards, places and dates.
+    /// Plain EXISTS / DISTINCT queries (no grouping or headline arithmetic), run together.
+    pub async fn availability(&self, target: &str, reg_id: &str, f: &Filters, currency: &str) -> R<Value> {
+        check(target, "total", currency, None)?;
+        regions(reg_id, currency, target)?;
+        let col = currency_col(currency);
+        // a record with data for target `t`; `own` adds the target's item selection
+        let has_data = |t: &str, own: bool, p: &mut Vec<P>| -> String {
+            let mut c: Vec<String> = vec![];
+            match t {
+                "assets" => {
+                    c.push("(d.total > 0 OR d.damaged > 0 OR d.destroyed > 0)".into());
+                    if own {
+                        any_clause("a.sector_id", &f.sector_ids, &mut c, p);
+                    }
+                    if own && some(&f.asset_ids).is_some() {
+                        any_clause("a.id", &f.asset_ids, &mut c, p);
+                    } else {
+                        c.push("a.kind = 'asset'".into());
+                    }
+                    format!("EXISTS (SELECT 1 FROM dmg.damages d JOIN dmg.assets a ON a.id = d.asset_id WHERE d.record_id = r.rec_uuid AND {})", c.join(" AND "))
+                }
+                "human" => {
+                    c.push("hm.value > 0".into());
+                    if own && some(&f.humaneff_ids).is_some() {
+                        any_clause("hm.humaneff_id", &f.humaneff_ids, &mut c, p);
+                    } else {
+                        c.push("hm.humaneff_id NOT LIKE '%%=%%'".into());
+                    }
+                    format!("EXISTS (SELECT 1 FROM dmg.human hm WHERE hm.record_id = r.rec_uuid AND {})", c.join(" AND "))
+                }
+                "sectors" => {
+                    if own {
+                        any_clause("a.sector_id", &f.sector_ids, &mut c, p);
+                    }
+                    c.insert(0, "d.record_id = r.rec_uuid".into());
+                    format!("r.duration > 0 AND EXISTS (SELECT 1 FROM dmg.damages d JOIN dmg.assets a ON a.id = d.asset_id WHERE {})", c.join(" AND "))
+                }
+                "economic" => format!("r.{col} > 0"),
+                _ => "true".into(),
+            }
+        };
+        let mut queries: Vec<(&str, String, Vec<P>)> = vec![];
+        // hazards and places: the query without its own hazard / place selection
+        for (key, skip, join, id) in [
+            ("hips_ids", "hips", "JOIN dmg.groupsrecord x ON x.record_id = r.rec_uuid", "x.grp_id"),
+            ("geo_ids", "geo", "JOIN dmg.georecord x ON x.record_id = r.rec_uuid", "x.geogra_id"),
+        ] {
+            let (mut wh, mut p) = self.record_where(reg_id, f, skip)?;
+            wh.push(has_data(target, true, &mut p));
+            queries.push((key, format!("SELECT DISTINCT {id} AS id FROM dmg.records r {join} WHERE {}", wh.join(" AND ")), p));
+        }
+        // the target's items, without the target's own item selection
+        let items = match target {
+            "human" => Some(("SELECT DISTINCT hm.humaneff_id AS id FROM dmg.records r JOIN dmg.human hm ON hm.record_id = r.rec_uuid", "hm.value > 0")),
+            "assets" => Some((
+                "SELECT DISTINCT a.id AS id, a.sector_id FROM dmg.records r JOIN dmg.damages d ON d.record_id = r.rec_uuid JOIN dmg.assets a ON a.id = d.asset_id",
+                "(d.total > 0 OR d.damaged > 0 OR d.destroyed > 0)",
+            )),
+            "sectors" => Some((
+                "SELECT DISTINCT a.sector_id AS id, a.sector_id FROM dmg.records r JOIN dmg.damages d ON d.record_id = r.rec_uuid JOIN dmg.assets a ON a.id = d.asset_id",
+                "r.duration > 0",
+            )),
+            _ => None,
+        };
+        if let Some((sql, cond)) = items {
+            let (mut wh, p) = self.record_where(reg_id, f, "")?;
+            wh.push(cond.into());
+            queries.push(("items", format!("{sql} WHERE {}", wh.join(" AND ")), p));
+        }
+        // the targets: any record with data under the hazards, places and dates
+        for t in TARGETS.iter().filter(|t| **t != "records") {
+            let (mut wh, mut p) = self.record_where(reg_id, f, "")?;
+            wh.push(has_data(t, false, &mut p));
+            queries.push((t, format!("SELECT EXISTS (SELECT 1 FROM dmg.records r WHERE {}) AS id", wh.join(" AND ")), p));
+        }
+        let results = futures::future::try_join_all(queries.iter().map(|(_, sql, p)| self.db.all(sql, p))).await?;
+        let mut out = Map::new();
+        let mut targets = Map::new();
+        for ((key, _, _), rows) in queries.iter().zip(results) {
+            let ids = || rows.iter().filter_map(|r| r.get("id").cloned()).filter(|v| !v.is_null()).collect::<Vec<_>>();
+            match *key {
+                "hips_ids" | "geo_ids" => {
+                    out.insert(key.to_string(), json!(ids()));
+                }
+                "items" => {
+                    out.insert("items".into(), json!(ids()));
+                    let sectors: BTreeSet<String> = rows.iter().filter_map(|r| r.get("sector_id").and_then(Value::as_str).map(str::to_string)).collect();
+                    out.insert("sector_ids".into(), json!(sectors));
+                }
+                t => {
+                    targets.insert(t.to_string(), json!(rows.first().and_then(|r| r.get("id")).and_then(Value::as_bool).unwrap_or(false)));
+                }
+            }
+        }
+        targets.insert("records".into(), targets.get("dsi").cloned().unwrap_or(json!(false)));
+        out.insert("targets".into(), Value::Object(targets));
+        Ok(Value::Object(out))
     }
 
     /// What the analysis endpoints accept: targets, metrics, and the levels/buckets for the region.

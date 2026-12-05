@@ -1,0 +1,42 @@
+erDiagram
+    reference ||--o{ reference : "parent_id"
+    reference ||--o{ ref_items : "ref_id"
+    reference ||--o{ ref_series : "ref_id (cascade)"
+    reference ||--o{ ref_regions : "ref_id (cascade)"
+    reference ||--o{ translation : "ref_id (no FK)"
+    geo_region ||--o{ ref_regions : "region_id"
+    geo_layer_data ||--o{ ref_items : "geogra_id"
+    geo_layer_data ||--o{ ref_series : "geogra_id"
+
+    reference {
+        varchar ref_id PK
+        varchar name
+        varchar reftype "economic, exposure, vulnerability, geographic"
+        varchar metric "number, rate, percentage, monetary"
+        varchar aggre_function
+        varchar parent_id FK
+    }
+    ref_items {
+        varchar refit_id PK
+        varchar ref_id FK
+        varchar geogra_id FK
+        int year_ini
+        int year_end
+        float8 value
+    }
+    ref_series {
+        varchar ref_id PK,FK
+        varchar geogra_id PK,FK
+        date date_ini PK
+        smallint days
+        real value
+    }
+    ref_regions {
+        varchar ref_id PK,FK
+        varchar region_id PK,FK
+    }
+    translation {
+        varchar lang PK
+        varchar ref_id PK
+        varchar name
+    }

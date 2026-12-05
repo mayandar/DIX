@@ -550,14 +550,26 @@ def table(target: str, reg_id: str, f: Filters, hazard_level: int | None = None,
 
 def geography_distribution(target: str, reg_id: str, f: Filters, geo_level: int | None = None,
                            metric: str = "total", currency: str = "usd") -> list[dict]:
-    """Top 10 geographies by value plus one 'Other' bar summing the rest (rn 1..11)."""
+    """
+    Top 10 geographies by value plus one 'Other' bar summing the rest (rn 1..11). With a geo_level, only
+    the units of that level are ranked: what is recorded at a coarser level (or with no place) cannot be
+    split among them and comes last, in one 'Not disaggregated' bar (`not_disaggregated: True`).
+    """
     rows = aggregate(target, reg_id, f, ("geography",), geo_level=geo_level, breakdown=False,
                      metric=metric, currency=currency)
     ranked = _rank(rows, None)
+    coarser = []
+    if geo_level is not None:
+        width = (int(geo_level) + 1) * GUUID_SEGMENT
+        coarser = [r for r in ranked if not (r["geo_id"] and len(r["geo_id"]) == width)]
+        ranked = [r for r in ranked if r["geo_id"] and len(r["geo_id"]) == width]
     out = [{"label": r["geo_name"], "geo_id": r["geo_id"], "value": r["value"], "rn": i + 1}
            for i, r in enumerate(ranked[:10])]
     if len(ranked) > 10:
         out.append({"label": "Other", "geo_id": None, "value": sum(r["value"] or 0 for r in ranked[10:]), "rn": 11})
+    if coarser:
+        out.append({"label": "Not disaggregated", "geo_id": None, "value": sum(r["value"] or 0 for r in coarser),
+                    "rn": len(out) + 1, "not_disaggregated": True})
     return out
 
 

@@ -32,15 +32,22 @@
   <!-- ===== LEFT: FILTER PANEL (TREES) ===== -->
   <aside class="filters-panel" id="filtersPanel">
 
-    <h3 class="filter-section-title" data-i18n="targets">Targets</h3>
-
-    <div class="filter-block">
-      <div class="target-list" id="targetList">
-        <label class="target-option"><input type="radio" name="target" value="sectors"> <span data-i18n="target_sectors">Sectors</span> <span class="target-hint" data-i18n="target_sectors_hint">(disruption, days)</span></label>
-        <label class="target-option"><input type="radio" name="target" value="assets"> <span data-i18n="target_assets">Assets</span></label>
-        <label class="target-option"><input type="radio" name="target" value="human"> <span data-i18n="target_human">Human Effect</span></label>
-        <label class="target-option"><input type="radio" name="target" value="economic"> <span data-i18n="target_economic">Total Economic Damage</span></label>
-        <label class="target-option" title="Zhao et al. (2024) Disaster Severity Index - a weighted composite of affected population, deaths/missing, crop and housing damage, and direct economic loss, Max-Min normalized across the current results"><input type="radio" name="target" value="dsi" checked> <span data-i18n="target_dsi">Disaster Severity Index</span> <a href="https://doi.org/10.1016/j.ecolind.2024.112497" target="_blank" rel="noopener" class="target-source-link" title="Zhao et al. (2024), Ecological Indicators 166, 112497 - opens in a new tab" data-i18n="target_dsi_source">[source]</a></label>
+    <!-- Targets: a list with icons right of the title (app.js initTargetControls()); the options are the
+         target radios, so code that reads input[name="target"] keeps working. A target with no data for
+         the hazards, places and dates picked is greyed out (reviewOptions()). -->
+    <div class="filter-title-row">
+      <h3 class="filter-section-title" data-i18n="targets">Targets</h3>
+      <div class="tsel" id="targetSelect">
+        <button type="button" class="tsel-btn" id="targetSelectBtn" aria-haspopup="listbox" aria-expanded="false">
+          <span class="tsel-icon" id="targetSelectIcon"></span><span class="tsel-name" id="targetSelectName"></span><span class="tsel-caret" aria-hidden="true">&#9662;</span>
+        </button>
+        <div class="tsel-list" id="targetList" role="listbox" hidden>
+        <label class="tsel-option" role="option" data-target="sectors"><input type="radio" name="target" value="sectors"><span class="tsel-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 21V10l5 3V10l5 3V10l5 3V4h3v17z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M7 17h2M12 17h2M17 17h2" stroke="currentColor" stroke-width="1.6"/></svg></span><span class="tsel-text"><span data-i18n="target_sectors">Sectors</span> <span class="target-hint" data-i18n="target_sectors_hint">(disruption, days)</span></span></label>
+        <label class="tsel-option" role="option" data-target="assets"><input type="radio" name="target" value="assets"><span class="tsel-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 11l9-7 9 7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M5 10v10h14V10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path d="M10 20v-6h4v6" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></span><span class="tsel-text"><span data-i18n="target_assets">Assets</span></span></label>
+        <label class="tsel-option" role="option" data-target="human"><input type="radio" name="target" value="human"><span class="tsel-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="9" cy="7" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><circle cx="17" cy="8" r="2.4" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M16 13.2c3 .1 5 2.3 5 5.3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg></span><span class="tsel-text"><span data-i18n="target_human">Human Effect</span></span></label>
+        <label class="tsel-option" role="option" data-target="economic"><input type="radio" name="target" value="economic"><span class="tsel-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M15 8.5c-.6-1-1.7-1.5-3-1.5-1.7 0-3 .9-3 2.3 0 3.2 6 1.8 6 5 0 1.4-1.3 2.4-3 2.4-1.4 0-2.6-.6-3.1-1.6M12 5.5v1.5M12 17v1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg></span><span class="tsel-text"><span data-i18n="target_economic">Total Economic Damage</span></span></label>
+        <label class="tsel-option" role="option" data-target="dsi" title="Zhao et al. (2024) Disaster Severity Index - a weighted composite of affected population, deaths/missing, crop and housing damage, and direct economic loss, Max-Min normalized across the current results"><input type="radio" name="target" value="dsi" checked><span class="tsel-icon"><svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3.5 17a8.5 8.5 0 1 1 17 0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M12 17l4.5-6" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="17" r="1.6" fill="currentColor"/></svg></span><span class="tsel-text"><span data-i18n="target_dsi">Disaster Severity Index</span> <a href="https://doi.org/10.1016/j.ecolind.2024.112497" target="_blank" rel="noopener" class="target-source-link" title="Zhao et al. (2024), Ecological Indicators 166, 112497 - opens in a new tab" data-i18n="target_dsi_source">[source]</a></span></label>
+        </div>
       </div>
     </div>
 
@@ -89,27 +96,54 @@
       <div id="geoTree" class="tree"></div>
     </div>
 
-    <div class="filter-block">
-      <div class="date-range-inputs">
-        <label for="dateFromInput" data-i18n="from">From</label>
-        <input type="text" id="dateFromInput" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
-        <label for="dateToInput" data-i18n="to">To</label>
-        <input type="text" id="dateToInput" placeholder="YYYY-MM-DD" maxlength="10" autocomplete="off">
+    <!-- Period: a two-handle slider over the region's first..last event date (app.js initDateSlider()). -->
+    <div class="filter-block" id="dateSlider">
+      <div class="hint-row">
+        <p class="hint" data-i18n="period">Period</p>
+        <span class="date-slider-value" id="dateSliderValue" aria-live="polite"></span>
       </div>
+      <div class="date-slider">
+        <div class="date-slider-track"><div class="date-slider-fill" id="dateSliderFill"></div></div>
+        <input type="range" id="dateFromRange" min="0" max="0" value="0" step="1" data-i18n-title="from" title="From" aria-label="From">
+        <input type="range" id="dateToRange" min="0" max="0" value="0" step="1" data-i18n-title="to" title="To" aria-label="To">
+      </div>
+      <div class="date-slider-ends"><span id="dateSliderMin"></span><span id="dateSliderMax"></span></div>
     </div>
 
     <div class="filter-block">
       <button id="resetFiltersBtn" class="btn-secondary" data-i18n="reset">Reset</button>
     </div>
   </aside>
+  <!-- behind the query panel when it is a drawer (small screens): a tap closes it -->
+  <div class="filters-backdrop" id="filtersBackdrop" hidden></div>
 
-  <!-- ===== TOP: RESULTS TOP BAR - #1 totalization controls, #2 Reports
-       button (spans both the map and charts columns, above them). ===== -->
+  <!-- ===== TOP: RESULTS TOP BAR - the logo and the installation's name, the totalization controls
+       (one section, centred), then the Reference / ? / settings / Reports buttons (spans both the map
+       and charts columns, above them). ===== -->
   <div class="results-top-bar" id="resultsTopBar">
-    <div class="rtb-totals">
-      <span class="rtb-title" data-i18n="totalization">Totalization</span>
+    <div class="rtb-brand">
+      <!-- small screens only (style.css): the query panel is a drawer this button opens (layout.js) -->
+      <button type="button" id="filtersToggleBtn" class="filters-toggle-btn" aria-controls="filtersPanel" aria-expanded="false"
+              data-i18n-title="filters_toggle" title="Show the query panel">
+        <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M7 12h10M10 18h4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <img src="img/dix.png" class="rtb-logo" alt="dix" width="32" height="32">
+      <!-- the project title (DIX_TITLE in .env), from dix-dash's /instance (app.js initInstanceName) -->
+      <span class="rtb-instance" id="projectTitle">DIX</span>
+    </div>
+    <section class="rtb-totals" aria-labelledby="totalsTitle">
+      <span class="rtb-title" id="totalsTitle" data-i18n="totalization">Totalization</span>
+      <!-- Totalization function: how the records of each group combine (Damages analysis ?agg=). Hidden:
+           the dashboard always adds up (Sum); the control and ?agg= stay for saved views and the API. -->
+      <div class="rtb-field" hidden>
+        <select id="aggSelect" data-i18n-title="agg_function_hint" title="How the records of each group combine" aria-label="Function">
+          <option value="sum" data-i18n="agg_sum">&#931; Sum</option>
+          <option value="max" data-i18n="agg_max">&#8593; Max</option>
+          <option value="avg" data-i18n="agg_avg">x&#772; Average</option>
+        </select>
+      </div>
       <div class="rtb-field">
-        <label for="hazardLevelSelect" data-i18n="hips">HIPS</label>
+        <label for="hazardLevelSelect" data-i18n="hazards">Hazards</label>
         <select id="hazardLevelSelect">
           <option value="" data-i18n="none_option">(none)</option>
           <option value="1" data-i18n="hz_type">Type</option>
@@ -149,19 +183,7 @@
         <input type="text" id="aiPromptInput" data-i18n-placeholder="ai_prompt_placeholder" placeholder="Ask in natural language…" autocomplete="off">
         <span class="rtb-ai-message" id="aiPromptMessage" hidden></span>
       </div>
-      <!-- Second variable: a Reference dataset with values in the selected region(s)
-           (Reference /ref/v1/regions/{reg}/references). Picking one turns the map into a
-           bivariate choropleth (target x reference) and adds it on a second chart axis. -->
-      <div class="rtb-field rtb-field--ref">
-        <label for="refVariableSelect" data-i18n="ref_variable_label">Reference</label>
-        <select id="refVariableSelect">
-          <option value="" data-i18n="none_option">(none)</option>
-        </select>
-        <label for="refYearSelect" class="visually-hidden" data-i18n="ref_year_label">Reference year</label>
-        <select id="refYearSelect" hidden></select>
-        <span class="rtb-ref-message" id="refMessage" hidden></span>
-      </div>
-    </div>
+    </section>
     <!-- AI answer (Reports POST /rpt/v1/ai/ask: the model answers with the DIX MCP tools and may
          return a dashboard view, applied here). Opened by the AI Prompt, closed with x or Escape. -->
     <section id="aiPanel" class="ai-panel" hidden aria-labelledby="aiPanelTitle">
@@ -210,6 +232,38 @@
            gear icon rather than loose top-bar controls. Travels with the
            rest of #reportsNavHeader between normal/Reports mode, same as
            before. -->
+      <!-- Reference (refvar.js): a second variable, a Reference dataset with values in the selected region(s)
+           (Reference /ref/v1/regions/{reg}/references), next to the "?" (tutorial.js puts it between this
+           menu and the gear). It is drawn on a second axis of the By Geography and Time Series charts; on
+           the map, for a reference with values below the country level, it can be drawn as circles over
+           the target's choropleth (multivariate); otherwise the map shows the target only. -->
+      <div class="setup-menu-dropdown ref-menu" id="refMenu">
+        <button type="button" id="refMenuBtn" class="theme-toggle-btn ref-menu-btn" aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="refMenuPanel" aria-label="Reference" title="Reference">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M3 20h18" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/><path d="M5 20v-6M9 20V9M13 20v-4M17 20V6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/><path d="M4 11l5-4 4 3 7-6" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="2 2"/></svg>
+          <span class="ref-menu-dot" hidden></span>
+        </button>
+        <div id="refMenuPanel" class="reports-dropdown-panel setup-menu-panel ref-menu-panel" hidden>
+          <div class="ref-menu-title" data-i18n="ref_variable_label">Reference</div>
+          <label for="refVariableSelect" class="visually-hidden" data-i18n="ref_variable_label">Reference</label>
+          <select id="refVariableSelect" class="ref-menu-select">
+            <option value="" data-i18n="none_option">(none)</option>
+          </select>
+          <div class="setup-menu-row" id="refYearRow" hidden>
+            <label for="refYearSelect" data-i18n="ref_year_label">Reference year</label>
+            <select id="refYearSelect" class="lang-select"></select>
+          </div>
+          <span class="rtb-ref-message" id="refMessage" hidden></span>
+          <!-- the map: the target's choropleth; a subnational reference can add its circles over it -->
+          <fieldset class="ref-map-mode" id="refMapMode" hidden>
+            <legend data-i18n="ref_map">Map</legend>
+            <label><input type="radio" name="refMapMode" value="thematic"> <span data-i18n="ref_map_thematic">Thematic (the target only)</span></label>
+            <label id="refMultiOption"><input type="radio" name="refMapMode" value="multivariate" checked> <span data-i18n="ref_map_multivariate">Multivariate (target colours + reference circles)</span></label>
+            <p class="ref-hint" id="refMultiHint" data-i18n="ref_multi_national" hidden>This reference has no values below the country level: the map shows the target only.</p>
+          </fieldset>
+          <p class="ref-hint" data-i18n="ref_charts_note">Charts: the reference on a second axis of By Geography and the Time Series.</p>
+        </div>
+      </div>
       <div class="setup-menu-dropdown" id="setupMenu">
         <button type="button" id="setupMenuBtn" class="theme-toggle-btn" title="Settings" aria-label="Settings">⚙️</button>
         <div id="setupMenuPanel" class="reports-dropdown-panel setup-menu-panel" hidden>
@@ -261,7 +315,7 @@
     <div id="map" class="map"></div>
     <div id="mapControls" class="map-controls">
       <div class="map-box-header">
-        <span class="map-box-title" data-i18n="map_classification">Classification</span>
+        <span class="map-box-title" data-i18n="map_options">Map options</span>
         <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide">&#9662;</button>
       </div>
       <div class="map-box-body">

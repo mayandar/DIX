@@ -1,0 +1,39 @@
+erDiagram
+    region ||--o{ layers : "reg_id"
+    layer_type ||--o{ layers : "laytype_id"
+    layers ||--o{ layer_data : "lay_id"
+    layer_data ||--o{ layer_data : "guuid_parent (= guuid minus 5 chars)"
+    layer_data ||--o{ laydata_edges : "gsource"
+    layer_data ||--o{ laydata_edges : "gtarget"
+
+    region {
+        varchar region_id PK "ISO3, e.g. COL"
+        varchar name
+        varchar lang
+        varchar sources
+    }
+    layer_type {
+        varchar id PK "admin, hazevents, basins..."
+        varchar laytype_name
+    }
+    layers {
+        varchar lay_id PK "COL_country, COL_lev1, COL_haz"
+        varchar reg_id FK
+        varchar laytype_id FK
+        varchar name
+    }
+    layer_data {
+        varchar guuid PK "geo_id"
+        varchar lay_id FK
+        varchar guuid_parent FK
+        varchar code
+        varchar name
+        varchar fullname
+        geometry geom "Geometry 4326"
+    }
+    laydata_edges {
+        varchar lde_id PK
+        varchar gsource FK
+        varchar gtarget FK
+        varchar graphtype
+    }

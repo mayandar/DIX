@@ -1909,7 +1909,7 @@ function buildPreviewChart(canvasEl, kind, rows, metricLabel, capturedStyle) {
     // reference/function instead (see reports.py's run_scenario()).
     const labels = rows.map(r => r.label);
     const palette = charts._palette(labels.length);
-    const colors = labels.map((l, i) => l === "Other" ? "#999999" : colorFromCaptured(capturedStyle, l, i, palette));
+    const colors = labels.map((l, i) => l === "Other" ? "#999999" : l === "Not disaggregated" ? "#5c6670" : colorFromCaptured(capturedStyle, l, i, palette));
     config = {
       type: chartType,
       data: { labels, datasets: [{ label: metricLabel, data: rows.map(r => r.value), backgroundColor: colors }] },

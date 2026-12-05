@@ -24,6 +24,8 @@ class DashSettings(CommonSettings):
     dash_dmg_url: str | None = "http://127.0.0.1:9002"
     dash_rpt_url: str | None = "http://127.0.0.1:9003"
     dash_dsm_url: str | None = "http://127.0.0.1:9005"
+    # the project title shown next to the logo of the page
+    dix_title: str = "DIX"
 
 
 settings = DashSettings()
@@ -69,6 +71,13 @@ async def health():
         except httpx.HTTPError as e:
             out[key] = f"unreachable ({type(e).__name__})"
     return {"service": "dash", "status": "ok" if all(v == "ok" for v in out.values()) else "degraded", "peers": out}
+
+
+@app.get("/instance")
+async def instance():
+    """The project title (DIX_TITLE, next to the logo of the page) and the installation's name
+    ("<DIX_INSTANCE>-dix", e.g. my-dix, in its settings menu)."""
+    return {"name": settings.install_name, "title": settings.dix_title}
 
 
 async def _forward(key: str, path: str, request: Request) -> Response:

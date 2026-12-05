@@ -263,6 +263,7 @@ fn analysis_query(c: &Core, qs: &mut Q) -> AnalysisQuery {
         sector_ids: csv(qs.opt_str("sector_ids")),
         asset_ids: csv(qs.opt_str("asset_ids")),
         humaneff_ids: csv(qs.opt_str("humaneff_ids")),
+        agg: Some(qs.choice("agg", "sum", analysis::AGGS)),
     };
     let metric = qs.choice("metric", "total", analysis::DAMAGE_METRICS);
     let currency = qs.choice("currency", "usd", &["usd", "lcu"]);
@@ -377,6 +378,17 @@ async fn total(State(c): S, Path(target): Path<String>, mut qs: Q) -> ApiResult<
     let a = An::new(&c.db, &k).await.map_err(an_err)?;
     let v = a.total(&target, &aq.reg_id, &aq.filters, &aq.metric, &aq.currency).await;
     finish(&c, v, aq.lang.as_deref()).await
+}
+
+/// Which hazards, places, items and targets still give results with the rest of the query.
+async fn availability(State(c): S, Path(target): Path<String>, mut qs: Q) -> ApiResult<Response> {
+    check_target(&target, &mut qs);
+    let aq = analysis_query(&c, &mut qs);
+    qs.finish()?;
+    let k = cat(&c);
+    let a = An::new(&c.db, &k).await.map_err(an_err)?;
+    let v = a.availability(&target, &aq.reg_id, &aq.filters, &aq.currency).await;
+    finish(&c, v, None).await
 }
 
 async fn analysis_records(State(c): S, Path(target): Path<String>, mut qs: Q) -> ApiResult<Response> {
@@ -574,6 +586,7 @@ fn api(core: Arc<Core>) -> Router {
         .route(&a("geography-distribution"), get(geography_distribution))
         .route(&a("date-range"), get(date_range))
         .route(&a("total"), get(total))
+        .route(&a("availability"), get(availability))
         .route(&a("records"), get(analysis_records))
         .route(&a("records.xlsx"), get(records_xlsx))
         .route(&format!("{p}/analysis/assets/by-sector"), get(by_sector))
@@ -804,6 +817,7 @@ impl Tools for DmgTools {
                         sector_ids: a.str_list("sector_ids"),
                         asset_ids: a.str_list("asset_ids"),
                         humaneff_ids: a.str_list("humaneff_ids"),
+                        agg: None,
                     };
                     let an = An::new(db, &cat).await.map_err(|x| x.message())?;
                     an.table(

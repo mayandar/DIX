@@ -1,0 +1,35 @@
+erDiagram
+    sources ||--o{ grids : "src_id"
+    geo_region ||--o{ grids : "reg_id"
+    grids ||--o{ grid_cells : "grid_id (cascade)"
+    grids ||--o{ layers : "grid_id (cascade)"
+    geo_layer_data ||--o{ grid_cells : "geo_id (no FK, prefix = ancestors)"
+
+    sources {
+        varchar src_id PK "COL_lulc_2023_100m"
+        varchar scheme "io-lulc, ghs-pop, opera-dist"
+        varchar path
+        smallint year
+        date date_from
+        date date_to
+    }
+    grids {
+        varchar grid_id PK
+        varchar reg_id FK,UK
+        varchar src_id FK,UK
+        smallint h3_res UK
+        int cells
+    }
+    grid_cells {
+        varchar grid_id PK,FK
+        varchar h3 PK
+        varchar geo_id PK
+        real area_ha
+        real_array class_ha
+    }
+    layers {
+        varchar layer_id PK
+        varchar grid_id FK
+        varchar preset
+        jsonb weights
+    }
