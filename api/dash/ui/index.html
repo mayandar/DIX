@@ -80,7 +80,10 @@
     <h3 class="filter-section-title" data-i18n="options">Options</h3>
 
     <div class="filter-block filter-block--scroll">
-      <p class="hint" data-i18n="hazards">Hazards</p>
+      <!-- the word links to the UNDRR glossary's Hazard Information Profiles (HIPs), the hazards' classification -->
+      <p class="hint"><a href="https://www.preventionweb.net/drr-glossary/hips" target="_blank" rel="noopener"
+         class="hips-glossary-link" data-i18n="hazards" data-i18n-title="hips_glossary_title"
+         title="Hazard Information Profiles (HIPs), UNDRR glossary - opens in a new tab">Hazards</a></p>
       <div id="hipsTree" class="tree"></div>
     </div>
 
@@ -96,11 +99,20 @@
       <div id="geoTree" class="tree"></div>
     </div>
 
-    <!-- Period: a two-handle slider over the region's first..last event date (app.js initDateSlider()). -->
+    <!-- Period: a two-handle slider over the region's first..last event date (app.js DateSlider).
+         The zoom button rescales it to the selected period; the back arrow returns to the complete one. -->
     <div class="filter-block" id="dateSlider">
       <div class="hint-row">
         <p class="hint" data-i18n="period">Period</p>
         <span class="date-slider-value" id="dateSliderValue" aria-live="polite"></span>
+        <span class="date-zoom-btns">
+          <button type="button" class="date-zoom-btn" id="dateZoomBackBtn" hidden data-i18n-title="period_back" title="Back to the complete period" aria-label="Back to the complete period">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <button type="button" class="date-zoom-btn" id="dateZoomBtn" data-i18n-title="period_zoom" title="Zoom to the selected period, to set shorter periods" aria-label="Zoom to the selected period">
+            <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6" fill="none" stroke="currentColor" stroke-width="2"/><path d="M15 15l5 5M10.5 8v5M8 10.5h5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </span>
       </div>
       <div class="date-slider">
         <div class="date-slider-track"><div class="date-slider-fill" id="dateSliderFill"></div></div>
@@ -164,6 +176,7 @@
           <optgroup label="Period" data-i18n-label="tb_period">
             <option value="year" data-i18n="tb_year">Year</option>
             <option value="year_month" data-i18n="tb_year_month">Year-Month</option>
+            <option value="year_pentad" data-i18n="tb_year_pentad">Year-Pentad (5-day)</option>
             <option value="year_month_day" data-i18n="tb_year_month_day">Year-Month-Day</option>
           </optgroup>
           <optgroup label="Seasons" data-i18n-label="tb_seasons">
@@ -411,7 +424,15 @@
       </div>
       <div id="geoPickInfo" class="geo-pick-info"></div>
     </div>
-    <div id="mapLegend" class="map-legend"></div>
+    <!-- the legend, collapsible like the other map boxes (app.js initMapBoxToggles); map.js and the
+         spatial analysis write its body, #mapLegend -->
+    <div class="map-legend map-legend-box" id="mapLegendBox">
+      <div class="map-box-header">
+        <span class="map-box-title" data-i18n="map_legend">Legend</span>
+        <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide" aria-controls="mapLegend" aria-expanded="true">&#9662;</button>
+      </div>
+      <div id="mapLegend" class="map-box-body map-legend-body"></div>
+    </div>
     <div id="ogcUrlBox" class="ogc-url-box">
       <label for="ogcUrlInput" data-i18n="ogc_url_label">OGC API Features URL (CQL2 filter)</label>
       <div class="ogc-url-row">
@@ -611,6 +632,7 @@
           <label><span data-i18n="tsa_regroup">Regroup into</span>
             <select id="tsaRegroup" data-opt="regroup">
               <option value="" data-i18n="tsa_as_queried">(as queried)</option>
+              <option value="year_pentad" data-i18n="tsa_kind_year_pentad">Year-Pentad</option>
               <option value="year_month" data-i18n="tsa_kind_year_month">Year-Month</option>
               <option value="year" data-i18n="tsa_kind_year">Year</option>
               <option value="quinquennium" data-i18n="tsa_kind_quinquennium">Quinquennium</option>

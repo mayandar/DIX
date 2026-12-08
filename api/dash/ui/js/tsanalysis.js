@@ -28,10 +28,11 @@
 // other in time and can be gap-filled, regrouped and forecast; seasonal kinds
 // (quarterly, monthly, pentad, day of year) are cycles: only transforms and
 // statistics apply to them.
-const TS_PERIOD_KINDS = ["month", "year_month_day", "year_month", "year", "quinquennium", "decade"];
+const TS_PERIOD_KINDS = ["month", "year_month_day", "year_pentad", "year_month", "year", "quinquennium", "decade"];
 // The period kinds a kind can be regrouped into (coarser ones only).
 const TS_REGROUP_TO = {
-  year_month_day: ["year_month", "year", "quinquennium", "decade"],
+  year_month_day: ["year_pentad", "year_month", "year", "quinquennium", "decade"],
+  year_pentad: ["year_month", "year", "quinquennium", "decade"],
   month: ["year", "quinquennium", "decade"],
   year_month: ["year", "quinquennium", "decade"],
   year: ["quinquennium", "decade"],
@@ -39,13 +40,21 @@ const TS_REGROUP_TO = {
   decade: [],
 };
 // The season length of a kind, for the seasonal methods.
-const TS_SEASON = { month: 12, year_month: 12 };
+const TS_SEASON = { month: 12, year_month: 12, year_pentad: 72 };
+
+// Year-pentad: 72 pentads a year, six a month (days 1-5, 6-10, 11-15, 16-20, 21-25, 26 to the
+// month's end), as CHIRPS counts them; labels "YYYY-Pnn" (P01..P72), Damages' year_pentad bucket.
+const pentadOfDate = (date) => date.getUTCMonth() * 6 + Math.min(6, Math.ceil(date.getUTCDate() / 5));
 
 const TsLabels = {
   // label -> Date (UTC, first day of the period)
   start(label, kind) {
     const s = String(label);
     const y = Number(s.slice(0, 4));
+    if (kind === "year_pentad") {
+      const p = Number(s.slice(6)) - 1;
+      return new Date(Date.UTC(y, Math.floor(p / 6), (p % 6) * 5 + 1));
+    }
     if (kind === "year_month_day" || kind === "month") return new Date(Date.UTC(y, Number(s.slice(5, 7)) - 1, Number(s.slice(8, 10)) || 1));
     if (kind === "year_month") return new Date(Date.UTC(y, Number(s.slice(5, 7)) - 1, 1));
     return new Date(Date.UTC(y, 0, 1));
@@ -56,6 +65,7 @@ const TsLabels = {
     const m = String(date.getUTCMonth() + 1).padStart(2, "0");
     switch (kind) {
       case "year_month_day": return date.toISOString().slice(0, 10);
+      case "year_pentad": return `${y}-P${String(pentadOfDate(date)).padStart(2, "0")}`;
       case "month": return `${y}-${m}-01`;
       case "year_month": return `${y}-${m}`;
       case "year": return String(y);
@@ -70,6 +80,11 @@ const TsLabels = {
     const y = d.getUTCFullYear(), mo = d.getUTCMonth();
     switch (kind) {
       case "year_month_day": return TsLabels.of(new Date(Date.UTC(y, mo, d.getUTCDate() + k)), kind);
+      case "year_pentad": {
+        const p = y * 72 + pentadOfDate(d) - 1 + k;
+        const py = Math.floor(p / 72), pp = p - py * 72;
+        return `${py}-P${String(pp + 1).padStart(2, "0")}`;
+      }
       case "month": case "year_month": return TsLabels.of(new Date(Date.UTC(y, mo + k, 1)), kind);
       case "year": return String(y + k);
       case "quinquennium": return TsLabels.of(new Date(Date.UTC(y + 5 * k, 0, 1)), kind);
@@ -888,7 +903,8 @@ const TsAnalysis = {
     const labels = buckets.slice();
     const H = buckets.length;
     const m = TS_SEASON[kind] || null;
-    const pos = m ? buckets.map(b => TsLabels.start(b, kind).getUTCMonth()) : null;
+    // position in the season: the calendar month, or the pentad of the year
+    const pos = m ? buckets.map(b => (kind === "year_pentad" ? pentadOfDate(TsLabels.start(b, kind)) - 1 : TsLabels.start(b, kind).getUTCMonth())) : null;
     const h = Math.max(1, Math.min(120, Number(o.horizon) || 5));
     const pattern = isPeriod && TS_PATTERNS.includes(o.pattern) ? o.pattern : "";
 
@@ -1278,14 +1294,24 @@ const TsAnalysis = {
       if (!p.hasSeason) { box.innerHTML = html + this._verdict("na", t(p.m ? "tsa_v_season_short" : "tsa_v_season_need")); return; }
       const cls = p.strength >= 0.64 ? "yes" : p.strength >= 0.4 ? "mid" : "no";
       html += this._verdict(cls, t(`tsa_v_season_${cls}`));
-      const months = Array.from({ length: p.m }, (_, i) => new Intl.DateTimeFormat(typeof currentLang !== "undefined" ? currentLang : undefined, { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2001, i, 1))));
+      // the season's positions: calendar months, or the 72 pentads of the year (six a month)
+      const lang = typeof currentLang !== "undefined" ? currentLang : undefined;
+      const monthName = (i) => new Intl.DateTimeFormat(lang, { month: "short", timeZone: "UTC" }).format(new Date(Date.UTC(2001, i, 1)));
+      const pentads = p.m === 72;
+      const names = Array.from({ length: p.m }, (_, i) => {
+        if (!pentads) return monthName(i);
+        const d0 = (i % 6) * 5 + 1;
+        return `P${String(i + 1).padStart(2, "0")} (${d0}-${i % 6 === 5 ? t("tsa_month_end") : d0 + 4} ${monthName(Math.floor(i / 6))})`;
+      });
+      const tick = (i) => (!pentads ? monthName(i).slice(0, 1).toUpperCase() : i % 6 === 0 ? monthName(i / 6).slice(0, 1).toUpperCase() : "");
+      const unit = pentads ? "_pentad" : "";
       rows.push(this._row("tsa_r_strength", f(p.strength, 2), t("tsa_r_strength_t")));
-      rows.push(this._row("tsa_r_acf_season", f(p.acf, 2), t("tsa_r_acf_season_t")));
-      rows.push(this._row("tsa_r_peak", `${esc(months[p.peak])} <span class="tsa-dim">+${f(p.index[p.peak])}</span>`));
-      rows.push(this._row("tsa_r_trough", `${esc(months[p.trough])} <span class="tsa-dim">${f(p.index[p.trough])}</span>`));
+      rows.push(this._row(`tsa_r_acf_season${unit}`, f(p.acf, 2), t("tsa_r_acf_season_t")));
+      rows.push(this._row(`tsa_r_peak${unit}`, `${esc(names[p.peak])} <span class="tsa-dim">+${f(p.index[p.peak])}</span>`));
+      rows.push(this._row(`tsa_r_trough${unit}`, `${esc(names[p.trough])} <span class="tsa-dim">${f(p.index[p.trough])}</span>`));
       const span = Math.max(...p.index.map(Math.abs)) || 1;
-      html += `<table class="tsa-table">${rows.join("")}</table><div class="tsa-sub" title="${esc(t("tsa_r_index_t"))}">${esc(t("tsa_r_index"))}</div><div class="tsa-season">`
-        + p.index.map((v, i) => `<div title="${esc(months[i])}: ${f(v)}"><i class="${v >= 0 ? "up" : "down"}" style="height:${(46 * Math.abs(v) / span).toFixed(1)}%"></i><span>${esc(months[i].slice(0, 1).toUpperCase())}</span></div>`).join("") + "</div>";
+      html += `<table class="tsa-table">${rows.join("")}</table><div class="tsa-sub" title="${esc(t("tsa_r_index_t"))}">${esc(t("tsa_r_index"))}</div><div class="tsa-season${pentads ? " tsa-season-dense" : ""}">`
+        + p.index.map((v, i) => `<div title="${esc(names[i])}: ${f(v)}"><i class="${v >= 0 ? "up" : "down"}" style="height:${(46 * Math.abs(v) / span).toFixed(1)}%"></i><span>${esc(tick(i))}</span></div>`).join("") + "</div>";
       box.innerHTML = html;
       return;
     } else if (p.type === "cyclical") {

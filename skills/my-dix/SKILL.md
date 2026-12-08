@@ -46,7 +46,8 @@ Group by any mix of:
   3 Specific Hazard (Flash Flooding);
 - `geo_level`: 0 country, 1 first admin level, 2 second... (`analysis_options(reg_id)` names them,
   e.g. COL: 1 Department, 2 Municipality);
-- `temporal_bucket`: `year`, `year_month`, `decade`, `quinquennium`; seasonal buckets `monthly`,
+- `temporal_bucket`: `year`, `year_month`, `year_pentad` (`2015-P14`: 72 pentads a year, six a month -
+  days 1-5 ... 26-end - as CHIRPS rainfall), `year_month_day`, `decade`, `quinquennium`; seasonal buckets `monthly`,
   `quarterly`, `pentad`, `day_of_year` pool all years (e.g. which month has most floods).
 
 With none of them it groups by the smallest admin unit. Filters: `hips_ids`, `geo_ids` (lists, with
@@ -57,7 +58,7 @@ Targets and what `value` means:
 | target | value | notes |
 | --- | --- | --- |
 | `human` | people | **Pass `humaneff_ids`** for one indicator (deaths `a2a_tot`). Without it, value adds every headline effect together (deaths + injured + affected + evacuated...): rarely what a question means. |
-| `assets` | units of one asset | needs `asset_ids` (one asset, e.g. houses `C4`) and `metric`: `damaged`, `destroyed`, `economic`, or `total` (the source's own total column, often empty: a row with no `value` means none recorded; prefer `damaged` and `destroyed`) |
+| `assets` | units of one asset | needs `asset_ids` (one asset, e.g. houses `C4`) and `metric`: `damaged`, `destroyed`, `damaged_destroyed` (the two added up), `economic`, or `total` (the source's own total column, often empty: a row with no `value` means none recorded; prefer `damaged` and `destroyed`) |
 | `economic` | loss in `currency` | `usd` (default) or `lcu` (local currency, one region only) |
 | `records` | number of records | a record is one event in one place, not one disaster: a flood across 30 municipalities is ~30 records |
 | `sectors` | days of service disruption | |

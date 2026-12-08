@@ -85,6 +85,7 @@ const metricLabels = {
   get total() { return t("metric_total"); },
   get damaged() { return t("metric_damaged"); },
   get destroyed() { return t("metric_destroyed"); },
+  get damaged_destroyed() { return t("metric_damaged_destroyed"); },
   get economic() { return t("metric_economic"); },
 };
 
@@ -599,6 +600,18 @@ async function initHumanEffectTree() {
   }, { independent: true, conflicts: humanEffectConflicts });
 }
 
+// Choosing the Human Effect target with no effect selected selects the first in the list (the first
+// node with a checkbox, in the tree's order: groups have none), so the value is one indicator rather
+// than every headline effect added together.
+function selectDefaultHumanEffect() {
+  if (!humanEffectTreeControl || state.humanEffectIds.length) return;
+  const first = humanEffectTreeControl.checkboxes.keys().next().value;
+  if (!first) return;
+  humanEffectTreeControl.checked = new Set([first]);
+  humanEffectTreeControl.updateNodes(humanEffectTreeControl.nodes);
+  state.humanEffectIds = [first];
+}
+
 // ---------------- Target selection (5-way, mutually exclusive) ----------------
 //
 // Which sub-panel(s) each target shows - "sectors" and "assets" both
@@ -638,6 +651,8 @@ async function setTarget(target) {
     state.humanEffectIds = [];
     humanEffectTreeControl.checked.clear();
     humanEffectTreeControl.updateNodes(humanEffectTreeControl.nodes);
+  } else if (!prevPanels.human && panels.human) {
+    selectDefaultHumanEffect();
   }
   if (prevPanels.sector && !panels.sector) {
     state.sectorIds = [];
@@ -716,15 +731,40 @@ function initCurrencyControls() {
 // value global to the whole dashboard (state.metric) - not per-asset -
 // but rendered under EVERY asset (see refreshAssetList() below) so the
 // choice sits right where the user is picking assets instead of a
-// separate dropdown. All instances share one native radio group
-// (name="assetMetric"), so checking any one of them - under any asset -
-// natively unchecks every other instance across the whole list.
+// separate dropdown. They are checkboxes with these rules: Total and
+// Economic are each exclusive; Damaged and Destroyed exclude those two
+// but can be checked together, and then are added up (metric
+// "damaged_destroyed": a unit is either damaged or destroyed, not both).
+// One stays checked at least: unchecking the last one is undone.
 const METRIC_OPTIONS = [
   { value: "total", get label() { return metricLabels.total; } },
   { value: "damaged", get label() { return metricLabels.damaged; } },
   { value: "destroyed", get label() { return metricLabels.destroyed; } },
   { value: "economic", get label() { return metricLabels.economic; } },
 ];
+
+// The metric options checked for a state.metric value, and the metric for a set of checked options.
+const metricParts = (metric) => (metric === "damaged_destroyed" ? ["damaged", "destroyed"] : [metric]);
+function metricAfterToggle(metric, option, on) {
+  let parts = metricParts(metric);
+  if (on) {
+    const pair = option === "damaged" || option === "destroyed";
+    parts = pair ? parts.filter(p => p === "damaged" || p === "destroyed").concat(option) : [option];
+  } else {
+    parts = parts.filter(p => p !== option);
+  }
+  if (!parts.length) return metric; // one stays checked
+  return parts.length === 2 ? "damaged_destroyed" : parts[0];
+}
+
+// The selected asset's metric checkboxes show state.metric; the other assets' are unchecked.
+function syncMetricChecks() {
+  const parts = metricParts(state.metric);
+  document.querySelectorAll('#assetList .asset-node').forEach(node => {
+    const selected = state.assetIds.includes(node.querySelector('input[name="assetSelect"]').value);
+    node.querySelectorAll('input[name="assetMetric"]').forEach(cb => { cb.checked = selected && parts.includes(cb.value); });
+  });
+}
 
 // Populated by refreshAssetList() below (id -> name) - lets
 // assetTargetLabel() name the currently selected asset without waiting
@@ -793,6 +833,7 @@ async function refreshAssetList(preserveSelection = false) {
       assetRadio.checked = state.assetIds.includes(asset.id);
       assetRadio.addEventListener("change", () => {
         state.assetIds = [asset.id];
+        syncMetricChecks();
         scheduleAutoApply();
       });
       row.appendChild(assetRadio);
@@ -804,18 +845,24 @@ async function refreshAssetList(preserveSelection = false) {
       METRIC_OPTIONS.forEach(m => {
         const mLabel = document.createElement("label");
         const metricRadio = document.createElement("input");
-        metricRadio.type = "radio";
+        metricRadio.type = "checkbox";
         metricRadio.name = "assetMetric";
         metricRadio.value = m.value;
-        metricRadio.checked = state.metric === m.value;
+        metricRadio.checked = state.assetIds.includes(asset.id) && metricParts(state.metric).includes(m.value);
         metricRadio.addEventListener("change", async () => {
-          state.metric = m.value;
           // Picking a metric under an asset implies picking that asset
-          // too - a metric shown with no specific asset selected used
-          // to mix every asset's values together, which the title/
-          // legend couldn't name accurately (see assetTargetLabel()).
+          // too, and the metrics combine only within that asset: under
+          // another asset the choice starts again from the option clicked
+          // (Damaged + Destroyed never adds one asset's damaged to
+          // another's destroyed).
+          const same = state.assetIds.length === 1 && state.assetIds[0] === asset.id;
+          const next = same ? metricAfterToggle(state.metric, m.value, metricRadio.checked) : m.value;
+          const changed = next !== state.metric || !same;
+          state.metric = next;
           state.assetIds = [asset.id];
           assetRadio.checked = true;
+          syncMetricChecks();
+          if (!changed) return;
           await refreshDashboard();
         });
         mLabel.appendChild(metricRadio);
@@ -841,10 +888,34 @@ const isoDay = (iso) => Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
 const dayIso = (day) => new Date(day * DAY_MS).toISOString().slice(0, 10);
 const monthOf = (iso) => Number(iso.slice(0, 4)) * 12 + Number(iso.slice(5, 7)) - 1;
 
+// Zoom: the slider's scale can be narrowed to the selected period (min..max become that period, so
+// a span of two years or less moves by days); the back arrow returns to the complete period
+// (fullMin..fullMax). The selected dates are kept either way.
 const DateSlider = {
   min: null, max: null, unit: "day", count: 0,
+  fullMin: null, fullMax: null,
 
+  get zoomed() {
+    return !!this.min && (this.min !== this.fullMin || this.max !== this.fullMax);
+  },
+
+  // the region's complete period; drops any zoom
   setBounds(min, max) {
+    this.fullMin = min || null;
+    this.fullMax = max || null;
+    this.scale(this.fullMin, this.fullMax);
+  },
+
+  zoom(from, to) {
+    if (from && to && from < to) this.scale(from, to);
+  },
+
+  unzoom() {
+    this.scale(this.fullMin, this.fullMax);
+  },
+
+  // slider scale over min..max
+  scale(min, max) {
     this.min = min || null;
     this.max = max || null;
     if (!this.min || !this.max) {
@@ -863,6 +934,14 @@ const DateSlider = {
     });
     document.getElementById("dateSliderMin").textContent = this.min || "";
     document.getElementById("dateSliderMax").textContent = this.max || "";
+    document.getElementById("dateSlider").classList.toggle("zoomed", this.zoomed);
+    document.getElementById("dateZoomBackBtn").hidden = !this.zoomed;
+  },
+
+  // the zoom button is useful only when the selection is narrower than the scale
+  updateZoomBtn(fi, ti) {
+    const btn = document.getElementById("dateZoomBtn");
+    btn.disabled = !this.count || (fi <= 0 && ti >= this.count) || this.date(fi, false) >= this.date(ti, true);
   },
 
   // slider position of a date (clamped to the ends)
@@ -905,10 +984,16 @@ const DateSlider = {
     // both handles at the right end: the From handle on top, so it can be moved back
     document.getElementById("dateFromRange").style.zIndex = fi >= this.count ? "3" : "1";
     document.getElementById("dateSliderValue").textContent = from && to ? `${from} – ${to}` : "";
+    this.updateZoomBtn(fi, ti);
   },
 };
 
 function syncDateInputs() {
+  // a period set from elsewhere (reset, saved or AI view) outside the zoomed scale: back to the whole
+  if (DateSlider.zoomed && (!state.dateFrom || !state.dateTo
+      || state.dateFrom < DateSlider.min || state.dateTo > DateSlider.max)) {
+    DateSlider.unzoom();
+  }
   DateSlider.show(state.dateFrom, state.dateTo);
 }
 
@@ -948,6 +1033,16 @@ async function initDateRangeInputs() {
       syncDateInputs();
       scheduleAutoApply();
     });
+  });
+  // zoom to the selection (the dates stay, the handles move to the ends) / back to the whole period
+  document.getElementById("dateZoomBtn").addEventListener("click", () => {
+    DateSlider.zoom(state.dateFrom || DateSlider.min, state.dateTo || DateSlider.max);
+    syncDateInputs();
+  });
+  document.getElementById("dateZoomBackBtn").addEventListener("click", () => {
+    DateSlider.unzoom();
+    syncDateInputs();
+    document.getElementById("dateZoomBtn").focus();
   });
 }
 
@@ -1341,8 +1436,8 @@ function renderDsmInfo() {
 
 // The date range of the figures on the map (the From / To filter, else the dates the inputs show).
 function dataPeriodText() {
-  const from = state.dateFrom || DateSlider.min || "";
-  const to = state.dateTo || DateSlider.max || "";
+  const from = state.dateFrom || DateSlider.fullMin || "";
+  const to = state.dateTo || DateSlider.fullMax || "";
   return from || to ? `${from || "…"} – ${to || "…"}` : "";
 }
 
@@ -1462,14 +1557,16 @@ function initMapControls() {
 // so one handler covers both without needing separate ids per box.
 function initMapBoxToggles() {
   document.querySelectorAll(".map-box-toggle").forEach(btn => {
+    const box = btn.closest(".map-controls, .map-layers-box, .map-legend-box");
     btn.addEventListener("click", () => {
-      const box = btn.closest(".map-controls, .map-layers-box");
       const collapsed = box.classList.toggle("collapsed");
       btn.innerHTML = collapsed ? "&#9656;" : "&#9662;";
-      btn.title = collapsed ? "Show" : "Hide";
+      btn.title = t(collapsed ? "map_show" : "map_hide");
+      btn.setAttribute("aria-expanded", String(!collapsed));
     });
-    // small screens (style.css, max-width 900px): the boxes start collapsed, the map stays in sight
-    if (window.matchMedia && window.matchMedia("(max-width: 900px)").matches) btn.click();
+    // small screens (style.css, max-width 900px): the option boxes start collapsed, the map stays in
+    // sight; the legend stays open (it says what the colours mean)
+    if (!box.classList.contains("map-legend-box") && window.matchMedia && window.matchMedia("(max-width: 900px)").matches) btn.click();
   });
 }
 
@@ -1539,7 +1636,7 @@ function initThemeToggle() {
 // anywhere else this is read from later, e.g. an About screen) - bump
 // this and tag the matching commit (`git tag vX.Y`) together, see
 // README's Versioning section.
-const APP_VERSION = "5.0";
+const APP_VERSION = "6.0";
 
 function initSetupMenu() {
   const btn = document.getElementById("setupMenuBtn");

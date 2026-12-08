@@ -107,7 +107,7 @@ async def analyze(
     reg_id: str | None = None, hips_ids: list[str] | None = None, geo_ids: list[str] | None = None,
     date_from: str | None = None, date_to: str | None = None, sector_ids: list[str] | None = None,
     asset_ids: list[str] | None = None, humaneff_ids: list[str] | None = None,
-    metric: Literal["total", "damaged", "destroyed", "economic"] = "total", currency: Literal["usd", "lcu"] = "usd",
+    metric: Literal["total", "damaged", "destroyed", "damaged_destroyed", "economic"] = "total", currency: Literal["usd", "lcu"] = "usd",
     limit: int = 50, offset: int = 0, lang: str | None = None,
 ) -> dict:
     """

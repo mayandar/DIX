@@ -28,7 +28,9 @@ from dix_common.sql import EVENT_DATE_EXPR, GUUID_SEGMENT
 from dix_dmg.queries import hip_ancestor_at, hip_descendants, hips_index, regions_of
 
 TARGETS = ("assets", "human", "sectors", "records", "economic", "dsi")
-DAMAGE_METRICS = ("total", "damaged", "destroyed", "economic")
+# Asset metrics: total, economic, damaged or destroyed alone, or damaged and destroyed summed
+# (damaged_destroyed: one unit is either damaged or destroyed, never both).
+DAMAGE_METRICS = ("total", "damaged", "destroyed", "damaged_destroyed", "economic")
 CURRENCIES = {"usd": "eff_econusd", "lcu": "eff_econlcu"}
 HAZARD_LEVEL_LABELS = {1: "Type", 2: "Cluster", 3: "Specific Hazard"}
 HUMANEFF_TYPE_LABELS = {
@@ -47,6 +49,10 @@ TEMPORAL_BUCKETS = {
     "year": ("Year", "EXTRACT(YEAR FROM {d})::int::text"),
     "year_month": ("Year-Month", "to_char({d}, 'YYYY-MM')"),
     "year_month_day": ("Year-Month-Day", "to_char({d}, 'YYYY-MM-DD')"),
+    # 72 pentads a year, six a month (days 1-5, 6-10, 11-15, 16-20, 21-25, 26-end), as CHIRPS: 2015-P14
+    "year_pentad": ("Year-Pentad (5-day)",
+                    ("to_char({d}, 'YYYY') || '-P' || lpad(((EXTRACT(MONTH FROM {d})::int - 1) * 6 + "
+                     "LEAST(6, ceil(EXTRACT(DAY FROM {d}) / 5)::int))::text, 2, '0')")),
     "decade": ("Decade (10-year)",
                ("(floor(EXTRACT(YEAR FROM {d}) / 10) * 10)::int::text || '-' || "
                "(floor(EXTRACT(YEAR FROM {d}) / 10) * 10 + 9)::int::text")),
@@ -111,7 +117,9 @@ def _assets_facts(f: Filters, _currency: str):
         clauses.append("a.kind = 'asset'")
     return f"""SELECT fr.rec_uuid, fr.event_date, d.asset_id AS fact_id, a.id AS item_id, a.name AS item,
                       a.measure AS item_measure, s.id AS sector_id, s.name AS sector,
-                      d.total, d.damaged, d.destroyed, d.economic
+                      d.total, d.damaged, d.destroyed, d.economic,
+                      CASE WHEN d.damaged IS NULL AND d.destroyed IS NULL THEN NULL
+                           ELSE COALESCE(d.damaged, 0) + COALESCE(d.destroyed, 0) END AS damaged_destroyed
                FROM fr JOIN dmg.damages d ON d.record_id = fr.rec_uuid
                JOIN dmg.assets a ON a.id = d.asset_id
                JOIN dmg.sectors s ON s.id = a.sector_id

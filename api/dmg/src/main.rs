@@ -243,7 +243,7 @@ async fn summary(State(c): S, mut qs: Q) -> ApiResult<Response> {
 
 // -------------------------------------------------------------- analysis
 
-const BUCKETS: &[&str] = &["month", "year", "year_month", "year_month_day", "decade", "quinquennium", "quarterly", "monthly", "pentad", "day_of_year"];
+const BUCKETS: &[&str] = &["month", "year", "year_month", "year_pentad", "year_month_day", "decade", "quinquennium", "quarterly", "monthly", "pentad", "day_of_year"];
 
 struct AnalysisQuery {
     reg_id: String,

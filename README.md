@@ -1,22 +1,31 @@
 <!-- Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
      Description: dix overview, setup, run and current status. -->
 
-# dix - Disaster Information X, version 5
+# dix - Disaster Information X, version 6
 
-dix rebuilds the DIX_4 analytics module as five Python services that share one
-PostgreSQL/PostGIS database, plus the dashboard (the DIX_4 frontend, refactored). Each
-service is its own process on its own port and serves its REST API, its MCP server
-(`/mcp`), `/health` and OpenAPI docs (`/docs`) together.
+dix 6 is the consolidated DIX: the DIX_4 analytics module rebuilt as five services over one
+PostgreSQL/PostGIS database, plus the analytics dashboard, the DIX_ETL middleware towards DTS/DELTA
+and the data loaders. It takes over from DIX_5 (copied from it on 2026-11-27; DIX_5 is no longer
+developed) and is now the main DIX project (`my-dix` database).
 
-| Service | Port | REST | Schema | Depends on |
-| --- | --- | --- | --- | --- |
-| Reference | 9001 | `/ref/v1` | `ref` | Geography (required) |
-| Damages | 9002 | `/dmg/v1` | `dmg` | Geography (required) |
-| Reports | 9003 | `/rpt/v1` | `rpt` (+ read-only `geo`, `ref`, `dmg`) | all optional |
-| Geography | 9004 | `/geo/v1` | `geo` | none |
-| Dasymetric | 9005 | `/dsm/v1` | `dsm` (+ read-only `geo`) | none (the database and a land cover GeoTIFF) |
-| Dashboard | 9000 | proxies all five | - | the services (`DASH_*_URL`; Dasymetric optional) |
-| DIX_ETL | CLI `dix-etl` | - | `etl` (+ writes `geo`, `dmg` directly) | the database only (no DIX service), DesInventar API, DTS/DELTA |
+- **API in Rust** (root `Cargo.toml`, `api/<svc>`): each service is one binary, its own process on its
+  own port, serving its REST API, its MCP server (`/mcp`, or `--stdio`), `/health` and OpenAPI docs
+  (`/docs`) together. REST paths, JSON answers and MCP tools are those of the Python services they
+  replace, checked case by case (`docs/RUST_PORT.md`).
+- **Python** (uv workspace) keeps the DIX_ETL, the data loaders (`dix-ref-*`, `dix-dmg-*`, `dix-dsm-*`),
+  the migrations (`dix-migrate`), `dix-token` and the Reference dasymetric worker. The Python services
+  are still in the tree and serve the same API; they are kept for the parity checks until retired.
+- **Browser** (`api/dash/ui`): the dashboard, served by `dix-dash`.
+
+| Service | Binary | Port | REST | Schema | Depends on |
+| --- | --- | --- | --- | --- | --- |
+| Reference | `dix-ref` | 9001 | `/ref/v1` | `ref` | Geography (required) |
+| Damages | `dix-dmg` | 9002 | `/dmg/v1` | `dmg` | Geography (required) |
+| Reports | `dix-rpt` | 9003 | `/rpt/v1` | `rpt` (+ read-only `geo`, `ref`, `dmg`) | all optional |
+| Geography | `dix-geo` | 9004 | `/geo/v1` | `geo` | none |
+| Dasymetric | `dix-dsm` | 9005 | `/dsm/v1` | `dsm` (+ read-only `geo`) | none (the database and its H3 grids) |
+| Dashboard | `dix-dash` | 9000 | proxies all five | - | the services (`DASH_*_URL`; Dasymetric optional) |
+| DIX_ETL | `uv run dix-etl` (CLI) | - | - | `etl` (+ writes `geo`, `dmg` directly) | the database only (no DIX service), DesInventar API, DTS/DELTA |
 
 Architecture proposal and team decisions: the "dix - Microservices Architecture Proposal" doc.
 
@@ -37,32 +46,47 @@ keep their original header, because `dix-migrate` checksums them.
 
 ```
 dix/
+├── Cargo.toml                # Rust workspace: the API
+├── api/
+│   ├── common/               # dix-common: settings, db, auth, MCP, OGC + CQL2, validation, app
+│   ├── geo/ ref/ dmg/ rpt/ dsm/   # one binary each: src/queries.rs, routes, MCP tools; mcp.json, openapi.json
+│   ├── dash/                 # dix-dash: proxy + static app, /instance
+│   │   └── ui/               # the dashboard (index.html, css/, js/: app, map, charts, refvar, tsanalysis, ...)
+│   └── ref/ui/               # the Reference module (embedded in the dashboard)
 ├── pyproject.toml            # uv workspace (Python 3.12+; 3.13 recommended)
-├── .env.example              # copy to .env
-├── packages/dix_common/      # settings, DB pool, built-in tokens, app factory, migrations
-│   └── src/dix_common/migrations/001..008_*.sql
+├── .env.example              # copy to .env (both workspaces read it)
+├── packages/dix_common/      # settings, DB pool, dix-token, dix-migrate
+│   └── src/dix_common/migrations/001..022_*.sql
 ├── services/
-│   ├── geography/src/dix_geo/   # api.py, mcp_server.py, queries.py, main.py
-│   ├── reference/src/dix_ref/
-│   ├── damages/src/dix_dmg/
-│   ├── reports/src/dix_rpt/     # + formula_eval.py, formulas.py, analytics.py, ai.py, agent.py, ...
-│   ├── dashboard/src/dix_dash/  # main.py (static app + proxy), ui/ (DIX_4 frontend, api.js rewritten)
-│   └── etl/src/dix_etl/         # cli.py, records.py, effects.py, hazards.py, geography.py, delta.py, ...
-├── scripts/                  # run_all.ps1, run_all.sh, mcp_smoke.py
-├── tests/                    # unit + integration (pytest)
+│   ├── etl/src/dix_etl/      # DIX_ETL: cli.py, records.py, effects.py, hazards.py, geography.py, delta.py, dix.py, ...
+│   ├── reference/src/dix_ref/    # loaders (acaps, unpop, wb360, fao, worldpop, chirps, codps), dasymetric worker
+│   ├── damages/src/dix_dmg/      # loaders (gdacs, rud, ungrd)
+│   ├── dasymetric/src/dix_dsm/   # grids and layers (lulc, build, regions, opera, ghsl)
+│   └── geography/, reports/, dashboard/   # the Python services the Rust API replaces (parity reference)
+├── db/                       # dix_schema.sql (empty structure), seeds/
+├── docs/                     # HANDOFF.md, DATABASE.md, RUST_PORT.md, reviews/
+├── skills/my-dix/            # skill for AI clients of the MCP servers
+├── scripts/                  # run_all.ps1, run_all.sh, create_dix_db.ps1, parity.py, mcp_smoke.py
+├── tests/                    # unit + integration (pytest), parity cases (tests/parity)
+├── deploy/                   # server set-up (systemd, nginx)
 └── Dockerfile, docker-compose.yml, docker/db.Dockerfile   # optional containers
 ```
 
 ## Setup (Windows, local PostgreSQL)
 
-Requires [uv](https://docs.astral.sh/uv/) and PostgreSQL 16 with PostGIS (pgvector optional,
-for the Reports retrieval index).
+Requires [uv](https://docs.astral.sh/uv/), [Rust](https://rustup.rs/) (stable, edition 2024) and
+PostgreSQL 16 with PostGIS (pgvector optional, for the Reports retrieval index).
 
 ```
 cd C:\Users\mayan\DEVEL\DIX_6
-uv sync                      # creates .venv with Python and every package
-copy .env.example .env       # then edit DB_* and JWT_SECRET
+uv sync                      # creates .venv with Python and every package (ETL, loaders, migrations)
+cargo build --release        # target\release\dix-geo.exe, dix-ref, dix-dmg, dix-rpt, dix-dsm, dix-dash
+copy .env.example .env       # then edit DB_*, JWT_SECRET, DIX_INSTANCE and DIX_TITLE
 ```
+
+`DIX_INSTANCE` names the installation (`<instance>-dix`: database, MCP servers, JWT issuer) and
+`DIX_TITLE` is the project title in the dashboard's top bar (default `DIX`); the settings menu shows
+the instance and the version.
 
 ### New empty database (structure only)
 
@@ -103,27 +127,43 @@ uv run dix-migrate
 | 006_records_date_statistics | Planner statistics on the cleaned event date of `dmg.records` (date-filtered analyses went from ~21 s to under 0.2 s) |
 | 007_records_comments | `dmg.records.comments` (datacard comments, written by the ETL) |
 | 008_etl_schema | Schema `etl` (role `dix_etl`): regions with their DTS/DELTA endpoint, DELTA ids, runs, transfer log, translation cache; filled from DIX's ETL state on an in-place migration |
-
+| 009_hazard_events | `dmg.events`: hazardous events from external sources (GDACS) with HIP, dates, alert, severity and regions |
+| 010_headline_standard_effects | Headline totals from the standard human effects only (no `<REG>=var`) |
+| 011_asset_kind | `dmg.assets.kind`: physical asset or metadata, money, indicator, people, relief, response; headline totals count assets only |
+| 012_headline_overlaps | Headline human totals without overlaps: deaths / missing / injured at least their breakdowns, b3/b4/b5 only above victims |
+| 013_reference_series | `ref.ref_series`: sub-yearly reference values (CHIRPS pentads) |
+| 014_geography_indexes | Indexes on `geo.layer_data` (units by layer and level, children) |
 | 015_etl_direct_access | Role `dix_etl` may write `geo.region`, `geo.layers`, `geo.layer_data` and is a member of `dix_dmg`: DIX_ETL works on the database directly |
+| 016_record_dsi | Disaster Severity Index indicators precomputed per record |
+| 017_translations | `dmg.translation`, `ref.translation`: names of sectors, assets and references in other languages |
+| 018_translation_hazards | HIPs names in `dmg.translation` |
+| 019_dasymetric_schema | Schema `dsm` (role `dix_dsm`): land cover sources, H3 grids and their cells, weighted layers |
+| 020_dsm_source_dates | Dates a dasymetric source covers (land cover year, observation window) |
+| 021_etl_geo_aliases | `etl.geo_aliases`: DesInventar place codes merged into another unit keep resolving |
+| 022_housekeeping | Duplicate geometry index dropped, schema comments, DIX_4's `dmg.transfer_log` dropped when empty (superseded by `etl.transfer_log`) |
 
 After each data import, refresh the view and statistics: `POST /dmg/v1/admin/refresh-views`
 (`dix-etl` does it itself after `datacards` and `reclassify`).
 
 ## Run
 
+The Rust binaries, from the project folder (they read `.env` there; Geography first):
+
 ```
-powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1     # six windows
-# or one at a time:
-uv run dix-geo      # 9004
-uv run dix-ref      # 9001
-uv run dix-dmg      # 9002
-uv run dix-rpt      # 9003
-uv run dix-dsm      # 9005 - optional: hexagon layers for the thematic map
-uv run dix-dash     # 9000 - the dashboard: http://localhost:9000
+target\release\dix-geo      # 9004
+target\release\dix-ref      # 9001 (its dasymetric estimate runs the Python worker, REF_DASYMETRIC_CMD)
+target\release\dix-dmg      # 9002
+target\release\dix-rpt      # 9003
+target\release\dix-dsm      # 9005 - optional: hexagon layers for the thematic map
+target\release\dix-dash     # 9000 - the dashboard: http://localhost:9000
 ```
 
+`scripts\run_all.ps1` / `run_all.sh`, the Dockerfile and `deploy/` (systemd) still start the Python
+services (`uv run dix-geo`, ...), which serve the same API; moving them to the binaries is pending
+(`docs/RUST_PORT.md`). To rebuild a binary that is running, stop it first (Windows locks the .exe).
+
 Open `http://localhost:9004/docs` (and 9001-9003, 9005) for the REST docs; `GET /health` shows
-database and peer status.
+database and peer status; `GET http://localhost:9000/instance` the installation name and title.
 
 ## DIX_ETL (`dix-etl`) - Delta importation middleware
 
@@ -487,7 +527,7 @@ unaffected by Transparency):
   low-to-high bar with the value per hexagon it saturates at.
 
 In both, the tooltip shows the hexagon under the pointer: its value, land and the places it came from.
-The bivariate reference map stays on admin units. If the service fails, the admin map is drawn with a
+The reference circles stay on admin units. If the service fails, the admin map is drawn with a
 note in the legend.
 
 REST: `GET /dsm/v1/meta | sources | grids | layers[?reg_id=] | layers/{id} | layers/{id}/cells[?geo_id=]`
@@ -495,16 +535,43 @@ REST: `GET /dsm/v1/meta | sources | grids | layers[?reg_id=] | layers/{id} | lay
 /dsm/v1/layers/{id}/distribute`, `POST /dsm/v1/regions/{reg}/distribute` (by preset); `POST /dsm/v1/layers`, `DELETE /dsm/v1/layers/{id}` (`dsm:write`).
 MCP (`my-dix-dasymetric`): `list_dasymetric_layers`, `distribute_values`, `distribute_values_auto` (by preset, resolution by area), `dasymetric_cell`, `dasymetric_presets`.
 
+## Dashboard top bar and Reference menu
+
+- **Targets** (left panel): under the chosen asset, **Total** and **Economic** are each exclusive;
+  **Damaged** and **Destroyed** exclude them but can be checked together, and are then added up
+  (Damages metric `damaged_destroyed`). Choosing **Human Effect** with nothing selected selects the
+  first effect of the list.
+- **Top bar**: the project title (`DIX_TITLE`, default `DIX`) next to the logo, and one centred
+  **Totalization** section: the level at which values are grouped by hazard (type, cluster, specific
+  hazard), by geographic level and by temporality, and the AI Prompt. Values are always added up (Sum). The settings menu ends with the installation
+  (`DIX_INSTANCE`) and the version. The Options panel's **Hazards** links to the UNDRR glossary of
+  Hazard Information Profiles.
+- **Reference** (icon next to the guide's **?**; `api/dash/ui/js/refvar.js`): a reference variable
+  (population, GDP, rainfall...) read beside the damages, with its year. Its map mode:
+  - **Multivariate** (default, only for a reference with subnational values): the thematic map keeps
+    the damage variable and each unit gets a **circle** sized by its reference value (square-root
+    scale); the legend adds the circle key, the units without a value and the correlation (Pearson r,
+    Spearman ρ).
+  - **Thematic**: the damage map alone. A national-only reference always uses it.
+  - By Geography and the Time Series draw the reference on a second axis, in the colour of the circles;
+    the Time Series analysis window reads it in its Reference step.
+- **Period** (query panel): a two-handle slider over the region's first..last event date, by months
+  when the span is over two years, else by days. The magnifier zooms the slider to the period picked
+  (zoom again to go further), the back arrow returns to the complete period; the picked dates stay.
+  A period set from elsewhere (Reset, a saved or AI view) outside the zoom returns to the whole.
+- The map's control, layer and legend boxes fold with their header arrow (small screens start with the
+  control boxes folded).
+
 ## Dashboard working space: query | map | graphs
 
-A movable separator between the map and the graphs (`ui/js/layout.js`; drag it, use the arrow
+A movable separator between the map and the graphs (`api/dash/ui/js/layout.js`; drag it, use the arrow
 keys, double click to reset) gives either side the room its own tools need; the share is
 remembered. Each graph has a focus button that gives it the whole graphs column (again, or Esc,
 to return); focusing the Time Series opens its analysis window.
 
 ## Geography from the map (dashboard)
 
-The icon next to the Geography filter's title (`ui/js/geopick.js`) turns the map into a picker:
+The icon next to the Geography filter's title (`api/dash/ui/js/geopick.js`) turns the map into a picker:
 only the boundaries of the units at the top bar's **Geographic levels** (Department,
 Municipality...) are shown, and a toolbar draws a **circle** or a **square** (drag from the centre)
 or a **free polygon** (click the corners, double-click to finish; hold Shift to draw freehand), or
@@ -521,14 +588,14 @@ and the `+` / `−` / `↺` buttons at the card's top right zoom in, out and bac
 3 periods in sight). The zoom stays on the same periods when the analysis redraws the chart.
 
 The icon right of the Time Series chart title opens a floating, draggable window
-(`services/dashboard/src/dix_dash/ui/js/tsanalysis.js`) that reworks the query's series in
+(`api/dash/ui/js/tsanalysis.js`) that reworks the query's series in
 the browser, without querying again (only its Temporality, a mirror of the top bar's, queries
 again). It works in four steps, one tab each (the fourth with a reference variable):
 
 1. **View** - how the series is shown: the series is always complete, every period of the query's
    From - To dates, and a period without data is left blank (a gap in the line; the subtitle counts them)
    or, by choice, counted as 0; regroup into a coarser
-   period (year-month, year, quinquennium, decade) by sum, mean, maximum, minimum or count of
+   period (year-pentad, year-month, year, quinquennium, decade) by sum, mean, maximum, minimum or count of
    periods with values (edge groups the query covers only in part are named in the chart
    subtitle); show all periods or the last 12 / 24 / 60 / 120; combine the series into one
    total; values as they are, cumulative, moving average, change and % change, % of the total,
@@ -549,8 +616,7 @@ again). It works in four steps, one tab each (the fourth with a reference variab
    lowest error in a backtest of all of them on the last periods (RMSE, MAE). Parameters are
    fitted on a grid by least squares.
 
-4. **Reference** - with a reference variable picked (the second variable, next to the AI
-   Prompt): **series per reference**, a rate per 1 to 1,000,000 that the chart, Patterns and
+4. **Reference** - with a reference variable picked (the Reference menu, next to the guide's **?**): **series per reference**, a rate per 1 to 1,000,000 that the chart, Patterns and
    Forecast then read (e.g. deaths per 100,000 people); the line **the reference explains**
    (regression) drawn over the series; **correlation** (Pearson and Spearman with p) on the
    values and on the changes between periods, which tells a real relation from a shared trend;
@@ -561,13 +627,20 @@ again). It works in four steps, one tab each (the fourth with a reference variab
 
 - **Export CSV** of what the chart shows; **Reset** returns to the plain query.
 
+**Year-Pentad** (Temporality, `temporal_bucket=year_pentad`, labels `2015-P14`) is a period kind: 72
+pentads a year, six a month (days 1-5, 6-10, 11-15, 16-20, 21-25, 26 to the month's end), the pentads of
+CHIRPS rainfall, so damages and `chirps_precip_pentad` line up period by period. It is gap-filled,
+regrouped (to year-month, year...), decomposed with a 72-pentad season (seasonal profile by pentad) and
+forecast like the other periods. The seasonal "5-Day (pentad)" counts 73 pentads of the day of year and
+pools the years.
+
 Seasonal temporalities (quarterly, monthly, pentad, day of year) are cycles: only the transforms
 and summary statistics apply. The icon is highlighted while any operation is active.
 
 ## Spatial analysis window (dashboard)
 
 The icon right of the By Geography chart title, the same icon on the map, or the chart's focus
-button open a floating, draggable window (`services/dashboard/src/dix_dash/ui/js/spatial.js`)
+button open a floating, draggable window (`api/dash/ui/js/spatial.js`)
 that analyses the map's units and values in the browser, without querying again. While it is
 open its result is drawn on the map and / or in the By Geography graph ("Draw on"); closing it
 puts both back. Units of one admin level only (the most common on the map), with a value. A
@@ -608,7 +681,7 @@ a corner (queen only). Units stored as points have no borders.
 ## Multi-hazard analysis window (dashboard)
 
 The icon right of the By Hazard chart title, or the chart's focus button, opens a floating,
-draggable window (`services/dashboard/src/dix_dash/ui/js/multihazard.js`) over the **causal
+draggable window (`api/dash/ui/js/multihazard.js`) over the **causal
 network of the HIPs hazards**: `dmg.groups_edges` (source causes target, 1,160 links between the
 238 specific hazards), served by Damages `GET /dmg/v1/hips/network` (MCP tool `hips_network`).
 The query's value by specific hazard is laid over it, and the graph takes the By Hazard card
@@ -641,7 +714,7 @@ are reported apart. **Export CSV** gives every hazard with its measures, and eve
 
 ## Embedded guide (dashboard)
 
-The **?** button left of the settings gear opens a guided tour (`services/dashboard/src/dix_dash/ui/js/tutorial.js`,
+The **?** button left of the settings gear opens a guided tour (`api/dash/ui/js/tutorial.js`,
 English and Spanish): it lights up each area of the dashboard in turn (targets, hazards, geography,
 dates, totalization, AI prompt, reference, map and its classification, layers, OGC link, records,
 the three graphs, the table, reports) and explains it in plain words, then explains the advanced
@@ -817,16 +890,23 @@ which calls answer which questions, ids of indicators and hazards, and how to re
 Claude Desktop / claude.ai: zip the `my-dix` folder and upload it (Settings > Capabilities > Skills);
 Claude Code: copy it to `.claude/skills/`. Change it together with the tools it describes.
 
-Local AI clients can use stdio instead, e.g. Claude Desktop (`claude_desktop_config.json`):
+Local AI clients can use stdio instead: every binary serves MCP over stdio with `--stdio`. The
+binaries read `.env` from the working directory, which a client such as Claude Desktop does not set,
+so give the database settings in `env` (`claude_desktop_config.json`):
 
 ```json
 {
   "mcpServers": {
-    "my-dix-geography": { "command": "uv", "args": ["--directory", "C:\\Users\\mayan\\DEVEL\\DIX_6", "run", "dix-geo-mcp-stdio"] },
-    "my-dix-damages":   { "command": "uv", "args": ["--directory", "C:\\Users\\mayan\\DEVEL\\DIX_6", "run", "dix-dmg-mcp-stdio"] }
+    "my-dix-geography": {
+      "command": "C:\\Users\\mayan\\DEVEL\\DIX_6\\target\\release\\dix-geo.exe", "args": ["--stdio"],
+      "env": { "DB_HOST": "localhost", "DB_NAME": "my-dix", "DB_USER": "postgres", "DB_PASS": "..." }
+    }
   }
 }
 ```
+
+The Python stdio commands (`uv --directory <dix> run dix-geo-mcp-stdio`, `dix-dmg-mcp-stdio`, ...) still
+work and read the project's `.env`.
 
 ## Tests
 
@@ -836,7 +916,24 @@ set DIX_TEST_DATABASE_URL=postgresql://postgres:postgres@localhost/my-dix
 uv run pytest                                                        # + integration tests
 ```
 
-## Status (first increment)
+## Status (version 6)
+
+dix 6 (December 2026) consolidates the work of DIX_5 and the Rust API:
+
+- The five services and the dashboard host run as Rust binaries, with the same REST, JSON and MCP
+  contracts as the Python services (parity cases: Geography 80, Reference 86, Damages 171, Reports 199,
+  Dasymetric 36; `docs/RUST_PORT.md`).
+- Database `my-dix`: migrations 001-022, brought up to date with DIX_5's last reviews on 2026-12-03
+  (`docs/HANDOFF.md` §58). Diagrams and data dictionary: `docs/DATABASE.md`.
+- Dashboard: reference circles instead of the bivariate map, one Totalization section, project title
+  and installation name (`DIX_TITLE`, `DIX_INSTANCE`), responsive layout down to phones.
+- DIX_ETL 5.0.0 uploads to DTS/DELTA; Togo checked end to end on 2026-12-03
+  (`reports/etl/TGO_delta_import_2026-12-03.md`).
+
+Still to do: run scripts, Docker image and `deploy/` on the Rust binaries, then retire the Python API
+code (`docs/RUST_PORT.md`); the open team questions below.
+
+### What the first increment built
 
 Done and tested against the DIX_4 COL dump (51,304 records):
 
@@ -860,8 +957,8 @@ Done and tested against the DIX_4 COL dump (51,304 records):
   panel lists the DIX tool calls behind it. Every run is logged in `rpt.rp_ai_runs` (task `ask`).
   Needs the Reports `ai` extra (`uv sync --extra ai`, Anthropic SDK with MCP support).
 - Dashboard: Settings > Regions selects one or several regions, analysed together (Damages `reg_id=ETH,KEN`; local currency only with one region).
-- Dashboard `dix-dash` (port 9000): the DIX_4 frontend (map, charts, table, filter trees, report authoring) on dix. It serves the page and forwards `/geo`, `/ref`, `/dmg`, `/rpt` to the services, so the browser sees one origin and one token (Settings > Login, shared with the embedded Reference module). `ui/js/api.js` keeps DIX_4's `Api.*` names and response shapes over the dix routes; the rest of the frontend is DIX_4's, plus: References open the Reference module (`/ref/ui`, embedded), Export offers HTML, Markdown, CSV and JSON besides printing, and each section can be drafted with AI (reviewed before it is used).
-- ETL `dix-etl` (CLI, schema `etl`): the DIX_4 ETL as its own dix service - DesInventar geography, effects, hazard rules and datacards into Geography and Damages through their APIs (new write endpoints: Geography regions / units by level / geometries, guuids generated by Geography; Damages effect dimensions, region links, HIPs join rules, record versions), DTS/DELTA setup, upload, delete and sync. Checked on COL against the live DesInventar API: card versions identical to DIX_4's (51,317 cards unchanged in 71 s), records identical except intended fixes; ALB geography identical to DIX.
+- Dashboard `dix-dash` (port 9000): the DIX_4 frontend (map, charts, table, filter trees, report authoring) on dix. It serves the page and forwards `/geo`, `/ref`, `/dmg`, `/rpt` to the services, so the browser sees one origin and one token (Settings > Login, shared with the embedded Reference module). `api/dash/ui/js/api.js` keeps DIX_4's `Api.*` names and response shapes over the dix routes; the rest of the frontend is DIX_4's, plus: References open the Reference module (`/ref/ui`, embedded), Export offers HTML, Markdown, CSV and JSON besides printing, and each section can be drafted with AI (reviewed before it is used).
+- ETL `dix-etl` (CLI, schema `etl`): the DIX_4 ETL as its own dix service - DesInventar geography, effects, hazard rules and datacards into Geography and Damages, at first through their APIs (since 2026-11-12 directly in the database, see DIX_ETL above; new write endpoints: Geography regions / units by level / geometries, guuids generated by Geography; Damages effect dimensions, region links, HIPs join rules, record versions), DTS/DELTA setup, upload, delete and sync. Checked on COL against the live DesInventar API: card versions identical to DIX_4's (51,317 cards unchanged in 71 s), records identical except intended fixes; ALB geography identical to DIX.
 - Reports in the dashboard: each query's definition is one short paragraph under its name (target and
   indicator, hazards, places, dates), folded to the top-most selections (a department, not its
   municipalities; "279 units in CUNDINAMARCA, SANTANDER, BOYACA +2 more"); the query's description is
@@ -870,7 +967,7 @@ Done and tested against the DIX_4 COL dump (51,304 records):
   the ones with `$REF` lookups need DIX_4's `inflation`, `dwelling_prices` and `population` references
   (not in my-dix) or an edit of their `$REF` ids. DIX_4's DaLA damage ratio (`damage_ratio`, 0.2 for
   Colombia 2005-2030) loads with `db/seeds/dix4_damage_ratio.sql`.
-- Languages (migration 017): the dashboard's UI strings are in `ui/js/i18n.js` (English, Spanish);
+- Languages (migration 017): the dashboard's UI strings are in `api/dash/ui/js/i18n.js` (English, Spanish);
   the names of sectors, standard assets, hazards (HIPs) and references are in `dmg.translation` /
   `ref.translation` (migrations 017, 018; a hazard path is rebuilt from its ancestors' names).
   Damages and Reference take `?lang=xx` (the stored name is the fallback) and the dashboard sends its

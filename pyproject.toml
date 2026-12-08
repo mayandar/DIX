@@ -1,7 +1,7 @@
-# dix - Disaster Information X, version 5.
-# uv workspace root: one shared package (dix_common) and four services
-# (Geography, Reference, Damages, Reports, Dasymetric), each its own process and port,
-# plus the Dashboard (browser app on port 9000) and the ETL (dix-etl CLI).
+# dix - Disaster Information X, version 6.
+# uv workspace root: one shared package (dix_common, migrations, dix-token), the ETL (dix-etl CLI),
+# the data loaders and the Python twins of the five services (Geography, Reference, Damages, Reports,
+# Dasymetric) and the Dashboard, whose API now runs in Rust (Cargo.toml, api/).
 
 [project]
 name = "dix"

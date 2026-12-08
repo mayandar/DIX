@@ -240,9 +240,9 @@ def summary(
 # -------------------------------------------------------------- analysis
 
 Target = Literal["assets", "human", "sectors", "records", "economic", "dsi"]
-Metric = Literal["total", "damaged", "destroyed", "economic"]
+Metric = Literal["total", "damaged", "destroyed", "damaged_destroyed", "economic"]
 Currency = Literal["usd", "lcu"]
-TemporalBucket = Literal["month", "year", "year_month", "year_month_day", "decade", "quinquennium",
+TemporalBucket = Literal["month", "year", "year_month", "year_pentad", "year_month_day", "decade", "quinquennium",
                          "quarterly", "monthly", "pentad", "day_of_year"]
 
 

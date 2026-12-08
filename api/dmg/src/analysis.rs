@@ -24,7 +24,9 @@ use serde_json::{Map, Value, json};
 use crate::queries::{Hips, hips_index, regions_of, unit_names};
 
 pub const TARGETS: &[&str] = &["assets", "human", "sectors", "records", "economic", "dsi"];
-pub const DAMAGE_METRICS: &[&str] = &["total", "damaged", "destroyed", "economic"];
+// Asset metrics: total, economic, damaged or destroyed alone, or damaged and destroyed summed
+// (damaged_destroyed: one unit is either damaged or destroyed, never both).
+pub const DAMAGE_METRICS: &[&str] = &["total", "damaged", "destroyed", "damaged_destroyed", "economic"];
 pub const CURRENCIES: &[(&str, &str)] = &[("usd", "eff_econusd"), ("lcu", "eff_econlcu")];
 
 pub fn hazard_level_label(lv: i64) -> String {
@@ -56,6 +58,8 @@ pub const TEMPORAL_BUCKETS: &[(&str, &str, &str)] = &[
     ("year", "Year", "EXTRACT(YEAR FROM {d})::int::text"),
     ("year_month", "Year-Month", "to_char({d}, 'YYYY-MM')"),
     ("year_month_day", "Year-Month-Day", "to_char({d}, 'YYYY-MM-DD')"),
+    // 72 pentads a year, six a month (days 1-5, 6-10, 11-15, 16-20, 21-25, 26-end), as CHIRPS: 2015-P14
+    ("year_pentad", "Year-Pentad (5-day)", "to_char({d}, 'YYYY') || '-P' || lpad(((EXTRACT(MONTH FROM {d})::int - 1) * 6 + LEAST(6, ceil(EXTRACT(DAY FROM {d}) / 5)::int))::text, 2, '0')"),
     (
         "decade",
         "Decade (10-year)",
@@ -221,7 +225,9 @@ fn facts(target: &str, f: &Filters, currency: &str) -> (String, Vec<P>) {
                 format!(
                     "SELECT fr.rec_uuid, fr.event_date, d.asset_id AS fact_id, a.id AS item_id, a.name AS item,
                       a.measure AS item_measure, s.id AS sector_id, s.name AS sector,
-                      d.total, d.damaged, d.destroyed, d.economic
+                      d.total, d.damaged, d.destroyed, d.economic,
+                      CASE WHEN d.damaged IS NULL AND d.destroyed IS NULL THEN NULL
+                           ELSE COALESCE(d.damaged, 0) + COALESCE(d.destroyed, 0) END AS damaged_destroyed
                FROM fr JOIN dmg.damages d ON d.record_id = fr.rec_uuid
                JOIN dmg.assets a ON a.id = d.asset_id
                JOIN dmg.sectors s ON s.id = a.sector_id

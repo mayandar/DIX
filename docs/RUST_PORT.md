@@ -75,10 +75,14 @@ Porting traps found so far (dix-common handles the first four):
 Known, accepted differences: whole numbers from `double precision` columns print as `5` (Python
 `5.0`) - same JSON value; an invalid OGC `datetime` is 400 (Python answered 500).
 
-## Still to do (as of 2026-11-27)
+## Still to do (as of 2026-12-05, dix 6)
 
-- Make the Rust binaries the way dix runs: scripts/run_all.ps1 / .sh, Dockerfile (Rust build stage),
-  docker-compose, deploy/systemd, README, `.mcp.json` / stdio examples (`dix-<svc> --stdio`).
+Done: the six binaries are how dix runs on the workstation, and README / CLAUDE.md describe them
+(build, run, `--stdio` example). Since the port the dashboard changes only in `api/dash/ui`: the Python
+`dix_dash` still serves its own older copy (`services/dashboard/src/dix_dash/ui`, v5.0).
+
+- Make the Rust binaries the way dix runs everywhere: scripts/run_all.ps1 / .sh, Dockerfile (Rust build
+  stage), docker-compose, deploy/systemd and deploy/README.md.
 - Retire the Python API code the Rust services replace: the dix_geo, dix_rpt and dix_dash packages;
   api / main / mcp_server / ogc (+ dmg analysis, export; dsm spread; ref ui) of the others. Keep what
   the loaders, ETL and migrations import (each package's config, queries; dmg rud; dsm grid, lulc;

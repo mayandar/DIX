@@ -3,10 +3,12 @@
 
 # CLAUDE.md
 
-dix = five FastAPI services (Geography 9004, Reference 9001, Damages 9002, Reports 9003,
-Dasymetric 9005) over one PostgreSQL/PostGIS database, plus the dashboard (`dix-dash`, 9000: DIX_4's
-frontend, proxying the five) and DIX_ETL (`dix-etl` CLI, schema `etl`; Copyright UNDRR, version 5.0.0),
-uv workspace, Python 3.12+. All GPL-3.0-or-later, designed by Mario Yandar. See README.md.
+dix (version 6, the consolidated DIX) = five services (Geography 9004, Reference 9001, Damages 9002,
+Reports 9003, Dasymetric 9005) over one PostgreSQL/PostGIS database, plus the dashboard (`dix-dash`,
+9000: UI in `api/dash/ui`, proxying the five) and DIX_ETL (`dix-etl` CLI, schema `etl`; Copyright UNDRR,
+version 5.0.0). The services' API runs in Rust (Cargo workspace, `api/<svc>`); the uv workspace (Python
+3.12+) keeps the ETL, loaders, migrations, `dix-token` and the Python twins of the services (parity
+reference, to be retired). All GPL-3.0-or-later, designed by Mario Yandar. See README.md.
 
 **Continuing work? Read `docs/HANDOFF.md` first** (database diagrams and data dictionary: `docs/DATABASE.md`) - decisions, current state, local
 environment (my-dix database, my-dix-verify test copy) and the ordered next steps.
@@ -18,8 +20,11 @@ user asks; dix works on its own `my-dix` database.
 `my-dix`, MCP servers `my-dix-<service>`, JWT issuer and skill `skills/my-dix`. Copied from DIX_5
 (`C:\Users\mayan\DEVEL\DIX_5`, never modified) on 2026-11-27.
 
-**Rust API**: the services' REST + MCP move to Rust (root `Cargo.toml`, `api/<svc>`); Python keeps the
-ETL, loaders, migrations and `dix-token`. Status and method: `docs/RUST_PORT.md`.
+**Rust API**: the services' REST + MCP run in Rust (root `Cargo.toml`, `api/<svc>`, binaries in
+`target/release`); Python keeps the ETL, loaders, migrations and `dix-token`. An API change goes in the
+crate (`queries.rs`, routes, MCP tools, `mcp.json` / `openapi.json`); the Python twin only while parity
+is still checked. A running binary must be stopped before `cargo build` (Windows locks the .exe).
+Status and method: `docs/RUST_PORT.md`.
 
 ## Rules of the codebase
 
@@ -36,10 +41,10 @@ ETL, loaders, migrations and `dix-token`. Status and method: `docs/RUST_PORT.md`
 - **Services never import each other's code.** A service that needs another's logic calls its
   REST API (Reports replays queries through Damages `/dmg/v1/analysis/...` via `dix_rpt.peers`);
   read grants are for plain lookups only. DIX_ETL calls no DIX service and imports none (only `dix_common`).
-- **No ORM.** Hand-written SQL through `dix_common.db` (psycopg 3 pool, dict rows).
-  SQL lives in each service's `queries.py`; `api.py` (REST) and `mcp_server.py` (MCP) both
-  call it, so the two interfaces cannot drift.
-- **MCP tools are async** and call blocking queries with `await run_sync(fn, ...)`.
+- **No ORM.** Hand-written SQL: in Rust each crate's `src/queries.rs` (through `dix-common` `db`, rows
+  as JSON from PostgreSQL); in Python `queries.py` through `dix_common.db` (psycopg 3 pool, dict rows).
+  REST routes and MCP tools both call those queries, so the two interfaces cannot drift.
+- **MCP tools are async** (Python: blocking queries through `await run_sync(fn, ...)`).
 - **guuid is the admin hierarchy**: a child's guuid = parent's guuid + 5 characters.
   Ancestors are prefixes (`dix_common.sql.ancestor_ids`), descendants are `LIKE 'prefix%'`.
 - **Dirty dates**: never read `records.year/month/day` directly; use `EVENT_DATE_EXPR`.

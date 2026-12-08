@@ -106,7 +106,7 @@ async function referenceValuesOf(ref, year, label, geoIds) {
   return { label, year, values };
 }
 
-// Year(s) a time-series bucket label spans: "2015", "2015-03", "2015-03-02"
+// Year(s) a time-series bucket label spans: "2015", "2015-03", "2015-P14", "2015-03-02"
 // -> [2015, 2015]; decades / quinquennia "1990-1999" -> [1990, 1999].
 // Seasonal buckets (quarters, months, pentads, days of year) fold the years
 // together, so they have none.
@@ -114,7 +114,7 @@ function bucketYears(label) {
   const s = String(label);
   let m = /^(\d{4})-(\d{4})$/.exec(s);
   if (m) return [Number(m[1]), Number(m[2])];
-  m = /^(\d{4})(-\d{2}){0,2}$/.exec(s);
+  m = /^(\d{4})((-\d{2}){0,2}|-P\d{2})$/.exec(s);
   return m ? [Number(m[1]), Number(m[1])] : null;
 }
 
@@ -153,7 +153,7 @@ async function referenceSeries() {
   const ref = currentReference();
   if (!ref) return null;
   if (ref.series) return periodSeries(ref);
-  if (state.temporalBucket && !["year", "year_month", "year_month_day", "decade", "quinquennium"].includes(state.temporalBucket)) {
+  if (state.temporalBucket && !["year", "year_month", "year_pentad", "year_month_day", "decade", "quinquennium"].includes(state.temporalBucket)) {
     return { series: [], note: t("ref_seasonal_note"), axisLabel: ref.name };
   }
   if (ref.in_period === false) {
@@ -229,6 +229,8 @@ const BUCKET_OF_DAY = {
   year: (d) => String(d.getUTCFullYear()),
   year_month: (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}`,
   year_month_day: (d) => d.toISOString().slice(0, 10),
+  // six pentads a month (1-5 ... 26-end), as CHIRPS: "2015-P14"
+  year_pentad: (d) => `${d.getUTCFullYear()}-P${pad2(d.getUTCMonth() * 6 + Math.min(6, Math.ceil(d.getUTCDate() / 5)))}`,
   month: (d) => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-01`,
   decade: (d) => { const y = Math.floor(d.getUTCFullYear() / 10) * 10; return `${y}-${y + 9}`; },
   quinquennium: (d) => { const y = Math.floor(d.getUTCFullYear() / 5) * 5; return `${y}-${y + 4}`; },
@@ -502,15 +504,23 @@ function resetReference() {
   renderReferenceMapMode();
 }
 
-// The menu opens under its button, next to the "?"; an outside click or Escape closes it.
+// The menu opens under its button, next to the "?"; an outside click or Escape closes it. On a
+// narrow screen (style.css: fixed, from edge to edge) it is placed just under the button.
+const REF_MENU_NARROW = "(max-width: 560px)";
 function initReferenceMenu() {
   const menu = document.getElementById("refMenu");
   const btn = document.getElementById("refMenuBtn");
   const panel = document.getElementById("refMenuPanel");
+  const place = () => {
+    panel.style.top = window.matchMedia(REF_MENU_NARROW).matches ? `${Math.round(btn.getBoundingClientRect().bottom + 4)}px` : "";
+  };
   const open = (show) => {
     panel.hidden = !show;
     btn.setAttribute("aria-expanded", String(show));
+    if (show) place();
   };
+  window.addEventListener("resize", () => { if (!panel.hidden) place(); });
+  window.addEventListener("scroll", () => { if (!panel.hidden) place(); }, { passive: true });
   btn.title = t("ref_variable_title");
   btn.addEventListener("click", () => open(panel.hidden));
   document.addEventListener("click", (e) => {

@@ -71,8 +71,10 @@ const TUTORIAL_TEXT = {
       Use the list above to jump to a topic. The <b>?</b> button opens it again at any time.</p>`],
     targets: ["1. What to measure (Targets)", `<p>Pick <b>one</b> thing to count:</p><ul>
       <li><b>Sectors</b>: how many days services (health, education, water…) were disrupted.</li>
-      <li><b>Assets</b>: things damaged or destroyed (houses, schools, roads…) in a sector.</li>
-      <li><b>Human effect</b>: deaths, missing, injured, affected people…</li>
+      <li><b>Assets</b>: things damaged or destroyed (houses, schools, roads…) in a sector. Under the asset,
+        <b>Total</b> or <b>Economic</b> alone, or <b>Damaged</b> and <b>Destroyed</b>, each alone or both added up.</li>
+      <li><b>Human effect</b>: deaths, missing, injured, affected people… The first effect of the list is
+        selected when you choose it.</li>
       <li><b>Total economic damage</b>: the money lost, in US dollars or local currency.</li>
       <li><b>Disaster Severity Index</b>: one score mixing people, deaths, crops, houses and money, to
         compare disasters of very different kinds.</li></ul>
@@ -82,13 +84,15 @@ const TUTORIAL_TEXT = {
       <p>Nothing ticked means <b>all</b> hazards.</p>`],
     geography: ["3. Where", `<p>Choose the places to look at. Type in the box to find a place quickly.
       Choosing a province, for example, limits everything to that province.</p>`],
-    dates: ["4. When, and starting over", `<p><b>From / To</b> limit the disasters to a period
-      (dates as YYYY-MM-DD). Leave them empty to use all dates.</p>
+    dates: ["4. When, and starting over", `<p><b>Period</b>: drag the two handles to limit the disasters
+      to a period; at first it covers all dates. Over long spans the handles move by months: the
+      <b>magnifier</b> zooms the slider to the period picked, so it can be narrowed day by day, and the
+      <b>back arrow</b> returns to the complete period.</p>
       <p><b>Reset</b> clears every choice and goes back to the start.</p>`],
     totals: ["5. How to group the totals (Totalization)", `<p>Decide how the results are broken down:</p><ul>
       <li><b>Hazards</b>: by hazard: broad type, cluster or specific hazard.</li>
       <li><b>Geographic levels</b>: by country, province, municipality…</li>
-      <li><b>Temporality</b>: by year, month or day, or by <i>season</i>: for example "Monthly" puts all
+      <li><b>Temporality</b>: by year, month, pentad (five days, as the CHIRPS rainfall) or day, or by <i>season</i>: for example "Monthly" puts all
         the Januaries together, to see in which months disasters hit hardest.</li></ul>
       <p>"(none)" means no grouping. The table and the graphs follow these choices.</p>`],
     ai: ["6. Ask in your own words (AI Prompt)", `<p>Write a question as you would ask a colleague, for example
@@ -282,8 +286,10 @@ const TUTORIAL_TEXT = {
       de arriba para saltar a un tema. El botón <b>?</b> la abre de nuevo en cualquier momento.</p>`],
     targets: ["1. Qué medir (Objetivos)", `<p>Elija <b>una</b> cosa para contar:</p><ul>
       <li><b>Sectores</b>: cuántos días se interrumpieron los servicios (salud, educación, agua…).</li>
-      <li><b>Activos</b>: lo dañado o destruido (viviendas, escuelas, vías…) en un sector.</li>
-      <li><b>Efecto humano</b>: muertos, desaparecidos, heridos, afectados…</li>
+      <li><b>Activos</b>: lo dañado o destruido (viviendas, escuelas, vías…) en un sector. Bajo el activo,
+        <b>Total</b> o <b>Económico</b> solos, o <b>Dañados</b> y <b>Destruidos</b>, cada uno solo o ambos sumados.</li>
+      <li><b>Efecto humano</b>: muertos, desaparecidos, heridos, afectados… Al elegirlo queda seleccionado
+        el primer efecto de la lista.</li>
       <li><b>Daño económico total</b>: el dinero perdido, en dólares o en moneda local.</li>
       <li><b>Índice de severidad</b>: una sola cifra que mezcla personas, muertes, cultivos, viviendas y
         dinero, para comparar desastres muy distintos.</li></ul>
@@ -293,13 +299,15 @@ const TUTORIAL_TEXT = {
       <p>Sin nada marcado se incluyen <b>todas</b>.</p>`],
     geography: ["3. Dónde", `<p>Escoja los lugares a mirar. Escriba en la casilla para encontrar un lugar
       rápido. Al escoger un departamento, por ejemplo, todo se limita a ese departamento.</p>`],
-    dates: ["4. Cuándo, y volver a empezar", `<p><b>Desde / Hasta</b> limitan los desastres a un periodo
-      (fechas como AAAA-MM-DD). Vacías, se usan todas las fechas.</p>
+    dates: ["4. Cuándo, y volver a empezar", `<p><b>Periodo</b>: arrastre las dos manijas para limitar los
+      desastres a un periodo; al inicio abarca todas las fechas. En lapsos largos las manijas avanzan por
+      meses: la <b>lupa</b> acerca el control al periodo elegido, para afinarlo día a día, y la
+      <b>flecha atrás</b> vuelve al periodo completo.</p>
       <p><b>Restablecer</b> borra todas las elecciones y vuelve al inicio.</p>`],
     totals: ["5. Cómo agrupar los totales (Totalización)", `<p>Decida cómo se desglosan los resultados:</p><ul>
       <li><b>Amenazas</b>: por amenaza: tipo general, grupo o amenaza específica.</li>
       <li><b>Niveles geográficos</b>: por país, departamento, municipio…</li>
-      <li><b>Temporalidad</b>: por año, mes o día, o por <i>estación</i>: por ejemplo "Mensual" junta todos
+      <li><b>Temporalidad</b>: por año, mes, pentada (cinco días, como la lluvia de CHIRPS) o día, o por <i>estación</i>: por ejemplo "Mensual" junta todos
         los eneros, para ver en qué meses golpean más los desastres.</li></ul>
       <p>"(ninguno)" es sin agrupar. La tabla y los gráficos siguen estas elecciones.</p>`],
     ai: ["6. Pregunte con sus palabras (IA)", `<p>Escriba una pregunta como se la haría a un colega, por

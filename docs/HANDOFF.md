@@ -9,6 +9,13 @@ Source code: private GitHub repo https://github.com/mayandar/my-dix (branch `mai
 Architecture proposal (living doc, with diagrams and the team-questions table):
 https://claude.ai/artifact/QuLcH5KNPPeXxwy8DJr5p8
 
+**Version 6 (2026-12-05).** This folder is dix 6, the consolidated DIX: DIX_5's work (data reviews up to
+2026-12-03, §58) plus the services' API in Rust (`docs/RUST_PORT.md`), the dashboard in `api/dash/ui`
+served by `dix-dash`, and DIX_ETL 5.0.0. Sections 1-5 below are the first increment (2026-10-28) and
+describe four Python services; the README ("dix - version 6") has the current picture. Later sections
+are dated; a later one supersedes an earlier one on the same subject (e.g. §63 replaces the bivariate
+map of §27 and §33). Current state and next steps: §65.
+
 ## 1. What dix is
 
 Rebuild of the DIX_4 analytics module (`C:\Users\mayan\DEVEL\DIX_4\analytics`, FastAPI monolith)
@@ -1439,3 +1446,23 @@ NODE_PATH (see the script's header). After editing DATABASE.md or a `.mmd`, run 
   tablets and phones it takes its own row under the logo and buttons.
 - The totalization function is hidden and always Sum: `#aggSelect` stays in the page (hidden), and a saved or
   AI view asking for max / avg is applied as Sum. Damages still accepts `?agg=` for the API and MCP.
+
+## 65. dix 6: the consolidated version; documentation reviewed (2026-12-05)
+
+User statement: this folder is **version 6** of DIX, the consolidated one. Documentation brought in line:
+- README: "version 6" header (what dix 6 is: Rust API, Python ETL / loaders / migrations, dashboard in
+  `api/dash/ui`), binaries in the service table, current layout, setup with `cargo build --release`,
+  `DIX_INSTANCE` / `DIX_TITLE`, Run with the binaries, migrations 001-022 listed, dashboard paths moved
+  from `services/dashboard/...` to `api/dash/ui/...`, a "Dashboard top bar and Reference menu" section
+  (circles, no bivariate), MCP over stdio with `dix-<svc> --stdio`, a "Status (version 6)" section.
+- CLAUDE.md: version 6, Rust as the API, SQL in `queries.rs`.
+- RUST_PORT.md: what is done and what is left.
+- Dashboard version label: `APP_VERSION` 6.0 (settings menu "my-dix · v6.0"). DIX_ETL keeps its own
+  version, 5.0.0 (UNDRR).
+
+Left as they are (code and configuration, not docs) and still on the Python services: `scripts/run_all.*`,
+`Dockerfile`, `docker-compose.yml`, `deploy/` (systemd `uv run`, deploy/README.md). Moving them to the
+binaries is the next step of `docs/RUST_PORT.md`, then retiring the Python API code. Other open items:
+TGO DELTA follow-ups (`reports/etl/TGO_delta_import_2026-12-03.md` §4: adopt DELTA's sub-items of the 432
+DesInventar records, delete the 30 old prefectures), CRI district geometries, and the git remote
+(the repository has none at the moment, so nothing can be pushed).
