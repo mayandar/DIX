@@ -2,14 +2,12 @@
 name = "dix-ref"
 version = "0.1.0"
 authors = [{ name = "OSSO Foundation" }, { name = "Mario Yandar" }]
-description = "dix Reference service: reference datasets and values by place and year (REST /ref/v1 + MCP, port 9001)"
+description = "dix Reference loaders (ACAPS, UN WPP, World Bank, FAO, WorldPop, CHIRPS, COD-PS) and the dasymetric worker; the service itself runs in Rust (api/ref)"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = ["dix-common", "numpy>=2", "rasterio>=1.4"]
 
 [project.scripts]
-dix-ref = "dix_ref.main:run"
-dix-ref-mcp-stdio = "dix_ref.main:run_stdio"
 dix-ref-acaps = "dix_ref.acaps:run"
 dix-ref-unpop = "dix_ref.unpop:run"
 dix-ref-wb360 = "dix_ref.wb360:run"

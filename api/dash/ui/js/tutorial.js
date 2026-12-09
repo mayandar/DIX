@@ -18,11 +18,11 @@ const TUTORIAL_STEPS = [
   { ch: "areas", key: "dates", anchor: ["#dateSlider", "#resetFiltersBtn"], parents: true },
   { ch: "areas", key: "totals", anchor: ["#hazardLevelSelect", "#temporalBucketSelect"], parents: true },
   // { ch: "areas", key: "ai", anchor: "#aiPromptInput", parent: true },  // AI Prompt hidden (index.html)
+  { ch: "areas", key: "hazevents", anchor: "#hazMenuBtn" },
   { ch: "areas", key: "reference", anchor: "#refMenuBtn" },
   { ch: "areas", key: "settings", anchor: "#setupMenuBtn" },
   { ch: "areas", key: "map", anchor: "#map" },
   { ch: "areas", key: "classes", anchor: "#mapControls" },
-  { ch: "areas", key: "layers", anchor: "#mapLayersBox" },
   { ch: "areas", key: "ogc", anchor: "#ogcUrlBox" },
   { ch: "areas", key: "splitter", anchor: "#paneSplitter" },
   { ch: "areas", key: "records", anchor: "#recordsBar" },
@@ -99,26 +99,28 @@ const TUTORIAL_TEXT = {
       <i>"deaths from floods since 2015 by province"</i>, and press Enter.</p>
       <p>The answer opens in a panel. It can also set up the dashboard for you, so you can keep exploring
       from there.</p>`],
-    reference: ["6. Compare with another figure (Reference)", `<p>The chart-and-line button left of the "?" adds a
+    hazevents: ["6. Hazardous events", `<p>The triangle button, left of the Reference, lists the region's
+      hazardous events (GDACS earthquake, cyclone, flood and drought footprints). Select one or more: they are
+      drawn on the map and the query takes the places they touch (at the geographic level) and the period from
+      the first start to the last end. <b>Clear</b> removes them.</p>`],
+    reference: ["7. Compare with another figure (Reference)", `<p>The chart-and-line button left of the "?" adds a
       second variable that does not come from the disaster records: population, minimum wage… and its year.</p>
       <p>The graphs add it on a second axis. When it has values below the country level, the map can be
       <b>multivariate</b>: the colours stay the damage, and a circle in each place, bigger for a larger value,
       shows the reference. It helps to judge damages <b>in proportion</b>: many deaths in a big city is not the
       same as in a small village.</p>`],
-    settings: ["7. Settings", `<p>The gear holds: <b>Login</b> (for protected data), <b>Regions</b>
+    settings: ["8. Settings", `<p>The gear holds: <b>Login</b> (for protected data), <b>Regions</b>
       (the countries analysed; several can be analysed together), <b>Language</b> and day/night
       <b>Theme</b>.</p>`],
-    map: ["8. The map", `<p>Each place is coloured by the value of what you measure: the stronger the colour,
+    map: ["9. The map", `<p>Each place is coloured by the value of what you measure: the stronger the colour,
       the larger the value. The legend tells what each colour means.</p>`],
-    classes: ["9. Map colours (Classification)", `<p>How the values are cut into colour steps:</p><ul>
+    classes: ["10. Map colours (Classification)", `<p>How the values are cut into colour steps:</p><ul>
       <li><b>Quantile</b>: each colour gets the same number of places. Good for ranking.</li>
       <li><b>Natural breaks</b>: cuts where the values jump. A good default.</li>
       <li><b>Geometric</b>: for values where a few places are huge and most are small.</li>
       <li><b>Arithmetic</b>: steps of equal size.</li></ul>
       <p><b>Ranges</b> is the number of colours (3 to 7); <b>Color</b> the base colour.
       The ▾ hides or shows the box.</p>`],
-    layers: ["10. Layers", `<p>Hazardous events that can be drawn over the map, to see where a
-      specific event happened next to the damages.</p>`],
     ogc: ["11. Link for GIS software", `<p>A web address with the same data as the map, in a standard format
       (OGC API Features). Paste it in QGIS or ArcGIS to use the data there. <b>Copy</b> it or
       <b>Open</b> it in a new tab.</p>`],
@@ -128,17 +130,24 @@ const TUTORIAL_TEXT = {
       <li><b>Show records</b> lists them one by one: date, hazard, place and every effect stored for each
         (people, damaged assets, disruptions, economic and other losses).</li>
       <li><b>Download Excel</b> saves everything stored about them.</li></ul>`],
-    by_geo: ["14. Graph by geography", `<p>The total for each place, largest first.</p>
+    by_geo: ["14. Graph by geography", `<p>The total for each place, largest first. The list left of the
+      title (<b>× Hazards</b>) splits each bar by hazard, at the Hazards level of the Totalization.</p>
       <p>The small icon next to the title opens the <b>Spatial analysis</b>. The corner button
       (<b>focus</b>) gives the graph the whole column and opens its tools; press it again, or Esc,
       to go back.</p>`],
-    by_hazard: ["15. Graph by hazard", `<p>The total for each hazard.</p>
+    by_hazard: ["15. Graph by hazard", `<p>The total for each hazard, at the Hazards level of the
+      Totalization (Specific Hazard when none). Each hazard keeps its colour in the other graphs.</p>
       <p>Its icon opens the <b>Multi-hazard analysis</b>: how hazards trigger one another.</p>`],
     by_time: ["16. Graph over time", `<p>How the total changes over time, following the Temporality chosen
-      above.</p><p>Its icon opens the <b>Time series analysis</b>: trends, seasons and forecasts.</p>`],
+      above. The list left of the title draws one line per place (<b>× Geography</b>) or per hazard
+      (<b>× Hazards</b>): the 10 largest, the rest in "Other".</p><p>Its icon opens the <b>Time series analysis</b>: trends, seasons and forecasts.</p>`],
     table: ["17. The numbers (table)", `<p>The figures behind the graphs, grouped by the last grouping you
       changed. Prev / Next move between pages.</p>`],
-    reports: ["18. Reports", `<p>Builds reports with the current map, graphs and text, to export or share.
+    reports: ["18. Reports", `<p>Writes reports beside the dashboard, in the report itself: click a title
+      or a text to change it, point at a block for its tools (move, size, edit, delete). <b>+ Current view</b>
+      adds the dashboard's map, a graph, the table or a <b>headline figure</b> (the total); <b>+ Text</b> adds a
+      callout. <b>Infographic</b> gives the report a header with kicker and headline and lays the blocks out as
+      cards; <b>Preview</b> shows it as its readers will. Export it as PDF, an image or a document.
       <b>Back to Query</b> returns here.</p>`],
     tools: ["The graph tools", `<p>Each of the three graphs has a window of advanced tools. Open it with the
       icon next to the graph's title, or with the graph's focus button.</p><ul>
@@ -314,26 +323,28 @@ const TUTORIAL_TEXT = {
       ejemplo <i>"muertes por inundaciones desde 2015 por departamento"</i>, y presione Enter.</p>
       <p>La respuesta se abre en un panel. También puede dejar el tablero listo para seguir explorando
       desde ahí.</p>`],
-    reference: ["6. Comparar con otra cifra (Referencia)", `<p>El botón de barras y línea a la izquierda del "?"
+    hazevents: ["6. Eventos peligrosos", `<p>El botón del triángulo, a la izquierda de la Referencia, lista los
+      eventos peligrosos de la región (huellas de sismos, ciclones, inundaciones y sequías de GDACS). Elija uno o
+      varios: se dibujan en el mapa y la consulta toma los lugares que tocan (en el nivel geográfico) y el periodo
+      del primer inicio al último fin. <b>Limpiar</b> los quita.</p>`],
+    reference: ["7. Comparar con otra cifra (Referencia)", `<p>El botón de barras y línea a la izquierda del "?"
       agrega una segunda variable que no viene de los registros de desastres: población, salario mínimo… y su año.</p>
       <p>Los gráficos la añaden en un segundo eje. Si tiene valores por debajo del nivel nacional, el mapa puede
       ser <b>multivariado</b>: los colores siguen siendo el daño y un círculo en cada lugar, más grande para un
       valor mayor, muestra la referencia. Sirve para juzgar los daños <b>en proporción</b>: muchas muertes en una
       gran ciudad no es lo mismo que en un pueblo.</p>`],
-    settings: ["7. Configuración", `<p>El engranaje contiene: <b>Ingresar</b> (para datos protegidos),
+    settings: ["8. Configuración", `<p>El engranaje contiene: <b>Ingresar</b> (para datos protegidos),
       <b>Regiones</b> (los países analizados; se pueden analizar varios juntos), <b>Idioma</b> y
       <b>Tema</b> día/noche.</p>`],
-    map: ["8. El mapa", `<p>Cada lugar se colorea según el valor de lo que mide: entre más fuerte el color,
+    map: ["9. El mapa", `<p>Cada lugar se colorea según el valor de lo que mide: entre más fuerte el color,
       mayor el valor. La leyenda dice qué significa cada color.</p>`],
-    classes: ["9. Colores del mapa (Clasificación)", `<p>Cómo se cortan los valores en pasos de color:</p><ul>
+    classes: ["10. Colores del mapa (Clasificación)", `<p>Cómo se cortan los valores en pasos de color:</p><ul>
       <li><b>Cuantiles</b>: cada color recibe el mismo número de lugares. Bueno para ordenar.</li>
       <li><b>Cortes naturales</b>: corta donde los valores saltan. Buena opción por defecto.</li>
       <li><b>Geométrica</b>: cuando unos pocos lugares tienen valores enormes y la mayoría pequeños.</li>
       <li><b>Aritmética</b>: pasos del mismo tamaño.</li></ul>
       <p><b>Rangos</b> es el número de colores (3 a 7); <b>Color</b>, el color base. El ▾ oculta o muestra
       la caja.</p>`],
-    layers: ["10. Capas", `<p>Eventos peligrosos que se pueden dibujar sobre el mapa, para ver dónde ocurrió un
-      evento concreto junto a los daños.</p>`],
     ogc: ["11. Enlace para programas SIG", `<p>Una dirección web con los mismos datos del mapa, en un formato
       estándar (OGC API Features). Péguela en QGIS o ArcGIS para usar los datos allí. <b>Copiar</b> o
       <b>Abrir</b> en una pestaña nueva.</p>`],
@@ -342,18 +353,26 @@ const TUTORIAL_TEXT = {
     records: ["13. Los registros", `<p>Cuántos registros de desastres cumplen su pregunta.</p><ul>
       <li><b>Ver registros</b> los lista uno por uno (fecha, amenaza, lugar, muertes…).</li>
       <li><b>Descargar Excel</b> guarda todo lo almacenado sobre ellos.</li></ul>`],
-    by_geo: ["14. Gráfico por geografía", `<p>El total de cada lugar, de mayor a menor.</p>
+    by_geo: ["14. Gráfico por geografía", `<p>El total de cada lugar, de mayor a menor. La lista a la
+      izquierda del título (<b>× Amenazas</b>) divide cada barra por amenaza, al nivel de Amenazas de la
+      Totalización.</p>
       <p>El icono junto al título abre el <b>Análisis espacial</b>. El botón de la esquina (<b>enfocar</b>)
       da al gráfico toda la columna y abre sus herramientas; otra vez, o Esc, para volver.</p>`],
-    by_hazard: ["15. Gráfico por amenaza", `<p>El total de cada amenaza.</p>
+    by_hazard: ["15. Gráfico por amenaza", `<p>El total de cada amenaza, al nivel de Amenazas de la
+      Totalización (amenaza específica si no hay). Cada amenaza conserva su color en los otros gráficos.</p>
       <p>Su icono abre el <b>Análisis multiamenaza</b>: cómo unas amenazas desencadenan otras.</p>`],
     by_time: ["16. Gráfico en el tiempo", `<p>Cómo cambia el total en el tiempo, según la Temporalidad
-      elegida arriba.</p><p>Su icono abre el <b>Análisis de series de tiempo</b>: tendencias, estaciones y
+      elegida arriba. La lista a la izquierda del título dibuja una línea por lugar (<b>× Geografía</b>) o
+      por amenaza (<b>× Amenazas</b>): las 10 mayores, el resto en "Otros".</p><p>Su icono abre el <b>Análisis de series de tiempo</b>: tendencias, estaciones y
       pronósticos.</p>`],
     table: ["17. Las cifras (tabla)", `<p>Los números detrás de los gráficos, agrupados por la última
       agrupación que cambió. Anterior / Siguiente pasan de página.</p>`],
-    reports: ["18. Informes", `<p>Arma informes con el mapa, los gráficos y texto, para exportar o
-      compartir. <b>Volver a la consulta</b> regresa aquí.</p>`],
+    reports: ["18. Informes", `<p>Escribe informes junto al tablero, en el propio informe: haga clic en un
+      título o un texto para cambiarlo, señale un bloque para ver sus herramientas (mover, tamaño, editar,
+      borrar). <b>+ Current view</b> agrega el mapa del tablero, un gráfico, la tabla o una <b>cifra
+      destacada</b> (el total); <b>+ Text</b> agrega un recuadro de texto. <b>Infographic</b> da al informe una
+      cabecera con antetítulo y titular y ordena los bloques como tarjetas; <b>Preview</b> lo muestra como lo
+      verán sus lectores. Se exporta como PDF, imagen o documento. <b>Volver a la consulta</b> regresa aquí.</p>`],
     tools: ["Las herramientas de los gráficos", `<p>Cada uno de los tres gráficos tiene una ventana de
       herramientas avanzadas. Se abre con el icono junto al título del gráfico o con su botón de enfocar.</p><ul>
       <li>Las ventanas flotan: arrástrelas por el título.</li>

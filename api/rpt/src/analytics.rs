@@ -300,14 +300,18 @@ async fn normalized_by_unit(db: &Db, a: &Map<String, Value>) -> R<Value> {
               "rows": rows.into_iter().map(|r| r.1).collect::<Vec<_>>()}))
 }
 
-/// Runs a method, logged in rp_analysis_runs; Err(Bad) carries Python's "<Error>: message".
+/// Runs a method; Err(Bad) carries Python's "<Error>: message". A caller with a name (REST, rpt:write)
+/// has the run logged in rp_analysis_runs; an anonymous one (MCP) gets the result only (run_id null),
+/// so open endpoints never write.
 pub async fn run(db: &Db, default_reg: &str, method: &str, params: &Map<String, Value>, requested_by: Option<&str>) -> R<Value> {
     let Some((_, _, _, args)) = METHODS.iter().find(|m| m.0 == method) else {
         return Err(AnalyticsError::Bad(format!("unknown method '{method}'; available: {}", METHODS.iter().map(|m| m.0).collect::<Vec<_>>().join(", "))));
     };
     let mut p = params.clone();
     p.entry("reg_id").or_insert(json!(default_reg));
-    let run_id = db
+    let run_id = match requested_by {
+        None => Value::Null,
+        Some(by) => db
         .scalar(
             "INSERT INTO rpt.rp_analysis_runs (method, params, inputs, code_version, status, requested_by, rep_id,
                                                  started_at)
@@ -317,11 +321,12 @@ pub async fn run(db: &Db, default_reg: &str, method: &str, params: &Map<String, 
                 P::Json(Value::Object(p.clone())),
                 P::Json(json!({"reads": ["dmg.records", "dmg.record_impacts", "ref.ref_items", "geo.layer_data"]})),
                 P::from(CODE_VERSION),
-                P::from(requested_by.map(str::to_string)),
+                P::from(by),
                 P::Null,
             ],
         )
-        .await?;
+        .await?,
+    };
     let t0 = Instant::now();
     let unexpected: Option<&String> = p.keys().find(|k| !args.contains(&k.as_str()));
     let result = match unexpected {
@@ -337,15 +342,17 @@ pub async fn run(db: &Db, default_reg: &str, method: &str, params: &Map<String, 
         Err(AnalyticsError::Bad(m)) => (P::Null, "failed", Some(m.clone())),
         Err(AnalyticsError::Db(e)) => (P::Null, "failed", Some(format!("DatabaseError: {}", e.0))),
     };
-    db.execute(
-        "UPDATE rpt.rp_analysis_runs SET status = %s, outputs = %s, error = %s, finished_at = now() WHERE run_id = %s",
-        &[P::from(status), out, P::from(error.clone()), P::Json(run_id.clone())],
-    )
-    .await?;
+    if !run_id.is_null() {
+        db.execute(
+            "UPDATE rpt.rp_analysis_runs SET status = %s, outputs = %s, error = %s, finished_at = now() WHERE run_id = %s",
+            &[P::from(status), out, P::from(error.clone()), P::Json(run_id.clone())],
+        )
+        .await?;
+    }
     if let Some(e) = error {
         return Err(AnalyticsError::Bad(e));
     }
-    Ok(json!({"run_id": crate::peers::python_str(&run_id), "method": method, "params": p,
+    Ok(json!({"run_id": if run_id.is_null() { Value::Null } else { json!(crate::peers::python_str(&run_id)) }, "method": method, "params": p,
               "seconds": py_round(t0.elapsed().as_secs_f64(), 3), "result": result.ok()}))
 }
 

@@ -75,15 +75,20 @@ Porting traps found so far (dix-common handles the first four):
 Known, accepted differences: whole numbers from `double precision` columns print as `5` (Python
 `5.0`) - same JSON value; an invalid OGC `datetime` is 400 (Python answered 500).
 
-## Still to do (as of 2026-12-05, dix 6)
+## Still to do (as of 2026-12-08, dix 6)
 
-Done: the six binaries are how dix runs on the workstation, and README / CLAUDE.md describe them
-(build, run, `--stdio` example). Since the port the dashboard changes only in `api/dash/ui`: the Python
-`dix_dash` still serves its own older copy (`services/dashboard/src/dix_dash/ui`, v5.0).
+Done: the six binaries are how dix runs: `scripts/run_all.ps1` / `.sh`, the Dockerfile (Rust build
+stage; Python commands such as `dix-migrate` still run with uv in the same image) and
+`deploy/systemd` start them. Archived on 2026-12-08 out of the repository (`..\DIX_6_archive`, same
+paths): the Python dashboard `dix_dash` (an older copy of the UI), the parity tooling
+(`scripts/parity.py`, `scripts/capture_api_contract.py`, `tests/parity`) used by steps 2 and 5 above,
+`db/fixes`, `importers/di8_sqlite` and `examples/claude_mcp_demo`. The Docker and systemd changes
+are not yet tried on Linux.
 
-- Make the Rust binaries the way dix runs everywhere: scripts/run_all.ps1 / .sh, Dockerfile (Rust build
-  stage), docker-compose, deploy/systemd and deploy/README.md.
-- Retire the Python API code the Rust services replace: the dix_geo, dix_rpt and dix_dash packages;
+- Done 2026-12-08 (archived in `..\DIX_6_archive`, the plan as written below). Still open: the
+  ETL pipeline test (it ran the Python services as test clients) needs rewriting against SQL or the
+  Rust services, and dix_common's FastAPI/MCP helpers can go once nothing imports them.
+- Retire the Python API code the Rust services replace: the dix_geo and dix_rpt packages;
   api / main / mcp_server / ogc (+ dmg analysis, export; dsm spread; ref ui) of the others. Keep what
   the loaders, ETL and migrations import (each package's config, queries; dmg rud; dsm grid, lulc;
   ref csv_import, dasymetric + worker). Prune tests that use removed code (tests/test_services.py

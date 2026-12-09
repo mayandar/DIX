@@ -1466,3 +1466,158 @@ binaries is the next step of `docs/RUST_PORT.md`, then retiring the Python API c
 TGO DELTA follow-ups (`reports/etl/TGO_delta_import_2026-12-03.md` §4: adopt DELTA's sub-items of the 432
 DesInventar records, delete the 30 old prefectures), CRI district geometries, and the git remote
 (the repository has none at the moment, so nothing can be pushed).
+
+## 66. Period zoom, year-pentad, target rules; unused files archived (2026-12-08)
+
+- Period slider zoom with a back arrow (app.js `DateSlider.zoom/unzoom`).
+- Temporality `year_pentad` (`YYYY-Pnn`, 72 a year, six a month as CHIRPS): Damages Rust + Python twin,
+  Totalization and the Time Series analysis (72-pentad season; regrouping to month and up).
+- Targets: asset metrics Total and Economic exclusive, Damaged and Destroyed may be added up within the
+  selected asset (Damages metric `damaged_destroyed`); Human Effect selects the first effect by default.
+- `run_all.ps1` / `.sh`, the Dockerfile (Rust build stage) and `deploy/systemd` start the Rust binaries
+  (Docker and systemd not yet tried on Linux).
+- Archived out of the repository to `C:\Users\mayan\DEVEL\DIX_6_archive` (same paths): `services/dashboard`
+  (Python `dix_dash`, old UI copy; dropped from the uv workspace with its test), `scripts/parity.py`,
+  `scripts/capture_api_contract.py`, `tests/parity`, `db/fixes`, `importers/di8_sqlite`,
+  `examples/claude_mcp_demo`. Their history stays in git (last commit with them: f609173).
+- By Hazard pie: follows the Totalization's Hazards level again - Type or Cluster when picked, Specific
+  Hazard with (none) or Specific Hazard (`app.js pieHazardLevel()`; replaces §62's fixed level 3).
+- Cross views (2026-12-08): a select at the start of a chart's title row (`index.html .chart-cross`,
+  `charts.js _placeTitleLeft`) - By Geography × Hazards (stacked, `_renderGeoCross`), Time Series × Geography
+  or × Hazards (`app.js crossSeries`, one series per unit / hazard, read by the Time Series analysis).
+  Damages `GET /analysis/{target}/cross` (`analysis.rs An::cross`, Python twin `analysis.cross`, same rows):
+  dims two of geography / hazard / time, the same aggregate as the other answers, top N (default 10) groups
+  by total + Other, Not disaggregated above the geo_level, time crosses in the timeseries row shape
+  (gap-filled; asset_id `_other` / `_nd`). Colours: a hazard keeps its pie slice's (`charts.hazardColors`),
+  a unit its By Geography bar's. Checked on ETH: crossed record totals = plain totals (15,353).
+- Reports, a new interface (2026-12-08): the report is edited where it is shown (`reports.js`
+  `renderReportPreview`, in place: `editable()` fields saved on blur, block tools, "+" points) between the
+  live dashboard and an inspector (`#reportViewer`: the selected block's form via `showInInspector`, else
+  the outline). "+ Current view" makes query + result in one step, reusing the section's query with the
+  same filters (`stableJson`, null keys ignored as jsonb drops them). Infographic: `options.design`
+  {kicker, headline, theme}; section `layout` {order, sizes, callouts}; result kind `figure` (Reports
+  Rust + Python twin: `results` SHAPES `figure -> total`, `flatten`, exports draw the number and the
+  callouts). PNG export through html2canvas 1.4.1 from jsDelivr (no `color-mix()` in the report's CSS:
+  html2canvas cannot parse it; maps are laid over with one image of themselves while drawing).
+  "Use this query" no longer leaves Reports. The Reports Python twin was hidden by `.gitignore`'s
+  `reports/` (meant for DIX_ETL's output folder): now `/reports/`, so `services/reports` is tracked.
+- Reports, same day: the outline moved into the report (`renderReportPreview`: query chips without a view,
+  scenario chips, citation blocks, Sync on the header; `renderReportViewer` now only closes the inspector
+  column, `.reports-layout.inspector-closed`). Saving is automatic: in-place texts after 0.9 s of no typing
+  and on blur (`commitInlineEdit(t, final)`), edit forms through `wireAutosave` (texts after 0.7 s,
+  choices at once, pending saves flushed when the form closes or another opens); after such a save
+  `reloadCurrentReport` refreshes the texts (`refreshDocumentTexts`) or, for a choice, redraws the report,
+  and keeps the form. Creation forms (new report, citation, scenario, add view) keep their button.
+  The OGC API URL box is hidden in Reports (`#reportsCenter #ogcUrlBox`).
+- Reports, no right panel: forms open inside the report in a panel under what they edit
+  (`showInInspector` -> `formPanel` placed by `placeFormPanel` from `formAnchor`: the selected block, the
+  "+" row used, the header; put back after every redraw), a new report's form takes the report area
+  (Cancel redraws the open report). The third column (`#reportViewer`) only holds the Functions list
+  (`.reports-layout.functions-mode`); the scenario form's wide-column mode is gone.
+- Reports keeps the stored structure on screen: Section > its texts > Queries (`.rp-query`, each with its
+  results grid) > Scenarios; a result moves only within its query (`moveBlock` reads the order from the
+  DOM). Fixed "an added view does not show": the edit forms' autosave and the add-view save shared a
+  global flag, so an add while an edit was saving only refreshed the texts (forms now refresh through
+  `refreshAfterAutosave`); the add-view error handler read `e.currentTarget` after an await (null, so
+  its error was lost); DSI results had no fetchers (`RESULT_DATA_FETCHERS.dsi`, "No data" before);
+  `.rp-result canvas {width:100%}` hit the map's canvases (high-DPI maps drawn at 80%; now `> canvas`).
+  Results show "Loading…" while computed (a map waits ~20 s for its geometries on COL).
+- Reports texts are edited only in the report (contenteditable), never in a form: section and query
+  have no edit form; report / result / callout forms (⚙) keep only non-text options and save the texts
+  as they are now. A click on a block no longer opens a form. New citations are created as "New
+  citation" and focused. Stored queries now keep `reg_id` (added to QueryDefinition in
+  `api/rpt/openapi.json` and `dix_rpt/models.py`; it was dropped, so a report made in Ethiopia showed
+  Damages' default region, Colombia); older queries use the report's `regions`.
+- Reports QueryDefinition (and ArgBinding) `metric` now accepts `damaged_destroyed` (the dashboard's
+  damaged + destroyed asset metric): saving such a view gave "422 query.metric". Both twins.
+- Hazardous events moved from the map's Layers box (removed, with its tutorial step) to a top-bar icon
+  left of Reference (`ui/js/hazevents.js`, `HazEvents`; tutorial step 6). Several can be selected; the
+  selection draws the footprints (`map.hazEventsLayer`, now zIndex 10 over the hexagons; `fitHazEvents`)
+  and replaces the Geography selection with the units the footprints intersect at the top bar's level
+  (`GeoPick._layIds()`, one lay_id per region) and the period with first start..last end (parsed from
+  the GDACS fullname "(YYYY-MM-DD - YYYY-MM-DD)"). An event outside the records' period is marked.
+  `map.loadHazEvents` now also returns `lay_id`, `code` and the GeoJSON geometry.
+- Hazardous events match the units of the totalization's Geographic level and match again when it
+  changes (the panel shows "N units (Zone)"). ETH: 5 of 16 regions, 80 of 160 zones and 977 of 1,545
+  woredas have no geometry (the post-2020 regions split from SNNPR: Sidama, Central, South, Southwest
+  Ethiopia), so ~3,700 records cannot be reached from a footprint; loading current boundaries is pending.
+- A hazardous event without a footprint (`hasFootprint`: no geometry or no coordinates) selects no
+  administrative unit: only its period counts; the list marks it "no footprint". None in ETH/COL today.
+- Fixed: after a region change the Hazardous events list stayed empty (the query Reset that follows
+  changeRegion bumped the same counter load() checked, so the new list was dropped). `HazEvents` now
+  has `loadToken` for load() and `token` for apply().
+- Hazardous events: the period ends "Period after the event" months after the last event's end
+  (`#hazEvAfterSelect`: 0/1/3/6/12, default 3; `addMonths` keeps the day or takes the month's last day).
+
+## 67. Production readiness: audit fixes (2026-12-08)
+
+From the pre-deploy audit (items 1-13, user request "fix 1 to 13"):
+- **Uploads up to 50 MB**: axum's 2 MB default refused real imports (413); `DefaultBodyLimit` 50 MB in
+  `app.rs` (`MAX_BODY_BYTES`) and in the dashboard proxy, as nginx's `client_max_body_size`.
+- **Weak JWT_SECRET stops the service** with `AUTH_MODE` on or public (`app.rs check_auth`: under 32
+  characters, `change-me...`, or the `<...>` example placeholder). off only warns.
+- **Database limits** (`db.rs`): a request waits at most 30 s for a pool connection; every statement
+  has `statement_timeout` = `DB_STATEMENT_TIMEOUT` seconds (default 300, 0 = none). The materialized
+  view refreshes after imports run without it (`Db::execute_unlimited`).
+- **API-key cache**: only valid keys are cached, at most 10,000 (cleared when full).
+- **`POST /rpt/v1/analysis/{method}` needs `rpt:write`** (it stores a run). The MCP tool
+  `run_analysis` still runs for anonymous readers and stores its run.
+- **SIGTERM** (systemd, docker stop) shuts down gracefully, as Ctrl-C.
+- **Dashboard proxy streams answers** (reqwest `stream` feature): no whole answer in memory, a broken
+  one is an aborted response instead of an empty 200.
+- **Rust tests** for the formula stages and sandbox (`formula_eval.rs`), `parse_geo_level` and
+  `fill_gaps` (`dmg/src/analysis.rs`), `check_auth` (`app.rs`).
+- **Python twins retired**: dix_geo and dix_rpt, the api/main/mcp_server/ogc modules of dmg, dsm and
+  ref (+ dmg analysis/export, dsm spread, ref ui) moved to `..\DIX_6_archive`; their console scripts and
+  the root dependencies dropped (`uv lock`); tests of removed code pruned (tests/test_services.py
+  archived, so the DB-backed ETL pipeline test is gone until rewritten, see RUST_PORT.md).
+- **reports.js split by job** (code moved, not changed): `reports-data.js` (result data, previews),
+  `reports-document.js` (the report edited in place, inspector, image export, share),
+  `reports-functions.js` (References, Functions, formula builder), loaded before `reports.js` (mode,
+  menu, lists, forms, start-up).
+- **Deploy**: the server database is `osso-dix` in README and settings alike; `DASH_DSM_URL`,
+  `DIX_TITLE`, `DB_STATEMENT_TIMEOUT` in `env.production.example`; nginx sends HSTS, nosniff,
+  Referrer-Policy and X-Frame-Options.
+
+Second audit, items 1-3 (same day):
+- **nginx caches Damages analysis answers 5 minutes** (`proxy_cache_path ... keys_zone=dix_analysis`,
+  `location /dmg/v1/analysis/`): GET only, one copy per URL (`Accept-Encoding ""` upstream),
+  concurrent identical requests computed once (`proxy_cache_lock`), never for requests with a token.
+  An import shows within 5 minutes (or empty `/var/cache/nginx/dix`). Not yet tried on a real nginx.
+- **Citation urls must be http(s)** (`queries.rs check_citation_url`, in create, update and report
+  import: 400 otherwise); the page and the HTML / Markdown exports link only web addresses
+  (`citationLink` in reports-document.js, `is_web_url` in exports.rs).
+- **Anonymous analyses are not stored**: `analytics::run` with no caller (the MCP tool) returns the
+  result without a run row (`run_id` null); REST runs (rpt:write) are still logged.
+- **Spatial concentration follows the Dasymetric service** (app.js `setConcOptions`): service down
+  (its `/dsm/v1/meta` does not answer) -> the field shows only "Admin units"; running -> Dasymetric
+  and Heatmap appear (disabled, with a hint, when the region has no hexagon layer). Checked again on
+  every region change, so a service started later shows up without a reload.
+- **Sums of human effects and of assets' economic loss** (user request 2026-12-08): human effects are
+  one at a time (`humanEffectConflicts` drops the others) unless **Sum values** (`#humanSumValues`,
+  `state.humanSum`) is checked; assets are one at a time except with the Economic metric, where the
+  asset inputs become checkboxes and several add up. Damages `?combine=true` (`Filters.combine`,
+  `aggregate` skips the item breakdown) on by-geography / by-hips / timeseries; Reports derives it from
+  the stored query (several effects, or several assets with Economic: `results.rs filters`,
+  `previewFiltersForTarget`). Checked: COL deaths 51,421 + missing 4,000 = 55,421 per place; NER crops
+  + millet economic equal to the two alone (float4 `damages.economic`: last digits differ).
+- **Users module** (user request 2026-12-08): sign-in with Google / Microsoft (OAuth 2.0 code flow,
+  userinfo endpoint) in dix-dash `/auth` (`api/dash/src/users.rs`, UI `js/users.js`, Settings > Login
+  and Settings > Users). `sys.users` (migration 023, role `dix_dash` writes it and creates / revokes
+  `sys.api_keys`, new column `created_by`). Roles in `dix-common auth::role_scopes`: administrator
+  `*`, analyst `*:read rpt:write ref:write`. The token's `sub` is `user:<id>`; `Auth::verify_user`
+  reads role + enabled per request (60 s cache). Tested with AUTH_MODE=on on spare ports: admin /
+  analyst / disabled users, 403 for analysts on /auth/users, analyst writes Reports, read-only key
+  refused on write, key revoke, login redirect + state cookie, forged callback -> `#login=error`. Not
+  tested against real Google / Microsoft (needs registered clients). Production: grant `dix_dash`
+  to the dashboard's login role, set the provider settings in `.env`.
+- **Login and Users are one option; Reports behind the login** (user request 2026-12-08): Settings >
+  Login opens the sign-in dialog when signed out, else the account dialog (Sign out; users and API
+  keys for administrators). `enterReportsMode` waits for `dixMeReady` (users.js) and asks to sign in
+  without a valid token (any kind: sign-in, dix-token JWT or API key), also for `?report=` links.
+  Only the menu is closed: in AUTH_MODE=public the Reports API still answers anonymous reads.
+  Default administrator: `DIX_ADMIN_EMAILS` in `.env` and `deploy/env.production.example`.
+- **Reports private on the server** (user request 2026-12-08): `dix-common auth::PRIVATE_SERVICES =
+  ["rpt"]`: with AUTH_MODE=public, Reports (REST, MCP, the AI prompt) needs a token; /health and the
+  API docs stay open. Tested on spare ports: rpt anonymous 401, with token 200, /mcp 401, geo
+  anonymous 200. AUTH_MODE=off still opens everything (development).

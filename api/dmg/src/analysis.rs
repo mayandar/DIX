@@ -10,7 +10,7 @@
 // reg_id may name several regions ('ETH,KEN') analysed together.
 
 use std::cmp::Ordering;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Datelike, NaiveDate};
@@ -102,6 +102,9 @@ pub struct Filters {
     pub humaneff_ids: Option<Vec<String>>, // human
     /// How a group's records combine: sum (default), max or avg of the per-record values.
     pub agg: Option<String>,
+    /// The selected items (assets, human effects, sectors) added into one value per group instead of
+    /// one row each: the dashboard's "Sum values" (human effects) and summed economic loss of assets.
+    pub combine: bool,
 }
 
 pub const AGGS: &[&str] = &["sum", "max", "avg"];
@@ -551,7 +554,7 @@ impl An<'_> {
             keys.push(("bucket", bucket_sql(&d.temporal_bucket)));
         }
         let mut item_cols: Vec<&str> = vec![];
-        if d.breakdown {
+        if d.breakdown && !f.combine {
             item_cols.extend(["item_id", "item"]);
             item_cols.extend(item_extra(target));
         }
@@ -895,6 +898,153 @@ impl An<'_> {
         let total = keyed.len();
         let page: Vec<Row> = keyed.into_iter().skip(offset.max(0) as usize).take(limit.max(0) as usize).collect();
         Ok(json!({"total_count": total, "columns": columns, "rows": page}))
+    }
+
+    /// Cross of two dimensions ("geography", "hazard", "time"; two different ones) with the same groups as
+    /// the other answers (hazard_level, geo_level, temporal_bucket, filters). Geography and hazard keep their
+    /// `top` groups by total, the rest merged into one 'Other' group; with a geo_level, what is recorded at a
+    /// coarser level (or with no place) is one 'Not disaggregated' group, as in geography_distribution.
+    /// With time, the rows are a time series per group - {bucket, asset_id, asset, value}, gap-filled like
+    /// `timeseries` (asset_id "_other" / "_nd" for the merged groups) - so a client reads them as one;
+    /// geography x hazard gives {geo_id, geo_name, hips_id, hips_name, value} with `geo_other`,
+    /// `not_disaggregated` and `hips_other` marking the merged groups.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn cross(
+        &self,
+        target: &str,
+        reg_id: &str,
+        f: &Filters,
+        dims: &[String],
+        hazard_level: Option<i64>,
+        geo_level: Option<i64>,
+        bucket: &str,
+        top: usize,
+        metric: &str,
+        currency: &str,
+    ) -> R<Vec<Value>> {
+        let mut by: Vec<&str> = vec![];
+        for d in ["hazard", "geography", "time"] {
+            if dims.iter().any(|x| x == d) {
+                by.push(d);
+            }
+        }
+        if by.len() != 2 || dims.len() != 2 {
+            return bad("dims must be two of geography, hazard, time (e.g. geography,time)");
+        }
+        let d = Dims {
+            hazard_level: hazard_level.filter(|h| *h != 0),
+            geo_level,
+            temporal_bucket: bucket.into(),
+            breakdown: false,
+            metric: metric.into(),
+            currency: currency.into(),
+        };
+        let rows = self.aggregate(target, reg_id, f, &by, &d).await?;
+        let val = |r: &Row| num(r, "value").unwrap_or(0.0);
+
+        // each geography / hazard group -> its kept key, or "_other" / "_nd"
+        let width = geo_level.map(|lv| ((lv + 1) * GUUID_SEGMENT as i64) as usize);
+        let geo_raw = |r: &Row| -> String {
+            match r.get("geo_id").and_then(Value::as_str) {
+                Some(g) if width.is_none_or(|w| g.chars().count() == w) => g.to_string(),
+                Some(_) | None if width.is_some() => "_nd".into(),
+                _ => String::new(), // location not specified, no level asked
+            }
+        };
+        let hips_raw = |r: &Row| -> String { str_of(r.get("hips_id")) };
+        let keep = |key_of: &dyn Fn(&Row) -> String| -> HashSet<String> {
+            let mut totals: IndexMap<String, f64> = IndexMap::new();
+            for r in &rows {
+                let k = key_of(r);
+                if k != "_nd" {
+                    *totals.entry(k).or_insert(0.0) += val(r);
+                }
+            }
+            let mut v: Vec<(String, f64)> = totals.into_iter().collect();
+            v.sort_by(|a, b| b.1.partial_cmp(&a.1).unwrap_or(Ordering::Equal));
+            v.into_iter().take(top).map(|(k, _)| k).collect()
+        };
+        let geo_keep = by.contains(&"geography").then(|| keep(&geo_raw));
+        let hips_keep = by.contains(&"hazard").then(|| keep(&hips_raw));
+        let geo_key = |r: &Row| -> String {
+            let k = geo_raw(r);
+            if k == "_nd" || geo_keep.as_ref().is_some_and(|s| s.contains(&k)) { k } else { "_other".into() }
+        };
+        let hips_key = |r: &Row| -> String {
+            let k = hips_raw(r);
+            if hips_keep.as_ref().is_some_and(|s| s.contains(&k)) { k } else { "_other".into() }
+        };
+
+        // merge the rows of each (kept key, kept key) pair; the values combine as geography_distribution's
+        let mut cells: IndexMap<(String, String), (Row, Vec<Row>)> = IndexMap::new();
+        for r in &rows {
+            let (a, b) = match (by[0], by[1]) {
+                ("hazard", "geography") => (geo_key(r), hips_key(r)),
+                ("hazard", _) => (hips_key(r), str_of(r.get("bucket"))),
+                _ => (geo_key(r), str_of(r.get("bucket"))),
+            };
+            cells.entry((a, b)).or_insert_with(|| (r.clone(), vec![])).1.push(r.clone());
+        }
+        let combine = |rest: &[Row]| -> Value {
+            let all_int = rest.iter().all(|r| r.get("value").is_none_or(|v| v.is_null() || v.is_i64() || v.is_u64()));
+            let nums = || rest.iter().filter_map(|r| num(r, "value"));
+            if f.agg.as_deref() == Some("max") && target != "records" {
+                json!(nums().fold(f64::NEG_INFINITY, f64::max))
+            } else if f.agg.as_deref() == Some("avg") && target != "records" {
+                let v: Vec<f64> = nums().collect();
+                json!(if v.is_empty() { 0.0 } else { py_sum(v.iter().copied()) / v.len() as f64 })
+            } else if all_int {
+                json!(rest.iter().map(|r| r.get("value").and_then(Value::as_i64).unwrap_or(0)).sum::<i64>())
+            } else {
+                json!(py_sum(rest.iter().map(|r| num(r, "value").unwrap_or(0.0))))
+            }
+        };
+        let merged_name = |k: &str| match k {
+            "_other" => json!("Other"),
+            _ => json!("Not disaggregated"),
+        };
+        let mut out: Vec<Row> = vec![];
+        for ((a, b), (first, group)) in cells {
+            let value = combine(&group);
+            let mut o = Map::new();
+            if by.contains(&"time") {
+                let (id, name) = if a.starts_with('_') {
+                    (json!(a), merged_name(&a))
+                } else if by[0] == "hazard" {
+                    (first.get("hips_id").cloned().unwrap_or(Value::Null), first.get("hips_name").cloned().unwrap_or(Value::Null))
+                } else {
+                    (first.get("geo_id").cloned().unwrap_or(Value::Null), first.get("geo_name").cloned().unwrap_or(Value::Null))
+                };
+                o.insert("bucket".into(), json!(b));
+                o.insert("asset_id".into(), if id.is_null() { json!("") } else { id });
+                o.insert("asset".into(), name);
+            } else {
+                let geo_merged = a.starts_with('_');
+                o.insert("geo_id".into(), if geo_merged { Value::Null } else { first.get("geo_id").cloned().unwrap_or(Value::Null) });
+                o.insert("geo_name".into(), if geo_merged { merged_name(&a) } else { first.get("geo_name").cloned().unwrap_or(Value::Null) });
+                if a == "_other" {
+                    o.insert("geo_other".into(), json!(true));
+                }
+                if a == "_nd" {
+                    o.insert("not_disaggregated".into(), json!(true));
+                }
+                let hips_merged = b == "_other";
+                o.insert("hips_id".into(), if hips_merged { Value::Null } else { first.get("hips_id").cloned().unwrap_or(Value::Null) });
+                o.insert("hips_name".into(), if hips_merged { json!("Other") } else { first.get("hips_name").cloned().unwrap_or(Value::Null) });
+                if hips_merged {
+                    o.insert("hips_other".into(), json!(true));
+                }
+            }
+            o.insert("value".into(), value);
+            out.push(o);
+        }
+        if by.contains(&"time") {
+            out.sort_by(|a, b| str_of(a.get("bucket")).cmp(&str_of(b.get("bucket"))));
+            out = fill_gaps(out, bucket, f.date_from.as_deref(), f.date_to.as_deref(), "asset_id");
+        } else {
+            out.sort_by(by_value);
+        }
+        Ok(out.into_iter().map(Value::Object).collect())
     }
 
     /// Top 10 geographies by value plus one 'Other' bar summing the rest (rn 1..11); with agg max or avg,
@@ -1326,5 +1476,34 @@ pub fn parse_geo_level(value: Option<&str>) -> R<Option<i64>> {
     match admin_level_of(v) {
         Some(l) => Ok(Some(l)),
         None => bad(format!("geo_level must be an admin level number or '<REG>_country' / '<REG>_levN', got '{v}'")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn geo_level() {
+        assert_eq!(parse_geo_level(Some("2")).ok(), Some(Some(2)));
+        assert_eq!(parse_geo_level(Some("COL_country")).ok(), Some(Some(0)));
+        assert_eq!(parse_geo_level(Some("LAO_lev3")).ok(), Some(Some(3)));
+        assert_eq!(parse_geo_level(None).ok(), Some(None));
+        assert!(parse_geo_level(Some("COL_haz")).is_err());
+    }
+
+    // a quiet month shows as a gap (null), not as a missing bucket; the first and last months count
+    #[test]
+    fn gaps_are_filled() {
+        let row = |b: &str, v: i64| json!({"bucket": b, "asset_id": "a", "asset": "A", "value": v}).as_object().unwrap().clone();
+        let rows = vec![row("2020-01-01", 1), row("2020-03-01", 3)];
+        let filled = fill_gaps(rows.clone(), "month", Some("2020-01-15"), Some("2020-04-02"), "asset_id");
+        let buckets: Vec<_> = filled.iter().map(|r| r["bucket"].as_str().unwrap().to_string()).collect();
+        assert_eq!(buckets, ["2020-01-01", "2020-02-01", "2020-03-01", "2020-04-01"]);
+        assert_eq!(filled[1]["value"], Value::Null);
+        assert_eq!(filled[1]["asset"], json!("A"));
+        assert_eq!(filled[2]["value"], json!(3));
+        assert_eq!(fill_gaps(rows.clone(), "decade", Some("2020-01-01"), Some("2020-12-31"), "asset_id"), rows);
+        assert_eq!(fill_gaps(rows.clone(), "month", None, Some("2020-12-31"), "asset_id"), rows);
     }
 }

@@ -2,14 +2,12 @@
 name = "dix-dmg"
 version = "0.1.0"
 authors = [{ name = "OSSO Foundation" }, { name = "Mario Yandar" }]
-description = "dix Damages service: disaster records, impacts and the HIPs catalogue (REST /dmg/v1 + MCP, port 9002)"
+description = "dix Damages loaders (GDACS, RUD, UNGRD) and the record queries they share; the service itself runs in Rust (api/dmg)"
 license = "GPL-3.0-or-later"
 requires-python = ">=3.12"
 dependencies = ["dix-common", "xlrd>=2.0", "msoffcrypto-tool>=5.4", "xlsxwriter>=3.2"]
 
 [project.scripts]
-dix-dmg = "dix_dmg.main:run"
-dix-dmg-mcp-stdio = "dix_dmg.main:run_stdio"
 dix-dmg-gdacs = "dix_dmg.gdacs:run"
 dix-dmg-rud = "dix_dmg.rud:run"
 dix-dmg-ungrd = "dix_dmg.ungrd:run"

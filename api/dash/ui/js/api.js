@@ -284,6 +284,10 @@ function targetFamily(target) {
     timeseries: analysis(target, "timeseries"),
     table: analysis(target, "table"),
     distribution: analysis(target, "geography-distribution"),
+    // two dimensions crossed (dims: geography,time | hazard,time | geography,hazard), top groups + Other
+    cross: analysis(target, "cross"),
+    // the one total of the filters ({value}); none for the relative dsi
+    total: analysis(target, "total"),
     dateRange: analysis(target, "date-range"),
   };
 }
@@ -294,6 +298,11 @@ const T = {
 };
 
 const Api = {
+  // The charts' cross views (app.js refreshCharts): Damages /analysis/{target}/cross.
+  cross: (target, params) => T[target].cross(params),
+  // Reports' headline figures: Damages /analysis/{target}/total
+  total: (target, params) => T[target].total(params),
+
   // Regions with published records - the Settings menu's region switcher.
   listRegions: () => apiGet("/dmg/v1/regions"),
 

@@ -494,6 +494,21 @@ pub async fn query_results(db: &Db, qry_id: &str) -> DbResult<Vec<Row>> {
     db.all("SELECT * FROM rpt.rpresults WHERE qry_id = %s ORDER BY res_id", &params![qry_id]).await
 }
 
+/// A web address (http or https): the only links a report shows. Any other scheme (javascript:,
+/// data:) would run in a reader's browser when clicked.
+pub fn is_web_url(u: &str) -> bool {
+    let l = u.trim().to_ascii_lowercase();
+    l.starts_with("http://") || l.starts_with("https://")
+}
+
+/// A citation's url must be a web address (or empty).
+pub fn check_citation_url(body: &Map<String, Value>) -> Result<(), String> {
+    match body.get("url").and_then(Value::as_str).map(str::trim).filter(|u| !u.is_empty()) {
+        Some(u) if !is_web_url(u) => Err(format!("A citation's url must start with http:// or https:// (got '{u}')")),
+        _ => Ok(()),
+    }
+}
+
 pub async fn save_citation(db: &Db, cit_id: &str, body: &Map<String, Value>, rep_id: Option<&str>) -> DbResult<Option<Row>> {
     let cit = P::Json(body.get("citation").cloned().unwrap_or(Value::Null));
     let url = P::Json(body.get("url").cloned().unwrap_or(Value::Null));
@@ -675,4 +690,21 @@ pub async fn upsert_calculator(db: &Db, calc_id: &str, body: &Map<String, Value>
     )
     .await?;
     get_calculator(db, calc_id).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn citation_links_are_web_addresses() {
+        let body = |u: &str| json!({"citation": "x", "url": u}).as_object().unwrap().clone();
+        assert!(check_citation_url(&body("https://doi.org/10.1/x")).is_ok());
+        assert!(check_citation_url(&body("HTTP://example.org")).is_ok());
+        assert!(check_citation_url(&body("")).is_ok());
+        assert!(check_citation_url(&json!({"citation": "x"}).as_object().unwrap().clone()).is_ok());
+        assert!(check_citation_url(&body("javascript:alert(1)")).is_err());
+        assert!(check_citation_url(&body(" JavaScript:alert(1)")).is_err());
+        assert!(check_citation_url(&body("data:text/html,<script>")).is_err());
+    }
 }

@@ -1,7 +1,7 @@
 # dix - Disaster Information X, version 6.
 # uv workspace root: one shared package (dix_common, migrations, dix-token), the ETL (dix-etl CLI),
-# the data loaders and the Python twins of the five services (Geography, Reference, Damages, Reports,
-# Dasymetric) and the Dashboard, whose API now runs in Rust (Cargo.toml, api/).
+# the data loaders of Reference, Damages and Dasymetric. The services and the dashboard run in Rust
+# (Cargo.toml, api/); their former Python versions are archived outside the repo (..\DIX_6_archive).
 
 [project]
 name = "dix"
@@ -13,11 +13,8 @@ license-files = ["LICENSE"]
 requires-python = ">=3.12"
 dependencies = [
     "dix-common",
-    "dix-geo",
     "dix-ref",
     "dix-dmg",
-    "dix-rpt",
-    "dix-dash",
     "dix-etl",
     "dix-dsm",
 ]
@@ -30,15 +27,11 @@ dev = [
 
 [tool.uv.workspace]
 members = ["packages/*", "services/*"]
-exclude = ["examples/*", "importers/*"]  # external programs with their own environment
 
 [tool.uv.sources]
 dix-common = { workspace = true }
-dix-geo = { workspace = true }
 dix-ref = { workspace = true }
 dix-dmg = { workspace = true }
-dix-rpt = { workspace = true }
-dix-dash = { workspace = true }
 dix-dsm = { workspace = true }
 dix-etl = { workspace = true }
 

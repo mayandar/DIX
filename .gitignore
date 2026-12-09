@@ -17,15 +17,12 @@ logs/
 
 # No data in the repository: database exports, data restores, review extracts
 db/backups/
-db/fixes/*_restore.sql
 docs/reviews/**/*.csv
 docs/reviews/**/*.json
 docs/reviews/**/*.html
-examples/**/data/
-examples/claude_mcp_demo/*.html
 
 # Generated DIX_ETL run output (upload reports, DTS geography files)
-reports/
+/reports/
 
 # Local rasters (dix-dsm-lulc example land cover and other inputs)
 data/

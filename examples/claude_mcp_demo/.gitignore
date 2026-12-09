@@ -1,4 +1,0 @@
-.env
-.venv/
-*.md
-!README.md

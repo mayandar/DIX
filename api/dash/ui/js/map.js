@@ -293,6 +293,7 @@ class ChoroplethMap {
     this.hazEventsLayer = new ol.layer.Vector({
       source: this.hazEventsSource,
       style: (feature) => this._styleHazEvent(feature),
+      zIndex: 10,  // over the choropleth, the dasymetric hexagons and the reference circles
     });
     this.hazEventsChecked = new Set();
     this.hazEventColors = new Map();
@@ -523,9 +524,11 @@ class ChoroplethMap {
         this.hazEventsSource.addFeatures(features);
         const palette = charts._palette(rawFeatures.length);
         this.hazEventColors = new Map(rawFeatures.map((f, i) => [f.get("guuid"), palette[i]]));
+        // geometry (GeoJSON, EPSG:4326): the footprint the Hazardous events menu matches places with
         return rawFeatures.map((f, i) => ({
-          guuid: f.get("guuid"), name: f.get("name"), fullname: f.get("fullname"), alert_level: f.get("alert_level"),
-          color: palette[i],
+          guuid: f.get("guuid"), lay_id: f.get("lay_id"), code: f.get("code"), name: f.get("name"),
+          fullname: f.get("fullname"), alert_level: f.get("alert_level"), color: palette[i],
+          geometry: (fc.features[i] || {}).geometry,
         }));
       }).catch(() => { this._hazEventsPromise = null; return []; }); // allow a retry on failure
     }
@@ -546,6 +549,15 @@ class ChoroplethMap {
   setHazEventVisible(guuid, visible) {
     if (visible) this.hazEventsChecked.add(guuid); else this.hazEventsChecked.delete(guuid);
     this.hazEventsLayer.changed();
+  }
+
+  // Zooms the map to the shown events' footprints.
+  fitHazEvents() {
+    const feats = this.hazEventsSource.getFeatures().filter(f => this.hazEventsChecked.has(f.get("guuid")));
+    if (!feats.length) return;
+    const extent = ol.extent.createEmpty();
+    feats.forEach(f => ol.extent.extend(extent, f.getGeometry().getExtent()));
+    if (!ol.extent.isEmpty(extent)) this.map.getView().fit(extent, { padding: [40, 40, 40, 40], maxZoom: 9, duration: 400 });
   }
 
   computeBreaks(values) {

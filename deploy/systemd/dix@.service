@@ -1,5 +1,6 @@
 # Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
-# Description: One dix service under systemd, run directly with uv (no containers).
+# Description: One dix service under systemd, its Rust binary from target/release (cargo build --release;
+# no containers).
 # The instance name is the service's command: dix@dix-geo, dix@dix-ref, dix@dix-dmg,
 # dix@dix-rpt, dix@dix-dsm, dix@dix-dash. Settings come from /opt/dix/.env (HOST=127.0.0.1: only
 # nginx faces the internet, through the dashboard on 9000).
@@ -20,8 +21,7 @@ User=dix
 Group=dix
 WorkingDirectory=/opt/dix
 EnvironmentFile=/opt/dix/.env
-Environment=PYTHONUNBUFFERED=1
-ExecStart=/usr/local/bin/uv run --no-sync %i
+ExecStart=/opt/dix/target/release/%i
 Restart=on-failure
 RestartSec=5
 # hardening: the service only writes its logs and caches under /opt/dix

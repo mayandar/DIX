@@ -13,8 +13,8 @@ developed) and is now the main DIX project (`my-dix` database).
   (`/docs`) together. REST paths, JSON answers and MCP tools are those of the Python services they
   replace, checked case by case (`docs/RUST_PORT.md`).
 - **Python** (uv workspace) keeps the DIX_ETL, the data loaders (`dix-ref-*`, `dix-dmg-*`, `dix-dsm-*`),
-  the migrations (`dix-migrate`), `dix-token` and the Reference dasymetric worker. The Python services
-  are still in the tree and serve the same API; they are kept for the parity checks until retired.
+  the migrations (`dix-migrate`), `dix-token` and the Reference dasymetric worker. The services' former
+  Python versions were retired (archived outside the repo, `..\DIX_6_archive`).
 - **Browser** (`api/dash/ui`): the dashboard, served by `dix-dash`.
 
 | Service | Binary | Port | REST | Schema | Depends on |
@@ -61,13 +61,12 @@ dix/
 │   ├── etl/src/dix_etl/      # DIX_ETL: cli.py, records.py, effects.py, hazards.py, geography.py, delta.py, dix.py, ...
 │   ├── reference/src/dix_ref/    # loaders (acaps, unpop, wb360, fao, worldpop, chirps, codps), dasymetric worker
 │   ├── damages/src/dix_dmg/      # loaders (gdacs, rud, ungrd)
-│   ├── dasymetric/src/dix_dsm/   # grids and layers (lulc, build, regions, opera, ghsl)
-│   └── geography/, reports/, dashboard/   # the Python services the Rust API replaces (parity reference)
+│   └── dasymetric/src/dix_dsm/   # grids and layers (lulc, build, regions, opera, ghsl)
 ├── db/                       # dix_schema.sql (empty structure), seeds/
 ├── docs/                     # HANDOFF.md, DATABASE.md, RUST_PORT.md, reviews/
 ├── skills/my-dix/            # skill for AI clients of the MCP servers
-├── scripts/                  # run_all.ps1, run_all.sh, create_dix_db.ps1, parity.py, mcp_smoke.py
-├── tests/                    # unit + integration (pytest), parity cases (tests/parity)
+├── scripts/                  # run_all.ps1, run_all.sh, create_dix_db.ps1, make_verify_db.sh, mcp_smoke.py
+├── tests/                    # unit + integration (pytest)
 ├── deploy/                   # server set-up (systemd, nginx)
 └── Dockerfile, docker-compose.yml, docker/db.Dockerfile   # optional containers
 ```
@@ -158,9 +157,9 @@ target\release\dix-dsm      # 9005 - optional: hexagon layers for the thematic m
 target\release\dix-dash     # 9000 - the dashboard: http://localhost:9000
 ```
 
-`scripts\run_all.ps1` / `run_all.sh`, the Dockerfile and `deploy/` (systemd) still start the Python
-services (`uv run dix-geo`, ...), which serve the same API; moving them to the binaries is pending
-(`docs/RUST_PORT.md`). To rebuild a binary that is running, stop it first (Windows locks the .exe).
+All six at once: `scripts\run_all.ps1` (Windows, one window each) or `scripts/run_all.sh` (logs in
+`logs/`); the Dockerfile and `deploy/` (systemd) start the same binaries. To rebuild a binary that is
+running, stop it first (Windows locks the .exe).
 
 Open `http://localhost:9004/docs` (and 9001-9003, 9005) for the REST docs; `GET /health` shows
 database and peer status; `GET http://localhost:9000/instance` the installation name and title.
@@ -510,7 +509,8 @@ preset's layers of the region, the finest H3 resolution up to `max_res` whose he
 counted per resolution. (Not used by the dashboard, which lists every layer; for API and MCP clients.)
 
 **Dashboard**: the Classification box has a "Spatial concentration" list: Admin units (the values fill
-the units), Dasymetric or Heatmap; hidden when the service has no layer. The last two show "Distribute by": the
+the units), Dasymetric or Heatmap. Without the Dasymetric service only Admin units is offered; with it, Dasymetric
+and Heatmap appear (disabled when the region has no hexagon layer yet). The last two show "Distribute by": the
 region's weight presets, grouped by classification (land cover, vegetation disturbance). Under it, the picked layer's source, the date of its data (land cover year or
 observation dates) and the publication of its classification, with links to the paper and the data
 (`/dsm/v1/meta` `publications`). The map legend shows the period of the figures (From / To) and the layer
@@ -537,10 +537,22 @@ MCP (`my-dix-dasymetric`): `list_dasymetric_layers`, `distribute_values`, `distr
 
 ## Dashboard top bar and Reference menu
 
+- **Cross views** (a list at the start of a graph's title row; the title stays centred): By Geography
+  **× Hazards** (stacked bars, the hazards of every unit) and the Time Series **× Geography** or
+  **× Hazards** (one line per unit or hazard, in the unit of time). They follow the query and the
+  Totalization (geographic level, Hazards level - Specific Hazard with none, as the By Hazard pie, which
+  follows it too - and Temporality): the 10 largest units or hazards, the rest in Other, what is recorded
+  above the geographic level in Not disaggregated. A hazard keeps its pie colour, a unit its bar colour.
+  The Time Series analysis works on the crossed lines as on any series. Damages
+  `GET /dmg/v1/analysis/{target}/cross?dims=geography,time|hazard,time|geography,hazard&top=10`.
 - **Targets** (left panel): under the chosen asset, **Total** and **Economic** are each exclusive;
   **Damaged** and **Destroyed** exclude them but can be checked together, and are then added up
-  (Damages metric `damaged_destroyed`). Choosing **Human Effect** with nothing selected selects the
-  first effect of the list.
+  (Damages metric `damaged_destroyed`). One asset at a time, except with **Economic**: then several
+  assets can be checked and their losses are added up. Choosing **Human Effect** with nothing selected
+  selects the first effect of the list; one effect at a time, unless **Sum values** (above the list) is
+  checked: then several are added into one value. Both sums ask Damages for `combine=true`
+  (by-geography, by-hips, timeseries: one row per group instead of one per item); a report query with
+  several effects, or several assets with Economic, is replayed the same way.
 - **Top bar**: the project title (`DIX_TITLE`, default `DIX`) next to the logo, and one centred
   **Totalization** section: the level at which values are grouped by hazard (type, cluster, specific
   hazard), by geographic level and by temporality, and the AI Prompt. Values are always added up (Sum). The settings menu ends with the installation
@@ -568,6 +580,33 @@ A movable separator between the map and the graphs (`api/dash/ui/js/layout.js`; 
 keys, double click to reset) gives either side the room its own tools need; the share is
 remembered. Each graph has a focus button that gives it the whole graphs column (again, or Esc,
 to return); focusing the Time Series opens its analysis window.
+
+## Reports (dashboard)
+
+**Reports** (top bar) writes a report beside the live dashboard: the dashboard's map and graphs on the
+left, the report on the rest of the screen, edited in place (`api/dash/ui/js/reports.js`); every form opens
+inside the report, under what it edits, and **+ New Report** shows its form as the report area.
+Every text (report title, author, summary, kicker, headline; section title and text; query name and
+description; result title and note; callouts; citations and their URLs) is edited only where it is,
+never in a form, and saved automatically (after a pause in typing and on leaving the field; Escape
+restores the text the field had). Pointing at a block shows its tools (move, size small / wide / full,
+options ⚙, delete); ⚙ opens a form with only the choices that are not text (report status, presentation,
+theme, update mode; result type and recaptured style; callout style), which saves as you type. A query
+keeps the dashboard's region (`reg_id`); one stored before falls back to the report's regions. The
+report keeps its stored structure: each section shows its texts, then each query (name, filters and
+description; tools to add a result, load it into the dashboard, delete) with its results, then its
+scenarios (run, edit, delete; "+ Scenario"), the author's citations (edited in place; "+ Citation") and, for an automatic
+report, Sync on the header. In Reports the map side leaves out the OGC API URL. Each section ends with **+ Current view** (the dashboard's filters become
+the block's query, shared by the views of the same filters, and the chosen view - map, a graph, the
+table or a **headline figure**, the query's total from Damages `/analysis/{target}/total`), **+ Headline
+figure** and **+ Text** (a callout: note, alert or quote). The presentation switch picks Document,
+**Infographic** (a themed header with kicker and headline, blocks as cards) or JSON; **Preview** hides the
+editing tools. Export: PDF (print), PNG image (html2canvas, loaded on demand) and the server's HTML,
+Markdown, CSV and JSON.
+
+Stored with the report: `options.design` {kicker, headline, theme}, each section's `layout` {order,
+sizes, callouts}; a headline figure is a result of `style.kind = "figure"` (Reports computes it, and its
+HTML / Markdown exports show it and the callouts).
 
 ## Geography from the map (dashboard)
 
@@ -814,7 +853,13 @@ saved with Excel's default write protection are decrypted with that default key 
 
 Imports GDACS events (earthquakes, tropical cyclones, floods, volcanoes, droughts, wildfires) into
 `dmg.events` with their HIP, alert, severity and the DIX regions they touched, and sends each event's
-footprint to Geography as the `<REG>_haz` layer (dashboard Layers overlay, OGC).
+footprint to Geography as the `<REG>_haz` layer (OGC). In the dashboard, the **Hazardous events** icon
+(the triangle left of the Reference one, `api/dash/ui/js/hazevents.js`) lists them: one or more selected are
+drawn on the map (which zooms to them) and set the query's places (the units their footprints touch at the
+totalization's Geographic level, matched again when it changes, POST `/geo/v1/geography/intersecting`, checked in the Geography tree) and period (the
+first start to the last end, read from the event name, extended by "Period after the event": 3 months by
+default, or none, 1, 6 or 12). An event without a footprint selects no unit (only its period counts). Clear, or unselecting all, gives back the whole
+period and no place filter; Reset unselects them.
 
 ```
 uv run dix-dmg-gdacs                               # every type, every year, then footprints
@@ -825,18 +870,13 @@ uv run dix-dmg-gdacs -t TC,FL --from 2020 --limit 200
 
 Read them with `GET /dmg/v1/events?reg_id=&event_type=&alert_level=&date_from=&date_to=&hip_id=` or the MCP tool `list_events`.
 
-## Example: Claude over MCP (`examples/claude_mcp_demo`)
-
-An external program (own environment, no DIX code) where Claude answers disaster-analysis questions
-using only the Geography, Damages and Reference MCP servers, authenticated with a read-only DIX API
-key. See `examples/claude_mcp_demo/README.md`: `uv run dix-claude-demo --check`, then
-`uv run dix-claude-demo colombia` (needs `ANTHROPIC_API_KEY`).
-
 ## Built-in tokens
 
 `AUTH_MODE=off` (default) accepts everything for development. With `AUTH_MODE=on`, every
 REST and MCP call needs `Authorization: Bearer <token>` or `X-API-Key: <key>` with the
-service's read scope; writes need `<service>:write`. Scopes: `geo:read`, `ref:write`,
+service's read scope; writes need `<service>:write`. `AUTH_MODE=public` lets anyone read without a
+token, except Reports (reports, functions, the AI prompt, its MCP): always a token
+(`auth::PRIVATE_SERVICES`). Scopes: `geo:read`, `ref:write`,
 `dmg:*`, `*`.
 
 ```
@@ -845,6 +885,24 @@ uv run dix-token issue-jwt --sub mario --scopes "*" --days 30               # si
 uv run dix-token list
 uv run dix-token revoke <key_id>
 ```
+
+### Users
+
+People sign in on the dashboard (Settings > **Login**, one option: signing in, then the account, Sign out and, for administrators, users and API keys; **Reports** open only when signed in) with a **Google** or **Microsoft** account
+(`dix-dash` `/auth`, `api/dash/src/users.rs`; settings in `.env.example`: `GOOGLE_CLIENT_*`,
+`MICROSOFT_CLIENT_*`, `DIX_PUBLIC_URL`, `DIX_ADMIN_EMAILS`). The account is kept in `sys.users`
+(migration 023), disabled until an administrator enables it. Roles:
+
+- **administrator**: everything, plus Settings > **Users**: enable / disable users, set their role,
+  and create / revoke API keys for MCP clients (the key is shown once; only its hash is stored).
+- **analyst**: reads every service and manages reports, functions (`rpt:write`) and references
+  (`ref:write`).
+
+A sign-in gives the browser a token naming the user (`user:<id>`, `USER_TOKEN_HOURS`, default 12);
+each service reads the user's role and enabled flag on every request (cached one minute), so
+disabling a user or a role change applies within a minute. `DIX_ADMIN_EMAILS` only trusts addresses
+the provider marks verified (Google); a Microsoft administrator is enabled by another
+administrator. The last enabled administrator cannot be disabled or demoted.
 
 ## MCP
 
@@ -922,7 +980,10 @@ dix 6 (December 2026) consolidates the work of DIX_5 and the Rust API:
 
 - The five services and the dashboard host run as Rust binaries, with the same REST, JSON and MCP
   contracts as the Python services (parity cases: Geography 80, Reference 86, Damages 171, Reports 199,
-  Dasymetric 36; `docs/RUST_PORT.md`).
+  Dasymetric 36; `docs/RUST_PORT.md`). `run_all`, Docker and systemd start the binaries.
+- Archived out of the repository (2026-12-08, `..\DIX_6_archive`): the Python dashboard (an old UI
+  copy), the parity tooling (`parity.py`, `capture_api_contract.py`, `tests/parity`), the one-off DIX
+  database fixes (`db/fixes`), the DI8 SQLite importer and the Claude MCP demo.
 - Database `my-dix`: migrations 001-022, brought up to date with DIX_5's last reviews on 2026-12-03
   (`docs/HANDOFF.md` §58). Diagrams and data dictionary: `docs/DATABASE.md`.
 - Dashboard: reference circles instead of the bivariate map, one Totalization section, project title

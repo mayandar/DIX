@@ -1,8 +1,8 @@
 # Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 # Description: Unit tests that need no database - token scopes, JWTs,
-# API key format, guuid helpers, the sandboxed formula evaluator, the CQL2
-# filter parser, the Damages analysis helpers, the Reference CSV import, ACAPS, UN WPP, World Bank and FAOSTAT reshaping, WorldPop sums,
-# the Reports authoring helpers (periods, validation, number check, search chunks).
+# API key format, guuid helpers, the CQL2 filter parser, the Reference CSV import, ACAPS, UN WPP,
+# World Bank and FAOSTAT reshaping, WorldPop sums, the ETL rules and the Damages loaders. The services'
+# own logic (analysis, formulas, Reports) runs in Rust and is tested there (cargo test).
 
 import datetime
 from pathlib import Path
@@ -11,13 +11,9 @@ import pytest
 from dix_common.auth import Principal, issue_jwt, split_api_key, verify_jwt
 from dix_common.cql import CQLError, cql_to_sql
 from dix_common.sql import admin_level, ancestor_ids
-from dix_dmg import export as dmg_export
-from dix_dmg.analysis import fill_gaps, parse_geo_level
 from dix_dmg.rud import read_xlsx
 from dix_ref import acaps, chirps, codps, fao, unpop, wb360, worldpop
 from dix_ref import csv_import as ci
-from dix_rpt import agent, exports, models, periods, search
-from dix_rpt.formula_eval import FormulaError, evaluate_formula
 
 
 def test_scopes():
@@ -47,16 +43,6 @@ def test_guuid_helpers():
     assert ancestor_ids("00046") == []
 
 
-def test_formula_sandbox():
-    formula = {
-        "inputs": {"x": "@($ARG('x'))"},
-        "lookups": {"pop": "@($REF('population', 'g', 2020))"},
-        "finalCalculations": {"rate": "@(inputs.x * 100000 / lookups.pop)"},
-    }
-    out = evaluate_formula(formula, dummy_args={"x": 5}, dummy_refs={"population": 1000000})
-    assert out["finalCalculations"]["rate"] == 0.5
-    with pytest.raises(FormulaError):
-        evaluate_formula({"finalCalculations": {"bad": "@(__import__('os'))"}})
 
 
 def test_cql_filter():
@@ -151,77 +137,14 @@ def test_acaps_reshaping():
     assert acaps.close_match("Antsiranana", {"atsinanana": "m1"}) is None
 
 
-def test_analysis_helpers():
-    assert parse_geo_level("2") == 2 and parse_geo_level("COL_country") == 0 and parse_geo_level("LAO_lev3") == 3
-    assert parse_geo_level(None) is None
-    with pytest.raises(ValueError):
-        parse_geo_level("COL_haz")
-    rows = [{"bucket": datetime.date(2020, 1, 1), "asset_id": "a", "asset": "A", "value": 1},
-            {"bucket": datetime.date(2020, 3, 1), "asset_id": "a", "asset": "A", "value": 3}]
-    filled = fill_gaps(rows, "month", "2020-01-15", "2020-04-02", "asset_id")
-    assert [r["bucket"].month for r in filled] == [1, 2, 3, 4]
-    assert filled[1] == {"bucket": datetime.date(2020, 2, 1), "asset_id": "a", "asset": "A", "value": None}
-    assert fill_gaps(rows, "decade", "2020-01-01", "2020-12-31", "asset_id") == rows
 
 
-def test_report_periods_and_models():
-    assert periods.next_label("2024", "yearly") == "2025" and periods.next_label("2024-12", "monthly") == "2025-01"
-    assert periods.date_range("2024-02", "monthly") == ("2024-02-01", "2024-02-29")
-    assert periods.is_period("2024-13", "monthly") is False and periods.is_period("2024", "yearly")
-    nested = {"date_from": "2005-01-01", "filter": {"conditions": [{"field": "date_to", "value": 2005}]}}
-    moved = periods.set_dates(nested, "2006-01-01", "2006-12-31")
-    assert moved["date_from"] == "2006-01-01" and moved["filter"]["conditions"][0]["value"] == "2006-12-31"
-    assert nested["date_from"] == "2005-01-01"  # the source is not changed
-
-    assert models.resolve_target({"mode": "sector"}) == "assets" and models.resolve_target({"target": "dsi"}) == "dsi"
-    models.QueryDefinition(mode="human", geo_level="COL_lev1")
-    for bad in ({}, {"target": "x"}, {"target": "human", "date_from": "2020"}):
-        with pytest.raises(ValueError):
-            models.QueryDefinition(**bad)
-    with pytest.raises(ValueError):
-        models.ResultStyle(kind="scenario_map")
-    with pytest.raises(ValueError):
-        models.ScenarioDetailIn(ref_id="a", fnc_id="b", links={"result": {"kind": "map"}})
-    # a scenario: a query, a function, the references for its $REF lookups; only a table
-    d = models.ScenarioDetailIn(fnc_id="f", links={"qry_id": "q", "refs": {"population": "worldpop_population"}})
-    assert d.links.result.kind == "table"
-    with pytest.raises(ValueError):
-        models.ScenarioDetailIn(fnc_id="f", links={"qry_id": "q", "result": {"kind": "map"}})
 
 
-def test_scenario_formula_slots_and_ranking():
-    from dix_rpt import scenarios
-    formula = {"inputs": {"d": "@($ARG('deaths'))", "g": "@($ARG('geoid'))"},
-               "lookups": {"p": "@($REF('population', inputs.g, $ARG('year')))", "q": "@($REF(\"population\"))"}}
-    assert scenarios.formula_slots(formula) == (["population"], ["deaths", "geoid", "year"])
-    match = lambda ref_id, name: scenarios._match("population", {"ref_id": ref_id, "name": name})
-    assert match("worldpop_population", "Population by admin unit") == (1, 1)
-    assert match("worldpop_population_0_14", "Children 0-14") == (1, 3)  # a subset ranks after the total
-    assert match("wb_gdp_usd", "GDP")[0] == 0
-    assert scenarios._match("dwelling_prices", {"ref_id": "x", "name": "Dwelling price per m2"})[0] == 2
-    with pytest.raises(ValueError):
-        models.ReportOptions(sections=[{"key": "a"}, {"key": "a"}])
 
 
-def test_draft_number_check():
-    facts = {"total": 2533424, "rows": [["Antioquia", 1234.0], ["x", "37"]], "rate": 0.125}
-    text = ("About 2.5 million people (2,533,424) were affected in 2020, 1,234 in Antioquia and 37 elsewhere; "
-            "2.6 million were not, and 41 houses fell. Uno de cada 3 sin dato.")
-    assert agent.unverified_numbers(text, facts) == ["2.6 million", "41"]
-    assert agent.unverified_numbers("41 houses", facts, also="count the 41 houses") == []
-    assert [n["value"] for n in agent.numbers_in_text("USD 3,4 millones y 1 200 000")] == [3400000.0, 1200000.0]
 
 
-def test_search_chunks_and_flatten():
-    text = "\n\n".join(["a" * 500, "b" * 500, "c" * 3000])
-    parts = search.chunks(text, size=1200, overlap=100)
-    assert parts[0] == "a" * 500 + "\n\n" + "b" * 500 and all(len(p) <= 1200 for p in parts)
-    assert "".join(parts[1:]).count("c") > 3000  # overlap repeats a little
-    cols, rows = exports.flatten("map", [{"geo_name": "A", "asset": "House", "value": 1},
-                                         {"geo_name": "B", "asset": "School", "value": 5}])
-    assert cols == ["Place", "Item", "Value"] and rows[0] == ["B", "School", 5]
-    assert exports.flatten("table", {"columns": ["Hazard"], "rows": [{"parts": ["Flood"], "value": 3}]}) == \
-        (["Hazard", "Value"], [["Flood", 3]])
 
 
 def test_etl_rules():
@@ -242,12 +165,6 @@ def test_etl_rules():
     assert effects.human_type("missed of the adults (female)") == "missing"
     assert effects.human_type("adult l lost") == "missing" and effects.human_type("adult p suffer") == "directaffected"
     assert effects.human_type("men burnt") == "injured" and effects.human_type("# transferred children") == "displaced"
-    # rule S: region-defined effects never reach the headline totals
-    import re as _re
-
-    from dix_dmg.analysis import HEADLINE_EXCLUDE_RE
-    assert _re.search(HEADLINE_EXCLUDE_RE, "MNG=ext_sheep_dead") and _re.search(HEADLINE_EXCLUDE_RE, "a2a_female")
-    assert not _re.search(HEADLINE_EXCLUDE_RE, "a2a_tot")
     # assets review 2026-11-02: what a region field is, and its sector
     from dix_etl import sectors
     assert sectors.asset_kind("UTM X30", "UTM X30", "ext_utm_x30")[0] == "metadata"
@@ -263,12 +180,6 @@ def test_etl_rules():
     assert sectors.asset_sector("Diện tích lúa (ha)", "", "ext_nn01")[0] == "0101"
     assert sectors.asset_sector("broken worship", "", "ext_worship")[0] == "0204"
     # human effects review 2026-11-02 (migration 012): totals >= breakdowns (H2), no b3/b4/b5 overlap (H1)
-    from dix_dmg import analysis
-    sql = analysis.HEADLINE_HUMAN_SQL
-    assert "{src}" in sql and "direct_excess" in sql and "'indaffected'" in sql
-    assert sql.count("GREATEST(COALESCE((v.j->>'a2a_tot')") == 1 and "'a2a_male'" in sql and "'a2a_elder'" in sql
-    facts, params = analysis._human_facts(analysis.Filters(humaneff_ids=["a2a_tot", "b4_tot"]), "usd")
-    assert "UNION ALL" in facts and params[-1] == ["a2a_tot"]
     sql012 = Path(__file__).parents[1].joinpath(
         "packages/dix_common/src/dix_common/migrations/012_headline_overlaps.sql").read_text(encoding="utf-8")
     assert "direct_excess" in sql012 and "NOT LIKE '%=%'" in sql012
@@ -516,34 +427,12 @@ def test_codps_matching():
 
 
 def test_several_regions():
-    from dix_dmg import analysis as an
     from dix_dmg.queries import regions_of
 
     assert regions_of("ETH") == ["ETH"] and regions_of("ETH, KEN,ETH") == ["ETH", "KEN"]
     assert regions_of(["ETH", "KEN"]) == ["ETH", "KEN"] and regions_of(None) == [] and regions_of("") == []
-    assert an._regions("ETH,KEN") == ["ETH", "KEN"]
-    with pytest.raises(ValueError):
-        an._regions("")
-    with pytest.raises(ValueError):  # local currencies are not added across countries
-        an._regions("ETH,KEN", "lcu", "economic")
-    assert an._regions("ETH", "lcu", "economic") == ["ETH"]
 
 
-def test_analytics_assistant():
-    from dix_rpt import assistant
-
-    text, view = assistant.extract_view(
-        'Floods hit Afar most.\n\n```dix-view\n{"target": "human", "hips_ids": ["hips210_94492"], "geo_level": 1,'
-        ' "date_from": "2015-01-01", "date_to": "2024", "reg_id": "ETH,KEN", "hazard_level": 7, "evil": "x"}\n```')
-    assert text == "Floods hit Afar most."
-    assert view == {"target": "human", "hips_ids": ["hips210_94492"], "date_from": "2015-01-01",
-                    "geo_level": "1", "reg_id": "ETH,KEN"}  # bad date, level and unknown keys dropped
-    assert assistant.extract_view("No view here.") == ("No view here.", None)
-    assert assistant.extract_view('x ```dix-view\n{not json}\n```')[1] is None
-    assert assistant.extract_view('```dix-view\n{"target": "maps"}\n```')[1] is None
-    for model, adaptive in (("claude-opus-5-5", True), ("claude-opus-4-6", True), ("claude-sonnet-4-5", False),
-                            ("claude-sonnet-4-5-20250929", False), ("claude-sonnet-4-20250514", False), ("gpt-4.1", False)):
-        assert assistant._adaptive_thinking(model) is adaptive, model
 
 
 def test_gdacs_events():
@@ -647,24 +536,6 @@ def test_ungrd_near_other_source():
     assert not other.near({**row, "counts": {**counts, "MUERTOS": 3.0}}, "G", "hips210_78666")
 
 
-def test_records_xlsx_writer(tmp_path, monkeypatch):
-    # cells keep their kind (a text starting with "=" stays text, dates become Excel dates) and a
-    # sheet that fills up continues in "<name> (2)"
-    monkeypatch.setattr(dmg_export, "EXCEL_MAX_ROWS", 3)
-    path = str(tmp_path / "t.xlsx")
-    book = dmg_export._Book(path)
-    cols = [("Serial", 10, "text"), ("Date", 10, "date"), ("Value", 10, "num"), ("Flag", 6, "bool")]
-    rows = [("=SUM(A1)", datetime.date(2020, 12, 31), 2.5, True), ("b", None, None, False), ("c", None, 7, None)]
-    assert book.write_table("Records", cols, rows) == 3
-    book.write_about([("Region(s)", "COL")], {"Records": 3})
-    book.close()
-    first = read_xlsx(Path(path))
-    assert first[0] == ["Serial", "Date", "Value", "Flag"]
-    assert first[1] == ["=SUM(A1)", "44196", "2.5", "1"] and first[2][0] == "b" and len(first) == 3
-    import zipfile
-    with zipfile.ZipFile(path) as z:
-        book_xml = z.read("xl/workbook.xml").decode()
-    assert 'name="Records"' in book_xml and 'name="Records (2)"' in book_xml and 'name="About"' in book_xml
 
 
 def test_worldpop_unit_sums(tmp_path):

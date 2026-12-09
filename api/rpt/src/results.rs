@@ -48,14 +48,24 @@ pub fn filters(query: &Value) -> Params {
         ("reg_id".into(), g("reg_id")),
     ];
     let or = |v: Value, d: &str| if v.is_null() || v.as_str() == Some("") || v == json!(false) { json!(d) } else { v };
+    let many = |k: &str| g(k).as_array().is_some_and(|a| a.len() > 1);
     match target.as_str() {
-        "human" => p.push(("humaneff_ids".into(), ids(&g("human_effect_ids")))),
+        // several effects are a sum (the dashboard's "Sum values"), as several assets with Economic
+        "human" => {
+            p.push(("humaneff_ids".into(), ids(&g("human_effect_ids"))));
+            if many("human_effect_ids") {
+                p.push(("combine".into(), json!(true)));
+            }
+        }
         "sectors" => p.push(("sector_ids".into(), ids(&g("sector_ids")))),
         "economic" => p.push(("currency".into(), or(g("currency"), "usd"))),
         "assets" => {
             p.push(("sector_ids".into(), ids(&g("sector_ids"))));
             p.push(("asset_ids".into(), ids(&g("asset_ids"))));
             p.push(("metric".into(), or(g("metric"), "total")));
+            if many("asset_ids") && g("metric").as_str() == Some("economic") {
+                p.push(("combine".into(), json!(true)));
+            }
         }
         _ => {}
     }
@@ -68,7 +78,8 @@ pub fn is_legacy(query: &Value) -> bool {
     query.get("filter").is_some() && !query.get("target").is_some_and(Value::is_string) && !["mode", "hips_ids", "geo_ids", "date_from"].iter().any(|k| truthy(query.get(*k)))
 }
 
-const SHAPES: &[(&str, &str)] = &[("map", "by-geography"), ("distribution", "geography-distribution"), ("hazard", "by-hips"), ("timeseries", "timeseries"), ("table", "table")];
+// "figure": a headline figure, the query's one total (Damages /total; none for the relative dsi)
+const SHAPES: &[(&str, &str)] = &[("map", "by-geography"), ("distribution", "geography-distribution"), ("hazard", "by-hips"), ("timeseries", "timeseries"), ("table", "table"), ("figure", "total")];
 
 /// The rows a result of `kind` shows for `query` (scenario_* kinds are run by scenarios::run).
 pub async fn result_data(peers: &Peers, query: &Value, kind: &str, table_limit: i64) -> Result<Value, ResultError> {

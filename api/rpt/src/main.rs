@@ -305,7 +305,7 @@ async fn delete_query(State(c): S, caller: Caller, Path(id): Path<String>) -> Ap
     delete_by(&c, "rpqueries", "qry_id", &id, "Query").await
 }
 
-const KINDS: &[&str] = &["map", "sector", "distribution", "hazard", "timeseries", "table"];
+const KINDS: &[&str] = &["map", "sector", "distribution", "hazard", "timeseries", "table", "figure"];
 
 fn result_err(e: results::ResultError) -> ApiError {
     match e {
@@ -432,6 +432,7 @@ async fn integrate_scenario(State(c): S, caller: Caller, h: HeaderMap, Path(id):
 async fn create_citation(State(c): S, caller: Caller, Path(rep_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
     let b = SCHEMAS.body("CitationIn", &raw)?;
+    q::check_citation_url(&obj(&b)).map_err(ApiError::bad_request)?;
     need(&c, "reports", "rep_id", &rep_id, "Report").await?;
     Ok((StatusCode::CREATED, axum::Json(q::save_citation(&c.db, &q::gen_id("cit_"), &obj(&b), Some(&rep_id)).await?)).into_response())
 }
@@ -439,6 +440,7 @@ async fn create_citation(State(c): S, caller: Caller, Path(rep_id): Path<String>
 async fn update_citation(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
     let b = SCHEMAS.body("CitationIn", &raw)?;
+    q::check_citation_url(&obj(&b)).map_err(ApiError::bad_request)?;
     need(&c, "rpcitations", "cit_id", &id, "Citation").await?;
     ok(q::save_citation(&c.db, &id, &obj(&b), None).await?)
 }
@@ -573,6 +575,8 @@ async fn analytics_methods() -> ApiResult<Response> {
 }
 
 async fn run_analysis(State(c): S, caller: Caller, Path(method): Path<String>, raw: Bytes) -> ApiResult<Response> {
+    // it stores a run (rpt.rp_analysis_runs): a write
+    write(&caller)?;
     let params: Value = if raw.iter().all(u8::is_ascii_whitespace) { json!({}) } else { body(&raw)? };
     match analytics::run(&c.db, &c.settings.default_reg_id, &method, &obj(&params), Some(&caller.subject)).await {
         Ok(v) => ok(v),
@@ -759,7 +763,7 @@ impl Tools for RptTools {
                     formulas::FnError::Db(d) => d.0,
                 })?,
                 "list_analysis_methods" => analytics::list_methods(),
-                "run_analysis" => analytics::run(db, &c.settings.default_reg_id, &a.str("method"), &obj(&a.value("params")), Some("mcp")).await.map_err(|x| match x {
+                "run_analysis" => analytics::run(db, &c.settings.default_reg_id, &a.str("method"), &obj(&a.value("params")), None).await.map_err(|x| match x {
                     analytics::AnalyticsError::Bad(m) => m,
                     analytics::AnalyticsError::Db(d) => d.0,
                 })?,

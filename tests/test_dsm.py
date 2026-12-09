@@ -1,14 +1,12 @@
 # Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 # Description: Unit tests of the Dasymetric service (dix_dsm): H3 grid build on a
-# synthetic land cover GeoTIFF (no network, no database), weights, the SQL
-# weight expression, and the distribution's ancestor fallback with the SQL
-# round replaced by an in-memory one.
+# synthetic land cover GeoTIFF (no network, no database), weights and the SQL
+# weight expression. The distribution itself runs in Rust (api/dsm).
 
 import numpy as np
 import pytest
 import rasterio
 from dix_dsm import grid, lulc
-from dix_dsm import spread as sp
 from rasterio.transform import from_origin
 
 
@@ -72,74 +70,10 @@ def test_weights():
     assert sql == "(COALESCE(c.class_ha[5], 0) * 1.0 + COALESCE(c.class_ha[4], 0) * 0.05)"
 
 
-def test_distribute_fallback(monkeypatch):
-    """In-memory pieces: unit B has two hexagons (one built, one crops), C one; a level-2 id under C with
-    no pieces of its own falls back to C; a foreign id is unmatched."""
-    pieces = [("h1", "AAAAABBBBB", [0, 0, 0, 0, 10, 0, 0, 0, 0]),  # built 10 ha
-              ("h2", "AAAAABBBBB", [0, 0, 0, 30, 0, 0, 0, 0, 0]),  # crops 30 ha
-              ("h2", "AAAAACCCCC", [0, 0, 0, 20, 0, 0, 0, 0, 0])]
-    weights = {"built_area": 1.0, "crops": 0.5}
-
-    def fake_round(grid_id, w, values):
-        cells, units = {}, {}
-        lut = [w.get(c, 0) for c in lulc.CLASSES]
-        for src, val in values.items():
-            mine = [(h, sum(a * b for a, b in zip(lut, cls))) for h, g, cls in pieces if g.startswith(src)]
-            if not mine:
-                continue
-            ws = sum(x for _, x in mine)
-            units[src] = {"geo_id": src, "weighted": ws > 0, "cells": len(mine), "area_ha": 1.0}
-            for h, x in mine:
-                c = cells.setdefault(h, {"h3": h, "spread": 0, "vw": 0, "ww": 0, "area_ha": 0, "weight": 0,
-                                         "units": []})
-                c["spread"] += val * x / ws
-                c["vw"] += val * x
-                c["ww"] += x
-                c["weight"] += x
-                c["units"].append(src)
-        return list(cells.values()), list(units.values())
-
-    monkeypatch.setattr(sp.q, "get_layer", lambda lid: {"layer_id": lid, "grid_id": "g", "name": "t", "h3_res": 7,
-                                                        "weights": weights})
-    monkeypatch.setattr(sp.q, "distribute_round", fake_round)
-    out = sp.distribute("L", [{"geo_id": "AAAAABBBBB", "value": 250}, {"geo_id": "AAAAACCCCCXXXXX", "value": 40},
-                              {"geo_id": "ZZZZZ", "value": 7}, {"geo_id": "AAAAACCCCC", "value": None}],
-                        geometry=False)
-    vals = {f["id"]: f["properties"]["value"] for f in out["features"]}
-    # B: weights 10 and 15 -> 100 and 150; C's child: all 40 on h2
-    assert vals["h1"] == pytest.approx(100)
-    assert vals["h2"] == pytest.approx(150 + 40)
-    assert out["total_out"] == pytest.approx(290)
-    assert out["unmatched"] == ["ZZZZZ"]
-    fb = {u["geo_id"]: u for u in out["units"]}
-    assert fb["AAAAACCCCCXXXXX"]["spread_over"] == "AAAAACCCCC"
-    with pytest.raises(sp.DistributeError):
-        sp.distribute("L", [{"geo_id": "AAAAABBBBB", "value": 1}], mode="median")
 
 
-def test_hex_geometry():
-    import h3
-    cell = h3.latlng_to_cell(4.6, -74.1, 6)
-    g = sp.hex_geometry(cell)
-    ring = g["coordinates"][0]
-    assert g["type"] == "Polygon" and ring[0] == ring[-1] and len(ring) in (7, 8)
 
 
-def test_choose_layer(monkeypatch):
-    """The finest resolution (up to max_res) whose hexagons under the places fit the cap; else the coarsest."""
-    layers = [{"layer_id": f"X_population_r{r}", "grid_id": f"g{r}", "preset": "population", "h3_res": r}
-              for r in (5, 6, 7)] + [{"layer_id": "X_crops_r6", "grid_id": "c6", "preset": "crops", "h3_res": 6}]
-    cells = {"g5": 4_000, "g6": 30_000, "g7": 200_000}
-    monkeypatch.setattr(sp.q, "list_layers", lambda reg: layers)
-    monkeypatch.setattr(sp.q, "count_cells", lambda grid, ids: cells[grid] if len(ids) > 1 else cells[grid] // 20)
-    many, few = ["A", "B"], ["A"]
-    assert sp.choose_layer("X", "population", many, max_res=6, max_cells=60_000)["layer"]["h3_res"] == 6
-    assert sp.choose_layer("X", "population", many, max_res=7, max_cells=60_000)["layer"]["h3_res"] == 6
-    assert sp.choose_layer("X", "population", few, max_res=7, max_cells=60_000)["layer"]["h3_res"] == 7
-    assert sp.choose_layer("X", "population", many, max_res=6, max_cells=10_000)["layer"]["h3_res"] == 5
-    assert sp.choose_layer("X", "population", many, max_res=7, max_cells=1_000)["layer"]["h3_res"] == 5  # coarsest
-    with pytest.raises(LookupError):
-        sp.choose_layer("X", "forest", many)
 
 
 def test_paint_split_keeps_all_but_the_damaged_piece(monkeypatch):

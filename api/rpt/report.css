@@ -10,4 +10,5 @@ td.n,th.n{text-align:right;font-variant-numeric:tabular-nums}.err{color:#b3261e}
 .bars{margin:8px 0}.bar{display:grid;grid-template-columns:minmax(120px,38%) 1fr 90px;gap:8px;align-items:center;font-size:13px}
 .bt{background:var(--line);height:10px;border-radius:2px}.bf{display:block;height:10px;background:var(--bar);border-radius:2px}
 .bv{text-align:right;font-variant-numeric:tabular-nums}.line{width:100%;height:auto;color:var(--bar)}.line text{font-size:11px;fill:var(--muted)}
+.callout{border-left:4px solid var(--bar);margin:12px 0;padding:6px 12px;white-space:pre-line}.figure{font-size:34px;font-weight:700;line-height:1.1;margin:4px 0;color:var(--bar);font-variant-numeric:tabular-nums}
 @media print{body{max-width:none}h2{break-after:avoid}table,.bars{break-inside:avoid}}

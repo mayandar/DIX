@@ -978,4 +978,21 @@ mod tests {
         assert_eq!(run("$ARG('y')").await, "ERR inputs.a: no dummy value provided for $ARG('y')");
         assert_eq!(run("1 +").await, "ERR inputs.a: could not parse expression: invalid syntax");
     }
+
+    // the stages see each other's results; nothing outside the formula language can run
+    #[tokio::test]
+    async fn stages_and_sandbox() {
+        let d = Dummy { args: json!({"x": 5}).as_object().unwrap().clone(), refs: json!({"population": 1000000}).as_object().unwrap().clone() };
+        let f = json!({
+            "inputs": {"x": "@($ARG('x'))"},
+            "lookups": {"pop": "@($REF('population', 'g', 2020))"},
+            "finalCalculations": {"rate": "@(inputs.x * 100000 / lookups.pop)"},
+        });
+        let out = evaluate_formula(&f, 2026, &d).await.unwrap();
+        assert_eq!(out["finalCalculations"]["rate"], json!(0.5));
+        for bad in ["__import__('os')", "open('x')", "().__class__"] {
+            let f = json!({"finalCalculations": {"bad": format!("@({bad})")}});
+            assert!(evaluate_formula(&f, 2026, &d).await.is_err(), "{bad} must be refused");
+        }
+    }
 }

@@ -18,6 +18,8 @@ const state = {
   hipsIds: [],
   geoIds: [],
   humanEffectIds: [],
+  // Human effects: one at a time, or several added together ("Sum values")
+  humanSum: false,
   dateFrom: null,
   dateTo: null,
   metric: "total",
@@ -116,7 +118,17 @@ function humanTargetLabel() {
     const label = findTreeNodeLabel(humanEffectTreeControl.nodes, state.humanEffectIds[0]);
     if (label) return label;
   }
+  // several summed: their names joined, or how many when the list is long
+  if (state.humanSum && state.humanEffectIds.length > 1 && humanEffectTreeControl) {
+    return summedLabel(state.humanEffectIds.map(id => findTreeNodeLabel(humanEffectTreeControl.nodes, id)));
+  }
   return humanMetricLabel();
+}
+
+// "A + B + C", or "N items (sum)" past three names.
+function summedLabel(names) {
+  const known = names.filter(Boolean);
+  return known.length && known.length <= 3 ? known.join(" + ") : t("summed_n").replace("{n}", names.length);
 }
 
 // The Sectors target's equivalent of humanTargetLabel()/assetTargetLabel():
@@ -139,6 +151,8 @@ function currentFilters() {
     reg_id: state.reg_id || undefined,
     sector_ids: state.sectorIds.length ? state.sectorIds.join(",") : undefined,
     asset_ids: state.assetIds.length ? state.assetIds.join(",") : undefined,
+    // several assets only with the Economic metric (money adds up; houses and km do not)
+    combine: state.metric === "economic" && state.assetIds.length > 1 ? true : undefined,
     hips_ids: state.hipsIds.length ? state.hipsIds.join(",") : undefined,
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
@@ -151,6 +165,7 @@ function currentHumanFilters() {
   return {
     reg_id: state.reg_id || undefined,
     humaneff_ids: state.humanEffectIds.length ? state.humanEffectIds.join(",") : undefined,
+    combine: state.humanSum && state.humanEffectIds.length > 1 ? true : undefined,
     hips_ids: state.hipsIds.length ? state.hipsIds.join(",") : undefined,
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
@@ -359,7 +374,7 @@ const TARGET_DEFS = {
     // was picked - wait for the user to settle on exactly one asset
     // (picking a metric now implies picking one too, see
     // refreshAssetList()) before showing anything.
-    ready: () => state.assetIds.length === 1,
+    ready: () => state.assetIds.length === 1 || (state.metric === "economic" && state.assetIds.length > 1),
     emptyHint: () => t("select_asset_hint"),
     filters: () => ({ ...currentFilters(), metric: state.metric }),
     valueLabel: () => assetTargetLabel(),
@@ -581,6 +596,8 @@ async function initGeoTree() {
 // the same people, so one headline family keeps either the headline or the breakdowns of ONE
 // dimension (age, sex, disability or poverty) - checking another drops the rest of the family.
 function humanEffectConflicts(node) {
+  // one effect at a time unless "Sum values" is on
+  if (!state.humanSum) return [...humanEffectTreeControl.checked].filter(id => id !== node.id);
   const fam = node.extra && node.extra.family;
   if (!fam || !humanEffectTreeControl) return [];
   const out = [];
@@ -590,6 +607,22 @@ function humanEffectConflicts(node) {
   });
   walk(humanEffectTreeControl.nodes);
   return out;
+}
+
+// "Sum values": on, several effects can be checked and are added together; off, only the first
+// checked one stays.
+function initHumanSumValues() {
+  const box = document.getElementById("humanSumValues");
+  box.checked = state.humanSum;
+  box.addEventListener("change", () => {
+    state.humanSum = box.checked;
+    if (!state.humanSum && state.humanEffectIds.length > 1) {
+      state.humanEffectIds = state.humanEffectIds.slice(0, 1);
+      humanEffectTreeControl.checked = new Set(state.humanEffectIds);
+      humanEffectTreeControl.updateNodes(humanEffectTreeControl.nodes);
+      scheduleAutoApply();
+    }
+  });
 }
 
 async function initHumanEffectTree() {
@@ -760,8 +793,13 @@ function metricAfterToggle(metric, option, on) {
 // The selected asset's metric checkboxes show state.metric; the other assets' are unchecked.
 function syncMetricChecks() {
   const parts = metricParts(state.metric);
+  // Economic: several assets can be picked (their loss is added up); any other metric: one asset
+  const type = state.metric === "economic" ? "checkbox" : "radio";
   document.querySelectorAll('#assetList .asset-node').forEach(node => {
-    const selected = state.assetIds.includes(node.querySelector('input[name="assetSelect"]').value);
+    const input = node.querySelector('input[name="assetSelect"]');
+    if (input.type !== type) input.type = type;
+    const selected = state.assetIds.includes(input.value);
+    input.checked = selected;
     node.querySelectorAll('input[name="assetMetric"]').forEach(cb => { cb.checked = selected && parts.includes(cb.value); });
   });
 }
@@ -783,6 +821,7 @@ function assetTargetLabel() {
   if (state.assetIds.length === 1 && assetsById[state.assetIds[0]]) {
     return `${assetsById[state.assetIds[0]]} - ${metricLabel}`;
   }
+  if (state.assetIds.length > 1) return `${summedLabel(state.assetIds.map(id => assetsById[id]))} - ${metricLabel}`;
   return metricLabel;
 }
 
@@ -827,12 +866,21 @@ async function refreshAssetList(preserveSelection = false) {
       // No selection is the default/"show all" state (matches every
       // other radio group in this panel having no explicit "clear").
       const assetRadio = document.createElement("input");
-      assetRadio.type = "radio";
+      assetRadio.type = state.metric === "economic" ? "checkbox" : "radio";
       assetRadio.name = "assetSelect";
       assetRadio.value = asset.id;
       assetRadio.checked = state.assetIds.includes(asset.id);
       assetRadio.addEventListener("change", () => {
-        state.assetIds = [asset.id];
+        if (state.metric === "economic") {
+          // Economic: assets add to (or leave) the sum; the last one stays
+          const next = assetRadio.checked
+            ? [...new Set([...state.assetIds, asset.id])]
+            : state.assetIds.filter(id => id !== asset.id);
+          if (!next.length) { assetRadio.checked = true; return; }
+          state.assetIds = next;
+        } else {
+          state.assetIds = [asset.id];
+        }
         syncMetricChecks();
         scheduleAutoApply();
       });
@@ -855,6 +903,16 @@ async function refreshAssetList(preserveSelection = false) {
           // another asset the choice starts again from the option clicked
           // (Damaged + Destroyed never adds one asset's damaged to
           // another's destroyed).
+          // Economic is already the metric: its box under an asset adds it to (or takes it out of) the sum
+          if (m.value === "economic" && state.metric === "economic") {
+            const next = metricRadio.checked
+              ? [...new Set([...state.assetIds, asset.id])]
+              : state.assetIds.filter(id => id !== asset.id);
+            if (next.length) state.assetIds = next;
+            syncMetricChecks();
+            if (next.length) await refreshDashboard();
+            return;
+          }
           const same = state.assetIds.length === 1 && state.assetIds[0] === asset.id;
           const next = same ? metricAfterToggle(state.metric, m.value, metricRadio.checked) : m.value;
           const changed = next !== state.metric || !same;
@@ -1441,6 +1499,22 @@ function dataPeriodText() {
   return from || to ? `${from || "…"} – ${to || "…"}` : "";
 }
 
+// "Spatial concentration" offers Dasymetric and Heatmap only while the Dasymetric service runs (its
+// meta answers); otherwise only Admin units. Running but no layer for the region: they show, disabled.
+// The options are taken out rather than hidden (Safari ignores hidden <option>s).
+let concExtraOptions = null;
+function setConcOptions(running, hasLayers) {
+  const select = document.getElementById("mapConcSelect");
+  concExtraOptions = concExtraOptions || [...select.querySelectorAll('option[value="dasymetric"], option[value="heatmap"]')];
+  for (const o of concExtraOptions) {
+    if (!running) { o.remove(); continue; }
+    o.textContent = t(o.dataset.i18n);
+    o.disabled = !hasLayers;
+    o.title = hasLayers ? "" : t("map_conc_no_layers");
+    if (!o.parentNode) select.appendChild(o);
+  }
+}
+
 async function initDsmLayerList() {
   const field = document.getElementById("mapConcField");
   let saved = "", savedConc = null;
@@ -1452,7 +1526,8 @@ async function initDsmLayerList() {
   const before = (state.concMethod && state.dsmLayer) || "";
   dsmLayers = layers;
   dsmMeta = meta;
-  field.hidden = layers.length === 0;
+  field.hidden = false;
+  setConcOptions(!!meta, layers.length > 0);
   // a layer saved before the method existed was shown as hexagons
   if (savedConc === null) savedConc = saved ? "dasymetric" : "";
   if (!before && !state.concMethod) state.concMethod = savedConc;
@@ -1548,8 +1623,8 @@ function initMapControls() {
     const savedTransp = localStorage.getItem(MAP_TRANSPARENCY_KEY);
     if (savedTransp != null) setTransp(Math.max(0, Math.min(90, parseInt(savedTransp, 10) || 0)));
   } catch (e) { /* ignore */ }
-  initHazEventsLayerList();
   initMapBoxToggles();
+  HazEvents.load();
 }
 
 // Collapse/expand icon shared by both map overlay boxes (Classification
@@ -1557,7 +1632,7 @@ function initMapControls() {
 // so one handler covers both without needing separate ids per box.
 function initMapBoxToggles() {
   document.querySelectorAll(".map-box-toggle").forEach(btn => {
-    const box = btn.closest(".map-controls, .map-layers-box, .map-legend-box");
+    const box = btn.closest(".map-controls, .map-legend-box");
     btn.addEventListener("click", () => {
       const collapsed = box.classList.toggle("collapsed");
       btn.innerHTML = collapsed ? "&#9656;" : "&#9662;";
@@ -1567,37 +1642,6 @@ function initMapBoxToggles() {
     // small screens (style.css, max-width 900px): the option boxes start collapsed, the map stays in
     // sight; the legend stays open (it says what the colours mean)
     if (!box.classList.contains("map-legend-box") && window.matchMedia && window.matchMedia("(max-width: 900px)").matches) btn.click();
-  });
-}
-
-// "Layers" box - independent of classification/ranges/color above
-// (which only affect the choropleth); lists each hazard-event footprint
-// (Api.hazEvents()) as its own checkbox so they can be shown/hidden
-// individually, unrelated to whichever Target is currently selected.
-// Loaded once at startup (not lazily on first click) since the list
-// itself IS the box's content - there's nothing useful to show before
-// it resolves.
-async function initHazEventsLayerList() {
-  const container = document.getElementById("hazEventsList");
-  const events = await map.loadHazEvents(state.reg_id);
-
-  if (events.length === 0) {
-    container.innerHTML = `<p class="hint" data-i18n="none_for_region">${esc(t("none_for_region"))}</p>`;
-    return;
-  }
-
-  container.innerHTML = events.map(ev => `
-    <label class="map-layer-option">
-      <input type="checkbox" data-guuid="${esc(ev.guuid)}">
-      <span class="map-layer-swatch" style="background:${esc(ev.color)}"></span>
-      ${esc(ev.fullname || ev.name || ev.guuid)}
-    </label>
-  `).join("");
-
-  container.querySelectorAll("input[type=checkbox]").forEach(cb => {
-    cb.addEventListener("change", (e) => {
-      map.setHazEventVisible(e.target.dataset.guuid, e.target.checked);
-    });
   });
 }
 
@@ -1661,7 +1705,7 @@ function initSetupMenu() {
   // dix built-in tokens: Login stores a JWT or API key (see api.js Auth).
   loginBtn.addEventListener("click", () => {
     panel.hidden = true;
-    Auth.ask(Auth.get() ? "A token is stored in this browser." : "");
+    openAccount(); // users.js: sign in, or the account (and users, for administrators)
   });
 }
 
@@ -1806,7 +1850,7 @@ async function changeRegion(regId) {
   // Independent steps run together: the hazard-events layer list does not hold up the
   // panels, and the new region's geography levels load with the trees.
   map.resetHazEvents();
-  const hazEvents = initHazEventsLayerList();
+  const hazEvents = HazEvents.load();
   const dsmLayers = initDsmLayerList();
 
   // the new region's dasymetric layers before the map is drawn (a layer of the old one would show nothing)
@@ -2019,6 +2063,8 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
   geoTreeControl.updateNodes(geoNodes);
   humanEffectTreeControl.checked = new Set(state.humanEffectIds);
   humanEffectTreeControl.updateNodes(humanEffectNodes);
+  state.humanSum = state.humanEffectIds.length > 1;
+  document.getElementById("humanSumValues").checked = state.humanSum;
   syncDateInputs();
   // Metric radios are rendered per-asset (see refreshAssetList()) - this
   // repopulates the list and reflects state.metric in their checked state.
@@ -2108,9 +2154,55 @@ function markdownToHtml(md) {
 // until the user has settled on one specific value" rule applies here.
 // See mapRefreshToken above - same out-of-order-response problem, same fix.
 let chartsRefreshToken = 0;
-// the By Hazard pie always groups the records by Specific Hazard (HIPS level 3), whatever the HIPS
-// totalization; a record classified only by type or cluster keeps that name (it has no specific hazard)
-const PIE_HAZARD_LEVEL = 3;
+// the By Hazard pie follows the Totalization's Hazards level: by Type (1) or Cluster (2) when one is
+// picked, else by Specific Hazard (3); a record classified only at a coarser level keeps that name
+const pieHazardLevel = () => (state.hazardLevel === 1 || state.hazardLevel === 2 ? state.hazardLevel : 3);
+
+// Cross views (the select left of a chart's title, index.html .chart-cross): By Geography with the
+// hazards (stacked bars), the Time Series with the geography or the hazards (one line each). Damages
+// /analysis/{target}/cross groups them as everything else: the query's filters, the Totalization's
+// geographic level, its hazard level (Specific Hazard with none, as the By Hazard pie) and its
+// temporality; the top CROSS_TOP units or hazards by value, the rest in Other (grey), what is recorded
+// above the geographic level in Not disaggregated (dark grey).
+const CROSS_TOP = 10;
+const crossState = { geography: "", timeseries: "" };
+
+function crossParams(filters, dims) {
+  return {
+    ...filters, dims, top: CROSS_TOP, hazard_level: pieHazardLevel(),
+    ...(state.geoLevel ? { geo_level: state.geoLevel } : {}),
+    ...(dims.includes("time") ? { temporal_bucket: state.temporalBucket || "month" } : {}),
+  };
+}
+
+// The Time Series' cross rows ({bucket, asset_id, asset, value}): series named in the dashboard's
+// language (hazards by the hazard tree's names), largest first, then Other and Not disaggregated.
+// colorOf(asset_id): the series' colour - a unit's By Geography bar, a hazard's By Hazard slice.
+function crossSeries(rows, dim, colorOf) {
+  const name = (r) => (r.asset_id === "_other" ? t("other_group")
+    : r.asset_id === "_nd" ? t("geo_not_disaggregated")
+    : dim === "hazard" ? charts.hazardName(r.asset_id, r.asset) : r.asset || "");
+  const totals = new Map();
+  rows.forEach(r => totals.set(r.asset_id, (totals.get(r.asset_id) || 0) + (Number(r.value) || 0)));
+  const last = (id) => (id === "_nd" ? 2 : id === "_other" ? 1 : 0);
+  const rank = new Map([...totals.keys()].sort((a, b) => last(a) - last(b) || totals.get(b) - totals.get(a)).map((id, i) => [id, i]));
+  const out = rows.map(r => ({ ...r, asset: name(r) })).sort((a, b) => rank.get(a.asset_id) - rank.get(b.asset_id));
+  const colors = { [t("other_group")]: "#999999", [t("geo_not_disaggregated")]: "#5c6670" };
+  out.forEach(r => { const c = colorOf(r.asset_id); if (c && !colors[r.asset]) colors[r.asset] = c; });
+  return { rows: out, colors };
+}
+
+function initCrossControls() {
+  [["geoCrossSelect", "geography"], ["tsCrossSelect", "timeseries"]].forEach(([id, key]) => {
+    const sel = document.getElementById(id);
+    if (!sel) return;
+    sel.addEventListener("change", () => {
+      crossState[key] = sel.value;
+      sel.classList.toggle("active", !!sel.value);
+      refreshCharts();
+    });
+  });
+}
 
 async function refreshCharts() {
   const myToken = ++chartsRefreshToken;
@@ -2127,18 +2219,22 @@ async function refreshCharts() {
     return;
   }
 
-  const [geoDist, byHips, ts] = await Promise.all([
+  const tsDim = crossState.timeseries;
+  const [geoDist, byHips, plainTs, geoCross, tsCross] = await Promise.all([
     def.geographyDistribution(filters),
-    def.byHips(filters, PIE_HAZARD_LEVEL),
-    def.timeseries(filters),
+    def.byHips(filters, pieHazardLevel()),
+    tsDim ? null : def.timeseries(filters),
+    crossState.geography ? Api.cross(state.target, crossParams(filters, "geography,hazard")) : null,
+    tsDim ? Api.cross(state.target, crossParams(filters, `${tsDim},time`)) : null,
   ]);
   if (myToken !== chartsRefreshToken) return;
 
   // The reference (refvar.js), if one is picked, on a second axis: its value
   // at each charted place, and its yearly series.
-  const [refValues, refSeries] = await Promise.all([
+  const [refValues, refSeries, crossRef] = await Promise.all([
     referenceValuesFor(geoDist.map(r => r.geo_id).filter(Boolean)),
     referenceSeries(),
+    geoCross ? referenceValuesFor(geoCross.map(r => r.geo_id).filter(Boolean)) : null,
   ]);
   if (myToken !== chartsRefreshToken) return;
 
@@ -2148,9 +2244,13 @@ async function refreshCharts() {
     values: geoDist.map(r => (r.geo_id ? refValues.values.get(r.geo_id) ?? null : null)),
   };
 
-  charts.renderByGeography(geoDist, valueLabel, def.chartTitlePrefix, geoRef);
+  // the pie first: its slices' colours are the hazards' colours in the cross views
   charts.renderByHazard(byHips, valueLabel);
-  charts.renderTimeseries(ts, valueLabel, refSeries, tsKind);
+  charts.renderByGeography(geoDist, valueLabel, def.chartTitlePrefix, geoRef, geoCross ? { rows: geoCross, ref: crossRef } : null);
+  const geoPalette = charts._palette(geoDist.length);
+  const geoColors = new Map(geoDist.map((r, i) => [r.geo_id, geoPalette[i]]).filter(([id]) => id));
+  const tsx = tsCross ? crossSeries(tsCross, tsDim, (id) => (tsDim === "hazard" ? charts.hazardColors?.get(id) : geoColors.get(id))) : null;
+  charts.renderTimeseries(tsx ? tsx.rows : plainTs, valueLabel, refSeries, tsKind, tsx ? tsx.colors : null);
 }
 
 // ---------------- Results table (4th results card) ----------------
@@ -2486,6 +2586,8 @@ async function resetFilterSelections() {
   state.hipsIds = [];
   state.geoIds = [];
   state.humanEffectIds = [];
+  state.humanSum = false;
+  document.getElementById("humanSumValues").checked = false;
   state.metric = "total";
   state.currency = "usd";
   state.hazardLevel = null;
@@ -2498,6 +2600,7 @@ async function resetFilterSelections() {
   document.getElementById("hazardLevelSelect").value = "";
   document.getElementById("temporalBucketSelect").value = "";
   resetReference();
+  if (typeof HazEvents !== "undefined") HazEvents.reset();
 
   // Reset to the default target directly (not via setTarget(), which
   // is built for transitions - everything it would clear is already
@@ -2557,9 +2660,11 @@ document.getElementById("resetFiltersBtn").addEventListener("click", async () =>
   initInstanceName();
   await initRegionSelector();
   await initDateRangeInputs();
+  initHumanSumValues();
   await Promise.all([initSectorTree(), initHipsTree(), initGeoTree(), initHumanEffectTree(), initTotalizationControls()]);
   initTargetControls();
   initCurrencyControls();
+  initCrossControls();
   initOgcUrlBox();
   initMapControls();
   initAiPrompt();

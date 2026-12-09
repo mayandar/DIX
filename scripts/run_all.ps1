@@ -1,7 +1,7 @@
 # Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
-# Description: Starts the five dix services and the dashboard on Windows,
-# each in its own window (Geography first, since Reference and Damages
-# require it). Dashboard: http://localhost:9000
+# Description: Starts the five dix services and the dashboard on Windows, the Rust
+# binaries of target\release (cargo build --release first), each in its own window
+# (Geography first, since Reference and Damages require it). Dashboard: http://localhost:9000
 # Run from the dix folder:  powershell -ExecutionPolicy Bypass -File scripts\run_all.ps1
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -17,7 +17,9 @@ $services = @(
 )
 
 foreach ($s in $services) {
-    Start-Process -FilePath "uv" -ArgumentList "run", $s.name -WorkingDirectory $root -WindowStyle Normal
+    $exe = Join-Path $root ("target\release\{0}.exe" -f $s.name)
+    if (-not (Test-Path $exe)) { Write-Error "$exe not found: run cargo build --release"; exit 1 }
+    Start-Process -FilePath $exe -WorkingDirectory $root -WindowStyle Normal
     Write-Host ("started {0} on http://localhost:{1}  (docs /docs, MCP /mcp, health /health)" -f $s.name, $s.port)
     if ($s.name -eq "dix-geo") { Start-Sleep -Seconds 3 }
 }

@@ -2,8 +2,9 @@
 // Description: Dashboard host (dix-dash, port 9000). Serves the browser app and forwards /geo, /ref,
 // /dmg, /rpt and /dsm requests to the services (Dasymetric optional: its hexagon layers in the
 // thematic map), so the page, its API calls and the embedded Reference module (/ref/ui) share one
-// origin: no CORS, one token in the browser. Holds no data and checks no token itself; each service
-// enforces its own scopes. Big JSON answers travel gzip-compressed to the browser.
+// origin: no CORS, one token in the browser. The proxied requests are not checked here; each service
+// enforces its own scopes. Big JSON answers travel gzip-compressed to the browser. Also the Users
+// module (/auth, users.rs): sign-in with Google or Microsoft, users and roles, API keys.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -20,6 +21,8 @@ use serde_json::{Map, Value, json};
 use tower_http::compression::CompressionLayer;
 use tower_http::compression::predicate::{NotForContentType, Predicate, SizeAbove};
 use tower_http::services::ServeDir;
+
+mod users;
 
 /// request headers passed on to a service, and response headers passed back
 const FORWARD_REQUEST: &[&str] = &["authorization", "x-api-key", "content-type", "accept", "accept-language"];
@@ -107,8 +110,9 @@ async fn forward(d: &Dash, key: &str, path: &str, method: Method, uri: &Uri, hea
             out_headers.insert(name, value);
         }
     }
-    let bytes = r.bytes().await.unwrap_or_default();
-    let mut resp = Response::new(Body::from(bytes));
+    // streamed as it arrives: a big answer is not held in memory, and a broken one ends as an
+    // aborted response the browser sees as an error (not an empty 200)
+    let mut resp = Response::new(Body::from_stream(r.bytes_stream()));
     *resp.status_mut() = status;
     *resp.headers_mut() = out_headers;
     resp
@@ -146,6 +150,8 @@ fn ui_dir(s: &Settings) -> PathBuf {
 async fn main() -> anyhow::Result<()> {
     let settings = Settings::load();
     dix_common::app::init_logging(&settings, false);
+    // it signs users' tokens: same rule as the services
+    dix_common::app::check_auth(&settings)?;
     let peers: Vec<(&'static str, Option<String>)> = SERVICES
         .iter()
         .map(|(key, var, default)| {
@@ -164,6 +170,8 @@ async fn main() -> anyhow::Result<()> {
         .redirect(reqwest::redirect::Policy::none())
         .build()?;
     let title = settings.get("DIX_TITLE").unwrap_or_else(|| "DIX".into());
+    let db = dix_common::db::Db::connect(&settings, "dix-dash", settings.db_pool_max)?;
+    let users = Arc::new(users::Users::new(&settings, db, http.clone()));
     let dash = Arc::new(Dash { peers, http, instance: settings.install_name(), title });
     let dir = ui_dir(&settings);
     if !dir.join("index.html").exists() {
@@ -180,7 +188,12 @@ async fn main() -> anyhow::Result<()> {
     }
     // big JSON answers (dasymetric hexagons: ~10 MB at H3 6 over Colombia) travel compressed
     let gzip = CompressionLayer::new().gzip(true).quality(tower_http::CompressionLevel::Precise(5)).compress_when(SizeAbove::new(2048).and(NotForContentType::const_new("text/event-stream")));
-    let app = app.with_state(dash).fallback_service(ui).layer(gzip);
+    let app = app
+        .with_state(dash)
+        .merge(users::routes(users))
+        .fallback_service(ui)
+        .layer(gzip)
+        .layer(axum::extract::DefaultBodyLimit::max(dix_common::app::MAX_BODY_BYTES));
     let port = settings.get_or("DASH_PORT", 9000u16);
     dix_common::app::serve(app, &settings.host, port, "Dashboard", "/").await
 }

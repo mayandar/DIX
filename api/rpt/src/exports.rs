@@ -76,6 +76,10 @@ pub fn flatten(kind: &str, data: &Value) -> (Vec<String>, Vec<Value>) {
         });
         return (cols, rows.collect());
     }
+    if kind == "figure" {
+        // the query's one total (Damages /total answers an object, not rows)
+        return (vec!["Value".to_string()], vec![json!([data.get("value").cloned().unwrap_or(Value::Null)])]);
+    }
     let data: Vec<Value> = data.as_array().cloned().unwrap_or_default();
     let item = |r: &Value| -> Value {
         let a = r.get("asset").cloned().unwrap_or(Value::Null);
@@ -105,6 +109,7 @@ pub fn flatten(kind: &str, data: &Value) -> (Vec<String>, Vec<Value>) {
             data.iter().map(|r| with_item(json!(python_str(&g(r, "bucket"))), r)).collect(),
         ),
         "sector" => (vec!["Group", "Item"], data.iter().map(|r| json!([g(r, "sector"), g(r, "asset"), g(r, "value")])).collect()),
+        "figure" => (vec![], vec![]),
         _ => (vec![], vec![]),
     };
     (cols.into_iter().map(str::to_string).chain(["Value".to_string()]).collect(), rows)
@@ -278,6 +283,7 @@ pub async fn import_spec(db: &dix_common::Db, spec: &Value, title: Option<&str>)
         }
     }
     for c in spec["citations"].as_array().into_iter().flatten() {
+        q::check_citation_url(&obj(c)).map_err(Ok)?;
         q::save_citation(db, &q::gen_id("cit_"), &obj(c), Some(&rep_id)).await.map_err(Err)?;
     }
     Ok(q::get_report(db, &rep_id).await.map_err(Err)?.unwrap_or(Value::Null))
@@ -350,6 +356,11 @@ fn now_utc() -> String {
     chrono::Utc::now().format("%Y-%m-%d %H:%M").to_string()
 }
 
+/// A section's text callouts (layout.callouts, written in the dashboard's report editor), not empty.
+fn callouts(s: &Value) -> Vec<String> {
+    s["layout"]["callouts"].as_array().into_iter().flatten().map(|c| python_str(&c["text"])).filter(|t| !t.trim().is_empty() && t != "None").collect()
+}
+
 pub fn to_markdown(rep: &Value) -> String {
     let mut out = vec![format!("# {}", python_str(&rep["title"])), String::new(), format!("*{}* · {} · generated {} UTC", python_str(&rep["author"]), s_or(&rep["status"], ""), now_utc()), String::new()];
     if crate::truthy(&rep["summary"]) {
@@ -359,6 +370,9 @@ pub fn to_markdown(rep: &Value) -> String {
         out.extend([format!("## {}", s_or(&s["subtitle"], "Section")), String::new()]);
         if crate::truthy(&s["observation"]) {
             out.extend([python_str(&s["observation"]), String::new()]);
+        }
+        for text in callouts(s) {
+            out.extend([text.lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"), String::new()]);
         }
         for x in s["queries"].as_array().into_iter().flatten() {
             let qv = if x["query"].is_object() { x["query"].clone() } else { json!({}) };
@@ -375,6 +389,10 @@ pub fn to_markdown(rep: &Value) -> String {
                 let rows = d["rows"].as_array().cloned().unwrap_or_default();
                 if rows.is_empty() {
                     out.extend(["No data.".to_string(), String::new()]);
+                    continue;
+                }
+                if python_str(&d["kind"]) == "figure" {
+                    out.extend([format!("**{}**", num(&rows[0][0])), String::new()]);
                     continue;
                 }
                 let cols: Vec<String> = d["columns"].as_array().into_iter().flatten().map(python_str).collect();
@@ -398,7 +416,7 @@ pub fn to_markdown(rep: &Value) -> String {
     let cites = sources(rep);
     if !cites.is_empty() {
         out.extend(["## Sources".to_string(), String::new()]);
-        out.extend(cites.iter().map(|c| format!("- {}{}", python_str(&c["citation"]), if crate::truthy(&c["url"]) { format!(" <{}>", python_str(&c["url"])) } else { String::new() })));
+        out.extend(cites.iter().map(|c| format!("- {}{}", python_str(&c["citation"]), if q::is_web_url(&python_str(&c["url"])) { format!(" <{}>", python_str(&c["url"])) } else { String::new() })));
     }
     out.join("\n") + "\n"
 }
@@ -478,6 +496,9 @@ pub fn to_html(rep: &Value) -> String {
         if crate::truthy(&s["observation"]) {
             body.push(format!("<p class=\"obs\">{}</p>", esc(&python_str(&s["observation"]))));
         }
+        for text in callouts(s) {
+            body.push(format!("<blockquote class=\"callout\">{}</blockquote>", esc(&text)));
+        }
         for x in s["queries"].as_array().into_iter().flatten() {
             let qv = if x["query"].is_object() { x["query"].clone() } else { json!({}) };
             for r in x["results"].as_array().into_iter().flatten() {
@@ -496,6 +517,10 @@ pub fn to_html(rep: &Value) -> String {
                     continue;
                 }
                 let kind = python_str(&d["kind"]);
+                if kind == "figure" {
+                    body.push(format!("<p class=\"figure\">{}</p>", num(&rows[0][0])));
+                    continue;
+                }
                 let base = kind.strip_prefix("scenario_").unwrap_or(&kind);
                 if base == "distribution" || base == "hazard" {
                     body.push(bars(&rows));
@@ -525,7 +550,7 @@ pub fn to_html(rep: &Value) -> String {
             "<h2>Sources</h2><ul>{}</ul>",
             cites
                 .iter()
-                .map(|c| format!("<li>{}{}</li>", esc(&python_str(&c["citation"])), if crate::truthy(&c["url"]) { format!(" <a href=\"{0}\">{0}</a>", esc(&python_str(&c["url"]))) } else { String::new() }))
+                .map(|c| format!("<li>{}{}</li>", esc(&python_str(&c["citation"])), if q::is_web_url(&python_str(&c["url"])) { format!(" <a href=\"{0}\">{0}</a>", esc(&python_str(&c["url"]))) } else { String::new() }))
                 .collect::<String>()
         ));
     }

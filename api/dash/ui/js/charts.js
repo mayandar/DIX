@@ -67,10 +67,15 @@ class ChartsPanel {
    */
   // reference (optional): {label, values: [one per row, null for none]} -
   // the dashboard's second variable, drawn as points on a right-hand axis.
-  renderByGeography(rows, metricLabel, titlePrefix = null, reference = null) {
+  // cross (optional): {rows, ref} - the geography x hazard cross (Damages /cross): stacked bars,
+  // one segment per hazard in every unit (_renderGeoCross); rows stay the plain distribution, which
+  // the spatial analysis reads.
+  renderByGeography(rows, metricLabel, titlePrefix = null, reference = null, cross = null) {
     // kept so the spatial analysis (spatial.js) can take the canvas and give it back
-    this.geoInput = [rows, metricLabel, titlePrefix, reference];
+    this.geoInput = [rows, metricLabel, titlePrefix, reference, cross];
+    this._hideTitleLeft("geoCrossSelect");
     if (typeof SpAnalysis !== "undefined" && SpAnalysis.drawChart(this, metricLabel)) return;
+    if (cross) return this._renderGeoCross(cross, metricLabel, titlePrefix);
     // with a geographic level, the last bar holds what is recorded at a coarser level (not_disaggregated:
     // the country, a department when municipalities are asked): darker than "Other", never ranked
     const labels = rows.map(r => r.not_disaggregated ? t("geo_not_disaggregated") : r.label);
@@ -107,8 +112,71 @@ class ChartsPanel {
           ...(reference ? { y1: this._referenceAxis(reference.label) } : {}),
         },
       },
-      plugins: [{ id: "spaIcon", afterRender: (chart) => this._placeTitleIcon(chart, "spaOpenBtn") }],
+      plugins: [{ id: "spaIcon", afterRender: (chart) => { this._placeTitleIcon(chart, "spaOpenBtn"); this._placeTitleLeft(chart, "geoCrossSelect"); } }],
     });
+  }
+
+  // By Geography crossed with the hazards: one bar per unit (largest first, then Other and Not
+  // disaggregated), stacked by hazard (largest first, Other last, grey); the reference as points.
+  _renderGeoCross(cross, metricLabel, titlePrefix) {
+    const unitKey = (r) => (r.not_disaggregated ? "_nd" : r.geo_other ? "_other" : r.geo_id || "");
+    const hazKey = (r) => (r.hips_other ? "_other" : r.hips_id || "");
+    const units = new Map(), hazards = new Map(), cell = new Map();
+    cross.rows.forEach(r => {
+      const u = unitKey(r), h = hazKey(r), v = Number(r.value) || 0;
+      const un = units.get(u) || { key: u, geo_id: r.geo_id, total: 0,
+        label: u === "_nd" ? t("geo_not_disaggregated") : u === "_other" ? t("other_group") : r.geo_name || "" };
+      un.total += v; units.set(u, un);
+      const hz = hazards.get(h) || { key: h, total: 0, path: r.hips_name || "",
+        name: h === "_other" ? t("other_group") : this.hazardName(r.hips_id, r.hips_name) };
+      hz.total += v; hazards.set(h, hz);
+      cell.set(`${u}\u0000${h}`, (cell.get(`${u}\u0000${h}`) || 0) + v);
+    });
+    const last = (k) => (k === "_nd" ? 2 : k === "_other" ? 1 : 0);
+    const order = (a, b) => last(a.key) - last(b.key) || b.total - a.total;
+    const U = [...units.values()].sort(order), H = [...hazards.values()].sort(order);
+    const palette = this._palette(H.length);
+    const datasets = H.map((h, i) => ({
+      label: h.name, hipsPath: h.path, stack: "hazards", yAxisID: "y",
+      backgroundColor: h.key === "_other" ? "#999999" : (this.hazardColors && this.hazardColors.get(h.key)) || palette[i],
+      data: U.map(u => cell.get(`${u.key}\u0000${h.key}`) ?? null),
+    }));
+    const ref = cross.ref;
+    if (ref) datasets.push(this._referenceDataset(ref.label, U.map(u => (u.geo_id ? ref.values.get(u.geo_id) ?? null : null)), false));
+    this._makeOrUpdate("chartBySector", {
+      type: "bar",
+      data: { labels: U.map(u => u.label), datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: true, position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } },
+          title: { display: true, text: `${titlePrefix || t("chart_by_geography")} - ${metricLabel}` },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.hipsPath || c.dataset.label}: ${Number(c.raw).toLocaleString()}` } },
+        },
+        scales: {
+          x: { stacked: true, ticks: { autoSkip: false, maxRotation: 60, minRotation: 0, font: { size: 9 } } },
+          y: { stacked: true, beginAtZero: true },
+          ...(ref ? { y1: this._referenceAxis(ref.label) } : {}),
+        },
+      },
+      plugins: [{ id: "spaIcon", afterRender: (chart) => { this._placeTitleIcon(chart, "spaOpenBtn"); this._placeTitleLeft(chart, "geoCrossSelect"); } }],
+    });
+  }
+
+  // A hazard's own name as in the query panel's hazard tree (a name may hold a "/" itself: "Power
+  // Outage/ or Blackout"), else the last part of its HIPS path.
+  hazardName(id, path) {
+    const tree = typeof hipsTreeControl !== "undefined" && hipsTreeControl ? hipsTreeControl.nodes : [];
+    const find = (nodes) => {
+      for (const n of nodes || []) {
+        if (n.id === id) return n.label;
+        const found = find(n.children);
+        if (found) return found;
+      }
+      return null;
+    };
+    return (id && find(tree)) || (typeof shortHipsName === "function" ? shortHipsName(path || "") : path) || path || "";
   }
 
   // Draw By Geography again from its last input (the spatial analysis changed or closed).
@@ -130,21 +198,13 @@ class ChartsPanel {
       s.value += r.value || 0;
       agg.set(key, s);
     });
-    const tree = typeof hipsTreeControl !== "undefined" && hipsTreeControl ? hipsTreeControl.nodes : [];
-    const treeLabel = (nodes, id) => {
-      for (const n of nodes || []) {
-        if (n.id === id) return n.label;
-        const found = treeLabel(n.children, id);
-        if (found) return found;
-      }
-      return null;
-    };
-    const ownName = (s) => (s.id && treeLabel(tree, s.id))
-      || (typeof shortHipsName === "function" ? shortHipsName(s.path) : s.path) || s.path;
+    const ownName = (s) => this.hazardName(s.id, s.path);
     const slices = [...agg.values()].map(s => ({ ...s, name: ownName(s) })).sort((a, b) => b.value - a.value);
     const labels = slices.map(s => s.name);
     const data = slices.map(s => s.value);
     const palette = this._palette(labels.length);
+    // each hazard keeps its slice's colour in the cross views (stacked bars, Time Series by hazard)
+    this.hazardColors = new Map(slices.map((s, i) => [s.id, palette[i]]));
 
     this._makeOrUpdate("chartByHazard", {
       type: "pie",
@@ -176,10 +236,11 @@ class ChartsPanel {
   // transforms, trend, forecasts...) when it is loaded; the input is kept so the
   // analysis window can redraw without querying again (rerenderTimeseries).
   // kind: the period kind the rows were queried with (default: the current Temporality)
-  renderTimeseries(rows, metricLabel, reference = null, kind = null) {
+  // colors (optional): {series label: colour} - the cross view's Other and Not disaggregated
+  renderTimeseries(rows, metricLabel, reference = null, kind = null, colors = null) {
     const tsa = typeof TsAnalysis !== "undefined" ? TsAnalysis : null;
     kind = kind || (tsa ? tsa.kind() : null);
-    this.tsInput = { rows, metricLabel, reference, kind };
+    this.tsInput = { rows, metricLabel, reference, kind, colors };
     const buckets = [...new Set(rows.map(r => r.bucket))].sort();
     const assets = [...new Set(rows.map(r => r.asset))];
     const byKey = new Map(rows.map(r => [`${r.bucket}\u0000${r.asset}`, r.value]));
@@ -191,7 +252,7 @@ class ChartsPanel {
     if (tsa && buckets.length) view = tsa.apply({ buckets, series: view.series, kind, reference });
     else if (tsa) tsa.last = null;
     const labels = view.labels;
-    const palette = this._palette(view.series.length);
+    const palette = this._palette(view.series.length).map((c, i) => (colors && colors[view.series[i].label]) || c);
 
     // the View step's chart type: lines, filled areas, bars side by side or stacked
     const type = view.chartType || "line", bars = type === "bar" || type === "stacked";
@@ -255,7 +316,7 @@ class ChartsPanel {
           ...(refSeries.length ? { y1: this._referenceAxis(refSeries.length === 1 ? refSeries[0].axisLabel : reference.axisLabel) } : {}),
         },
       },
-      plugins: [{ id: "tsaIcon", afterRender: (chart) => this._placeTitleIcon(chart, "tsaOpenBtn") }],
+      plugins: [{ id: "tsaIcon", afterRender: (chart) => { this._placeTitleIcon(chart, "tsaOpenBtn"); this._placeTitleLeft(chart, "tsCrossSelect"); } }],
     });
     const ts = this.charts.chartTimeseries;
     if (keep && typeof ts.zoomScale === "function") ts.zoomScale("x", keep, "none");
@@ -272,7 +333,7 @@ class ChartsPanel {
 
   // Draw the Time Series again from its last input (the analysis options changed).
   rerenderTimeseries() {
-    if (this.tsInput) this.renderTimeseries(this.tsInput.rows, this.tsInput.metricLabel, this.tsInput.reference, this.tsInput.kind);
+    if (this.tsInput) this.renderTimeseries(this.tsInput.rows, this.tsInput.metricLabel, this.tsInput.reference, this.tsInput.kind, this.tsInput.colors);
   }
 
   // The analysis' extra lines. Patterns: trend, seasonal fit and rolling mean (dotted),
@@ -321,6 +382,23 @@ class ChartsPanel {
     btn.style.left = `${Math.round(x)}px`;
     btn.style.top = `${Math.round(y - btn.offsetHeight / 2)}px`;
     btn.hidden = false;
+  }
+
+  // Put a control (absolutely positioned in the chart's card) at the start of the title's row, on the
+  // left: the title itself stays centred.
+  _placeTitleLeft(chart, elId) {
+    const el = document.getElementById(elId);
+    const tb = chart.titleBlock;
+    if (!el || !tb || !tb.options.display) return;
+    const canvas = chart.canvas;
+    el.hidden = false;
+    el.style.left = `${Math.round(canvas.offsetLeft + 4)}px`;
+    el.style.top = `${Math.round(canvas.offsetTop + tb.top + tb.height / 2 - el.offsetHeight / 2)}px`;
+  }
+
+  _hideTitleLeft(elId) {
+    const el = document.getElementById(elId);
+    if (el) el.hidden = true;
   }
 
   // Chart.js sizes each canvas's internal pixel buffer from its parent's

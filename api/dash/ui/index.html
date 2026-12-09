@@ -62,6 +62,10 @@
     </div>
 
     <div class="filter-block filter-block--scroll" id="humanEffectBlock" hidden>
+      <!-- One effect at a time; "Sum values" lets several be checked, added into one value (app.js
+           humanEffectConflicts, Damages ?combine=true) -->
+      <label class="target-option human-sum" data-i18n-title="human_sum_t"
+             title="Check several effects and add their values together"><input type="checkbox" id="humanSumValues"> <span data-i18n="human_sum">Sum values</span></label>
       <div id="humanEffectTree" class="tree"></div>
     </div>
 
@@ -250,6 +254,37 @@
            menu and the gear). It is drawn on a second axis of the By Geography and Time Series charts; on
            the map, for a reference with values below the country level, it can be drawn as circles over
            the target's choropleth (multivariate); otherwise the map shows the target only. -->
+      <!-- Hazardous events (hazevents.js): the region's event footprints; the selected ones are drawn on the map
+           and set the query's places (the units they touch) and period (first start to last end). -->
+      <div class="setup-menu-dropdown ref-menu haz-menu" id="hazMenu">
+        <button type="button" id="hazMenuBtn" class="theme-toggle-btn ref-menu-btn" aria-haspopup="dialog" aria-expanded="false"
+                aria-controls="hazMenuPanel" aria-label="Hazardous events" title="Hazardous events">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M12 3.5 2.8 19.5h18.4z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/><path d="M12 9.5v4.8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="16.9" r="1.15" fill="currentColor"/></svg>
+          <span class="ref-menu-dot" hidden></span>
+        </button>
+        <div id="hazMenuPanel" class="reports-dropdown-panel setup-menu-panel ref-menu-panel haz-menu-panel" hidden>
+          <div class="ref-menu-title" data-i18n="map_haz_events">Hazardous Events</div>
+          <p class="ref-hint" data-i18n="haz_ev_hint">Selected events are drawn on the map and set the query: the units their footprints touch at the totalization's Geographic level and the period from the first start to the last end, plus the months after it chosen below.</p>
+          <input type="search" id="hazEvSearch" class="ref-menu-select" data-i18n-placeholder="haz_ev_search" placeholder="Search events">
+          <div id="hazEventsList" class="map-layers-list haz-ev-list">
+            <p class="hint" data-i18n="loading">Loading…</p>
+          </div>
+          <div class="haz-ev-after">
+            <label for="hazEvAfterSelect" data-i18n="haz_ev_after">Period after the event</label>
+            <select id="hazEvAfterSelect" class="lang-select">
+              <option value="0" data-i18n="haz_ev_after_0">None</option>
+              <option value="1" data-i18n="haz_ev_after_1">1 month</option>
+              <option value="3" data-i18n="haz_ev_after_3" selected>3 months</option>
+              <option value="6" data-i18n="haz_ev_after_6">6 months</option>
+              <option value="12" data-i18n="haz_ev_after_12">12 months</option>
+            </select>
+          </div>
+          <div class="haz-ev-foot">
+            <span id="hazEvStatus" class="ref-hint"></span>
+            <button type="button" id="hazEvClearBtn" class="btn-secondary" data-i18n="haz_ev_clear" disabled>Clear</button>
+          </div>
+        </div>
+      </div>
       <div class="setup-menu-dropdown ref-menu" id="refMenu">
         <button type="button" id="refMenuBtn" class="theme-toggle-btn ref-menu-btn" aria-haspopup="dialog" aria-expanded="false"
                 aria-controls="refMenuPanel" aria-label="Reference" title="Reference">
@@ -335,7 +370,8 @@
         <!-- Spatial concentration (Dasymetric service, app.js initDsmLayerList()): the map's values spread
              over H3 hexagons in proportion to a classification instead of filling the admin units, drawn
              as the hexagons themselves (dasymetric) or as a heatmap of them; "Distribute by" lists the
-             layers grouped by classification, the picked one's source, data date and publication below -->
+             layers grouped by classification, the picked one's source, data date and publication below.
+             Without the Dasymetric service only "Admin units" is offered (setConcOptions) -->
         <div class="map-control-field" id="mapConcField">
           <label for="mapConcSelect" data-i18n="map_conc" data-i18n-title="map_conc_t"
                  title="Show where the values concentrate inside the admin units">Spatial concentration</label>
@@ -381,18 +417,6 @@
           <label for="mapTransparencyInput" data-i18n="map_transparency">Transparency</label>
           <input type="range" id="mapTransparencyInput" min="0" max="90" step="5" value="0">
           <span id="mapTransparencyValue" class="map-range-value">0%</span>
-        </div>
-      </div>
-    </div>
-    <div id="mapLayersBox" class="map-layers-box">
-      <div class="map-box-header">
-        <span class="map-box-title" data-i18n="map_layers">Layers</span>
-        <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide">&#9662;</button>
-      </div>
-      <div class="map-box-body">
-        <div class="map-layers-section-title" data-i18n="map_haz_events">Hazardous Events</div>
-        <div id="hazEventsList" class="map-layers-list">
-          <p class="hint" data-i18n="loading">Loading…</p>
         </div>
       </div>
     </div>
@@ -478,8 +502,15 @@
          column, where the graph's own tools have room; pressed again, the others return. -->
     <!-- The icon right of the chart title (placed by charts.js) opens the spatial
          analysis window (#spaPanel, spatial.js); so does the map's own button. -->
+    <!-- The select left of a chart title (placed by charts.js _placeTitleLeft) crosses the chart with
+         another dimension (app.js CROSS_OPTIONS, Damages /analysis/{target}/cross): By Geography with
+         the hazards (stacked bars), the Time Series with the geography or the hazards (one line each). -->
     <div class="chart-card sp-card" data-focus="geography">
       <canvas id="chartBySector"></canvas>
+      <select id="geoCrossSelect" class="chart-cross" hidden data-i18n-title="cross_title" title="Cross with another dimension" aria-label="Cross with another dimension">
+        <option value="" data-i18n="cross_none">Total</option>
+        <option value="hazard" data-i18n="cross_hazard">&times; Hazards</option>
+      </select>
       <button type="button" id="spaOpenBtn" class="tsa-open-btn" data-i18n-title="spa_open" title="Spatial analysis" hidden>
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 7l11-2M6 7l6 11M17 5l-5 13" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="6" cy="7" r="2.6" fill="currentColor"/><circle cx="17" cy="5" r="2.6" fill="currentColor"/><circle cx="12" cy="18" r="2.6" fill="currentColor"/></svg>
       </button>
@@ -497,6 +528,11 @@
          Series analysis window (#tsaPanel, tsanalysis.js). -->
     <div class="chart-card ts-card" data-focus="timeseries">
       <canvas id="chartTimeseries"></canvas>
+      <select id="tsCrossSelect" class="chart-cross" hidden data-i18n-title="cross_title" title="Cross with another dimension" aria-label="Cross with another dimension">
+        <option value="" data-i18n="cross_none">Total</option>
+        <option value="geography" data-i18n="cross_geography">&times; Geography</option>
+        <option value="hazard" data-i18n="cross_hazard">&times; Hazards</option>
+      </select>
       <!-- Zoom of the time axis (charts.js): the wheel or a pinch zooms, dragging pans. -->
       <div class="ts-zoom" role="group" data-i18n-title="ts_zoom_hint" title="Wheel or pinch to zoom, drag to pan">
         <button type="button" data-zoom="in" data-i18n-title="ts_zoom_in" title="Zoom in">+</button>
@@ -541,8 +577,8 @@
      relocates them back to #dashboardLayout on exit. A 2-row grid, same
      pattern as #dashboardLayout: #reportsTopBar spans row 1 across every
      column; row 2 is analysis brief (query description + map + graphs,
-     reduced) | report design (editable tree) | preliminary report
-     preview (rendered, export/share). -->
+     reduced) | the report document, edited in place | the inspector
+     (the selected block's form, else the report's outline). -->
 <div class="layout reports-layout" id="reportsLayout" hidden>
 
   <!-- ===== TOP: back-to-query + New/Open Report, References, Functions ===== -->
@@ -570,16 +606,24 @@
     <div class="reports-query-brief" id="reportsQueryBrief"></div>
   </aside>
 
-  <!-- ===== CENTER: REPORT DESIGN - viewer (report tree, editable in place) ===== -->
+  <!-- ===== RIGHT: INSPECTOR - the selected block's form, else the outline (reports.js) ===== -->
   <aside class="charts-panel report-viewer" id="reportViewer">
     <p class="hint">Choose "New Report" or "Open Report" to begin, or manage References/Functions directly.</p>
   </aside>
 
-  <!-- ===== RIGHT: PRELIMINARY REPORT PREVIEW (rendered maps/charts, export/share) ===== -->
+  <!-- ===== CENTER: THE REPORT - the document, edited in place (export/share) ===== -->
   <aside class="charts-panel report-preview" id="reportPreview">
     <div class="rp-header">
-      <h3 class="rp-header-title" id="reportPreviewTitle" hidden>Preliminary Report</h3>
+      <h3 class="rp-header-title" id="reportPreviewTitle" hidden>Report</h3>
+      <div class="rp-type-switch" id="reportTypeSwitch" hidden title="How the report is presented">
+        <button type="button" data-type="plain">Document</button>
+        <button type="button" data-type="infographic">Infographic</button>
+        <button type="button" data-type="json">JSON</button>
+      </div>
+      <span class="rp-save-status" id="reportSaveStatus" hidden></span>
       <div class="rp-header-actions">
+        <button type="button" id="reportAddViewBtn" class="rv-add-btn rp-primary" disabled title="Add the dashboard's current view to the report">+ Current view</button>
+        <button type="button" id="reportReadBtn" class="rv-add-btn" disabled title="See the report as its readers will">Preview</button>
         <button type="button" id="reportShareBtn" class="rv-add-btn" disabled>Share</button>
         <button type="button" id="reportExportBtn" class="rv-add-btn" disabled>Export</button>
       </div>
@@ -593,9 +637,14 @@
 
 <dialog id="tokenDialog" class="token-dialog">
   <form method="dialog" class="rv-form">
-    <strong>Access token</strong>
+    <strong data-i18n="signin_title">Sign in</strong>
     <p id="tokenDialogMessage" class="hint"></p>
-    <p class="hint">Paste a JWT or API key issued with <code>dix-token</code>. It is kept in this browser
+    <!-- Google / Microsoft, when dix-dash has their client ids (users.js) -->
+    <div id="signInProviders" class="signin-providers" hidden>
+      <a href="/auth/login/google" class="btn-primary" data-provider="google" hidden data-i18n="signin_google">Sign in with Google</a>
+      <a href="/auth/login/microsoft" class="btn-primary" data-provider="microsoft" hidden data-i18n="signin_microsoft">Sign in with Microsoft</a>
+    </div>
+    <p class="hint" data-i18n="token_hint">Or paste a JWT or API key issued with dix-token. It is kept in this browser
       only and shared with the embedded Reference module.</p>
     <input id="tokenInput" autocomplete="off" spellcheck="false">
     <div class="rv-form-actions">
@@ -604,6 +653,41 @@
       <button value="cancel" class="rv-cancel">Cancel</button>
     </div>
   </form>
+</dialog>
+
+<!-- Settings > Login once signed in (users.js): who is signed in, sign out; administrators also
+     enable / disable users, set their role, and manage the API keys of MCP clients (dix-dash /auth). -->
+<dialog id="usersDialog" class="users-dialog">
+  <div class="rv-form">
+    <div class="account-row">
+      <span id="accountLine"></span>
+      <button type="button" class="btn-secondary" id="accountSignInBtn" data-i18n="signin_title" hidden>Sign in</button>
+      <button type="button" class="btn-secondary" id="accountSignOutBtn" data-i18n="sign_out" hidden>Sign out</button>
+    </div>
+    <div id="usersAdmin" hidden>
+    <strong data-i18n="users_title">Users</strong>
+    <p class="hint" data-i18n="users_hint">New accounts wait here until enabled. Administrators manage users and API keys; analysts manage reports, functions and references.</p>
+    <p id="usersMessage" class="hint" hidden></p>
+    <table class="users-table">
+      <thead><tr><th data-i18n="users_col_user">User</th><th data-i18n="users_col_provider">Account</th><th data-i18n="users_col_role">Role</th><th data-i18n="users_col_enabled">Enabled</th><th data-i18n="users_col_last">Last sign-in</th></tr></thead>
+      <tbody id="usersBody"></tbody>
+    </table>
+    <strong data-i18n="keys_title">API keys (MCP clients)</strong>
+    <table class="users-table">
+      <thead><tr><th data-i18n="keys_col_name">Name</th><th data-i18n="keys_col_scopes">Scopes</th><th data-i18n="keys_col_expires">Expires</th><th data-i18n="keys_col_used">Last used</th><th></th></tr></thead>
+      <tbody id="keysBody"></tbody>
+    </table>
+    <form id="keyForm" class="key-form">
+      <input id="keyName" required data-i18n-placeholder="keys_name_ph" placeholder="Name (who uses it)">
+      <input id="keyScopes" value="*:read" title="dmg:read, rpt:write, *:read, *">
+      <label><span data-i18n="keys_days">Days</span> <input id="keyDays" type="number" min="0" value="90" title="0: no expiry"></label>
+      <button class="btn-primary" data-i18n="keys_create">Create key</button>
+    </form>
+    <p id="keyCreated" class="hint" hidden><span data-i18n="keys_copy">Copy the key now, it is not shown again:</span>
+      <input id="keyCreatedValue" readonly></p>
+    </div>
+    <div class="rv-form-actions"><button type="button" class="rv-cancel" id="usersCloseBtn" data-i18n="close">Close</button></div>
+  </div>
 </dialog>
 
 <!-- Time Series analysis: a floating, draggable window (tsanalysis.js) in three
@@ -974,6 +1058,7 @@
 
 <script src="js/i18n.js"></script>
 <script src="js/api.js"></script>
+<script src="js/users.js"></script>
 <script src="js/tree.js"></script>
 <script src="js/map.js"></script>
 <script src="js/charts.js"></script>
@@ -984,6 +1069,10 @@
 <script src="js/refvar.js"></script>
 <script src="js/app.js"></script>
 <script src="js/geopick.js"></script>
+<script src="js/hazevents.js"></script>
+<script src="js/reports-data.js"></script>
+<script src="js/reports-document.js"></script>
+<script src="js/reports-functions.js"></script>
 <script src="js/reports.js"></script>
 <script src="js/tutorial.js"></script>
 </body>

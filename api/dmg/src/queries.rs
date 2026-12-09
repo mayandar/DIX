@@ -633,8 +633,8 @@ pub async fn summary(db: &Db, cat: &str, reg_id: &str, group_by: &str, f: &Recor
 
 /// Refresh Damages materialized views (record_impacts, record_dsi) and planner statistics.
 pub async fn refresh_views(db: &Db) -> DbResult<Vec<&'static str>> {
-    db.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY dmg.record_impacts", &[]).await?;
-    db.execute("REFRESH MATERIALIZED VIEW CONCURRENTLY dmg.record_dsi", &[]).await?;
+    db.execute_unlimited("REFRESH MATERIALIZED VIEW CONCURRENTLY dmg.record_impacts", &[]).await?;
+    db.execute_unlimited("REFRESH MATERIALIZED VIEW CONCURRENTLY dmg.record_dsi", &[]).await?;
     for t in ["dmg.records", "dmg.damages", "dmg.human", "dmg.georecord", "dmg.groupsrecord"] {
         db.execute(&format!("ANALYZE {t}"), &[]).await?;
     }

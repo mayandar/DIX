@@ -264,6 +264,7 @@ fn analysis_query(c: &Core, qs: &mut Q) -> AnalysisQuery {
         asset_ids: csv(qs.opt_str("asset_ids")),
         humaneff_ids: csv(qs.opt_str("humaneff_ids")),
         agg: Some(qs.choice("agg", "sum", analysis::AGGS)),
+        combine: qs.opt_bool("combine").unwrap_or(false),
     };
     let metric = qs.choice("metric", "total", analysis::DAMAGE_METRICS);
     let currency = qs.choice("currency", "usd", &["usd", "lcu"]);
@@ -346,6 +347,22 @@ async fn table(State(c): S, Path(target): Path<String>, mut qs: Q) -> ApiResult<
     let k = cat(&c);
     let a = An::new(&c.db, &k).await.map_err(an_err)?;
     let v = a.table(&target, &aq.reg_id, &aq.filters, hl, gl, bucket.as_deref(), limit, offset, &order, &aq.metric, &aq.currency).await;
+    finish(&c, v, aq.lang.as_deref()).await
+}
+
+/// Two dimensions crossed (geography x time, hazard x time, geography x hazard): see An::cross.
+async fn cross(State(c): S, Path(target): Path<String>, mut qs: Q) -> ApiResult<Response> {
+    check_target(&target, &mut qs);
+    let aq = analysis_query(&c, &mut qs);
+    let dims = csv(qs.opt_str("dims")).unwrap_or_default();
+    let hl = qs.opt_int_in("hazard_level", Some(1), Some(3));
+    let bucket = qs.choice("temporal_bucket", "month", BUCKETS);
+    let top = qs.int("top", 10, Some(1), Some(50));
+    qs.finish()?;
+    let gl = geo_level(&qs)?;
+    let k = cat(&c);
+    let a = An::new(&c.db, &k).await.map_err(an_err)?;
+    let v = a.cross(&target, &aq.reg_id, &aq.filters, &dims, hl, gl, &bucket, top as usize, &aq.metric, &aq.currency).await.map(|r| json!(r));
     finish(&c, v, aq.lang.as_deref()).await
 }
 
@@ -584,6 +601,7 @@ fn api(core: Arc<Core>) -> Router {
         .route(&a("timeseries"), get(timeseries))
         .route(&a("table"), get(table))
         .route(&a("geography-distribution"), get(geography_distribution))
+        .route(&a("cross"), get(cross))
         .route(&a("date-range"), get(date_range))
         .route(&a("total"), get(total))
         .route(&a("availability"), get(availability))
@@ -818,6 +836,7 @@ impl Tools for DmgTools {
                         asset_ids: a.str_list("asset_ids"),
                         humaneff_ids: a.str_list("humaneff_ids"),
                         agg: None,
+                        combine: false,
                     };
                     let an = An::new(db, &cat).await.map_err(|x| x.message())?;
                     an.table(

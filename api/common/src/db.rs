@@ -501,13 +501,32 @@ impl Db {
     pub fn connect(settings: &Settings, app_name: &str, max_size: usize) -> anyhow::Result<Db> {
         let mut cfg = settings.pg_config()?;
         cfg.application_name(app_name);
+        // a query running longer is cancelled (DB_STATEMENT_TIMEOUT seconds, 0 = no limit): a few stuck
+        // queries must not hold every connection; maintenance that needs longer lifts it (`unlimited`)
+        let timeout = settings.get_or("DB_STATEMENT_TIMEOUT", 300u64);
+        cfg.options(&format!("-c statement_timeout={}", timeout * 1000));
         let mgr = Manager::from_config(cfg, NoTls, ManagerConfig { recycling_method: RecyclingMethod::Fast });
-        let pool = Pool::builder(mgr).max_size(max_size.max(1)).build()?;
+        // a request waits at most 30 s for a free connection, then fails instead of hanging
+        let pool = Pool::builder(mgr)
+            .max_size(max_size.max(1))
+            .runtime(deadpool_postgres::Runtime::Tokio1)
+            .wait_timeout(Some(std::time::Duration::from_secs(30)))
+            .build()?;
         Ok(Db { pool })
     }
 
     pub async fn client(&self) -> DbResult<deadpool_postgres::Client> {
         Ok(self.pool.get().await?)
+    }
+
+    /// One statement without the statement timeout (long maintenance, e.g. a materialized view refresh).
+    pub async fn execute_unlimited(&self, sql: &str, params: &[P]) -> DbResult<u64> {
+        let client = self.client().await?;
+        client.batch_execute("SET statement_timeout = 0").await?;
+        let out = execute_on(&client, sql, params).await;
+        // the connection goes back to the pool: give it its limit again
+        client.batch_execute("RESET statement_timeout").await?;
+        out
     }
 
     pub async fn all(&self, sql: &str, params: &[P]) -> DbResult<Vec<Row>> {

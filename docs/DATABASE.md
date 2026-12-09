@@ -524,7 +524,7 @@ Candidate links found by hazard, date window and footprint, then reviewed.
 
 One row per record (unique index on `record_id`). Refresh with
 `REFRESH MATERIALIZED VIEW CONCURRENTLY` after imports (`POST /dmg/v1/admin/refresh-views`, or the
-ETL). Same formulas as `analysis.HEADLINE_HUMAN_SQL`.
+ETL). Same formulas as the human headline in `api/dmg/src/analysis.rs`.
 
 Rules: standard human effects only (no Sendai disaggregations, no `<REG>=` fields); deaths, missing
 and injured are at least the sum of their breakdowns; b4 + b5 count only for what exceeds victims,

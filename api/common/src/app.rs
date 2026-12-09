@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::DefaultBodyLimit;
 use axum::http::{HeaderName, HeaderValue, header};
 use axum::response::{Html, IntoResponse, Redirect, Response};
 use axum::routing::get;
@@ -198,7 +199,11 @@ pub fn build(parts: AppParts) -> Router {
         })
         .layer(axum::middleware::from_fn_with_state(auth, auth::middleware))
         .layer(cors)
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
 }
+
+/// Largest request body (record and reference imports: xlsx, csv); nginx allows the same.
+pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
 
 /// Static files as Starlette's StaticFiles serves them: text types with their charset, a missing
 /// file as a JSON 404.
@@ -225,23 +230,42 @@ pub fn init_logging(settings: &Settings, stdio: bool) {
     let _ = stdio;
 }
 
-fn warn_auth(s: &Settings) {
-    if matches!(s.auth_mode, AuthMode::On | AuthMode::Public) && (s.jwt_secret.len() < 32 || s.jwt_secret.starts_with("change-me")) {
-        tracing::warn!("AUTH_MODE={} with a weak JWT_SECRET - set a random secret of 32+ characters in .env", s.auth_mode.as_str());
+/// With tokens checked (AUTH_MODE on or public) a weak JWT_SECRET would let anyone sign a write
+/// token, so the service does not start; AUTH_MODE=off (development) only warns.
+pub fn check_auth(s: &Settings) -> anyhow::Result<()> {
+    if matches!(s.auth_mode, AuthMode::On | AuthMode::Public) && weak_secret(&s.jwt_secret) {
+        anyhow::bail!("AUTH_MODE={} needs a random JWT_SECRET of 32+ characters in .env (not the example value)", s.auth_mode.as_str());
     }
     if s.auth_mode == AuthMode::Off {
         tracing::warn!("AUTH_MODE=off - every request is accepted (development only)");
     }
+    Ok(())
+}
+
+fn weak_secret(secret: &str) -> bool {
+    secret.len() < 32 || secret.starts_with("change-me") || secret.starts_with('<')
+}
+
+/// Ctrl-C, or SIGTERM (systemd, docker stop): the server stops taking requests and finishes the running ones.
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        let _ = tokio::signal::ctrl_c().await;
+    };
+    #[cfg(unix)]
+    let term = async {
+        if let Ok(mut s) = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            s.recv().await;
+        }
+    };
+    #[cfg(not(unix))]
+    let term = std::future::pending::<()>();
+    tokio::select! { _ = ctrl_c => {}, _ = term => {} }
 }
 
 pub async fn serve(router: Router, host: &str, port: u16, title: &str, prefix: &str) -> anyhow::Result<()> {
     let listener = tokio::net::TcpListener::bind((host, port)).await?;
     tracing::info!("{title} service ready on {host}:{port}: REST {prefix}, MCP /mcp");
-    axum::serve(listener, router)
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
-        })
-        .await?;
+    axum::serve(listener, router).with_graceful_shutdown(shutdown_signal()).await?;
     Ok(())
 }
 
@@ -258,8 +282,27 @@ where
     if stdio {
         return parts.mcp.run_stdio().await;
     }
-    warn_auth(&core.settings);
+    check_auth(&core.settings)?;
     let port = core.settings.get_or(info.port_key, info.default_port);
     let host = core.settings.host.clone();
     serve(build(parts), &host, port, info.title, info.prefix).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashMap;
+
+    fn settings(mode: &str, secret: &str) -> Settings {
+        Settings::from_vars(HashMap::from([("AUTH_MODE".into(), mode.into()), ("JWT_SECRET".into(), secret.into())]))
+    }
+
+    #[test]
+    fn weak_secret_stops_the_service() {
+        assert!(check_auth(&settings("public", "change-me-in-.env")).is_err());
+        assert!(check_auth(&settings("on", "short")).is_err());
+        assert!(check_auth(&settings("public", "<random 48+ characters>")).is_err());
+        assert!(check_auth(&settings("public", &"x".repeat(48))).is_ok());
+        assert!(check_auth(&settings("off", "change-me-in-.env")).is_ok());
+    }
 }

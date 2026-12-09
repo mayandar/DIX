@@ -2,8 +2,12 @@
 // Description: Built-in token auth for every dix service (REST and MCP): signed JWTs (HS256,
 // shared secret) and API keys stored hashed in sys.api_keys, both carrying scopes such as
 // "geo:read" or "dmg:write". AUTH_MODE=off accepts everything; on needs a token with
-// <service>:read; public lets requests without credentials read and needs a token to write.
-// Tokens are issued with the `dix-token` command (Python, dix_common.auth).
+// <service>:read; public lets requests without credentials read (except PRIVATE_SERVICES: Reports)
+// and needs a token to write.
+// Tokens are issued with the `dix-token` command (Python, dix_common.auth), or by dix-dash when a
+// user signs in with Google or Microsoft: that token names the user ("user:<user_id>") and every
+// request reads the user's role and enabled flag from sys.users (cached a minute), so disabling a
+// user or changing the role applies without new tokens.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -25,13 +29,32 @@ use crate::web::ApiError;
 /// Paths that never need a token on any service.
 pub const PUBLIC_PATHS: &[&str] = &["/health", "/docs", "/redoc", "/openapi.json", "/favicon.ico"];
 pub const API_KEY_PREFIX: &str = "dix_";
+/// Services that AUTH_MODE=public does not open to anonymous reads: reports (and the AI prompt, which
+/// spends the provider's credits) are for signed-in users only.
+pub const PRIVATE_SERVICES: &[&str] = &["rpt"];
 const KEY_CACHE_TTL: Duration = Duration::from_secs(60);
+/// Most keys held at once (valid ones only: random key strings must not grow it).
+const KEY_CACHE_MAX: usize = 10_000;
 
 #[derive(Clone, Debug)]
 pub struct Principal {
     pub subject: String,
     pub scopes: HashSet<String>,
-    pub kind: &'static str, // anonymous | jwt | api_key
+    pub kind: &'static str, // anonymous | jwt | api_key | user
+}
+
+/// The roles of sys.users (migration 023) and what each may do.
+pub const ROLES: &[&str] = &["administrator", "analyst"];
+
+/// Administrators do everything (users and API keys included: "sys:admin"); analysts read every
+/// service and manage reports, functions (rpt) and references (ref).
+pub fn role_scopes(role: &str) -> HashSet<String> {
+    let scopes: &[&str] = match role {
+        "administrator" => &["*"],
+        "analyst" => &["*:read", "rpt:write", "ref:write"],
+        _ => &[],
+    };
+    scopes.iter().map(|s| s.to_string()).collect()
 }
 
 impl Principal {
@@ -96,7 +119,7 @@ pub struct Auth {
     pub jwt_issuer: String,
     pub public_prefixes: Vec<String>,
     pub db: Db,
-    cache: Arc<Mutex<HashMap<String, (Instant, Option<Principal>)>>>,
+    cache: Arc<Mutex<HashMap<String, (Instant, Principal)>>>,
 }
 
 impl Auth {
@@ -116,7 +139,7 @@ impl Auth {
         if let Some((at, p)) = self.cache.lock().unwrap().get(key)
             && at.elapsed() < KEY_CACHE_TTL
         {
-            return p.clone();
+            return Some(p.clone());
         }
         let principal = match split_api_key(key) {
             None => None,
@@ -155,7 +178,14 @@ impl Auth {
                 }
             }
         };
-        self.cache.lock().unwrap().insert(key.to_string(), (Instant::now(), principal.clone()));
+        // only valid keys are cached; a full cache starts again empty
+        if let Some(p) = &principal {
+            let mut cache = self.cache.lock().unwrap();
+            if cache.len() >= KEY_CACHE_MAX {
+                cache.clear();
+            }
+            cache.insert(key.to_string(), (Instant::now(), p.clone()));
+        }
         principal
     }
 
@@ -171,7 +201,37 @@ impl Auth {
         if token.starts_with(API_KEY_PREFIX) {
             return self.verify_api_key(&token).await;
         }
-        verify_jwt(&token, &self.jwt_secret, &self.jwt_issuer)
+        let p = verify_jwt(&token, &self.jwt_secret, &self.jwt_issuer)?;
+        match p.subject.strip_prefix("user:") {
+            Some(id) => self.verify_user(id).await,
+            None => Some(p),
+        }
+    }
+
+    /// A signed-in user, while enabled: the role's scopes, the e-mail (or name) as subject.
+    pub async fn verify_user(&self, user_id: &str) -> Option<Principal> {
+        let id: i64 = user_id.parse().ok()?;
+        let key = format!("user:{id}");
+        if let Some((at, p)) = self.cache.lock().unwrap().get(&key)
+            && at.elapsed() < KEY_CACHE_TTL
+        {
+            return Some(p.clone());
+        }
+        let row = self
+            .db
+            .one("SELECT coalesce(email, name, 'user ' || user_id) AS who, role FROM sys.users WHERE user_id = %s AND enabled", &[P::from(id)])
+            .await
+            .ok()
+            .flatten()?;
+        let who = row.get("who").and_then(|v| v.as_str()).unwrap_or("").to_string();
+        let role = row.get("role").and_then(|v| v.as_str()).unwrap_or("");
+        let p = Principal { subject: who, scopes: role_scopes(role), kind: "user" };
+        let mut cache = self.cache.lock().unwrap();
+        if cache.len() >= KEY_CACHE_MAX {
+            cache.clear();
+        }
+        cache.insert(key, (Instant::now(), p.clone()));
+        Some(p)
     }
 }
 
@@ -188,7 +248,7 @@ pub async fn middleware(State(auth): State<Arc<Auth>>, mut req: Request, next: N
         return next.run(req).await;
     }
     let has_credentials = req.headers().contains_key(header::AUTHORIZATION) || req.headers().contains_key("x-api-key");
-    if auth.mode == AuthMode::Public && !has_credentials {
+    if auth.mode == AuthMode::Public && !has_credentials && !PRIVATE_SERVICES.contains(&auth.service_key.as_str()) {
         req.extensions_mut().insert(Principal::anonymous_read());
         return next.run(req).await;
     }
@@ -217,5 +277,11 @@ mod tests {
         assert!(Principal::anonymous_read().allows("dmg:read") && !Principal::anonymous_read().allows("dmg:write"));
         assert_eq!(split_api_key("dix_ab12_s3cr3t"), Some(("ab12", "s3cr3t")));
         assert_eq!(split_api_key("dix_ab12"), None);
+        let user = |role| Principal { subject: "u".into(), scopes: role_scopes(role), kind: "user" };
+        assert!(user("administrator").allows("sys:admin") && user("administrator").allows("dmg:write"));
+        let analyst = user("analyst");
+        assert!(analyst.allows("rpt:write") && analyst.allows("ref:write") && analyst.allows("dmg:read"));
+        assert!(!analyst.allows("dmg:write") && !analyst.allows("sys:admin"));
+        assert!(user("nobody").scopes.is_empty());
     }
 }
