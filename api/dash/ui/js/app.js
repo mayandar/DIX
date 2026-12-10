@@ -1280,7 +1280,7 @@ async function refreshMap() {
   // the tooltip, and as circles over the target's colours when the map is multivariate.
   const [geoJsonByGeoId, reference] = await Promise.all([
     geoIds.length ? Api.geometries(geoIds) : {},
-    referenceValuesFor(geoIds),
+    referenceValuesFor(geoIds, true),
   ]);
   if (myToken !== mapRefreshToken) return;
 
@@ -1703,10 +1703,12 @@ function initSetupMenu() {
   });
 
   // dix built-in tokens: Login stores a JWT or API key (see api.js Auth).
-  loginBtn.addEventListener("click", () => {
+  // users.js: sign in, or the account (and users, for administrators); signed in, the ⚙ beside
+  // the name replaces Login
+  [loginBtn, document.getElementById("accountBtn")].forEach(b => b.addEventListener("click", () => {
     panel.hidden = true;
-    openAccount(); // users.js: sign in, or the account (and users, for administrators)
-  });
+    openAccount();
+  }));
 }
 
 // ---------------- Installation name (top bar) ----------------

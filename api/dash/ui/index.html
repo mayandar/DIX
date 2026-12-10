@@ -255,7 +255,8 @@
            the map, for a reference with values below the country level, it can be drawn as circles over
            the target's choropleth (multivariate); otherwise the map shows the target only. -->
       <!-- Hazardous events (hazevents.js): the region's event footprints; the selected ones are drawn on the map
-           and set the query's places (the units they touch) and period (first start to last end). -->
+           over the query and, with "Use in the query", set its places (the units they touch) and period
+           (first start to last end). -->
       <div class="setup-menu-dropdown ref-menu haz-menu" id="hazMenu">
         <button type="button" id="hazMenuBtn" class="theme-toggle-btn ref-menu-btn" aria-haspopup="dialog" aria-expanded="false"
                 aria-controls="hazMenuPanel" aria-label="Hazardous events" title="Hazardous events">
@@ -263,15 +264,20 @@
           <span class="ref-menu-dot" hidden></span>
         </button>
         <div id="hazMenuPanel" class="reports-dropdown-panel setup-menu-panel ref-menu-panel haz-menu-panel" hidden>
-          <div class="ref-menu-title" data-i18n="map_haz_events">Hazardous Events</div>
-          <p class="ref-hint" data-i18n="haz_ev_hint">Selected events are drawn on the map and set the query: the units their footprints touch at the totalization's Geographic level and the period from the first start to the last end, plus the months after it chosen below.</p>
+          <div class="haz-menu-head">
+            <div class="ref-menu-title" data-i18n="map_haz_events">Hazardous Events</div>
+            <button type="button" id="hazEvNewBtn" class="btn-secondary" data-i18n="haz_new" hidden>+ New event</button>
+          </div>
+          <p class="ref-hint" data-i18n="haz_ev_hint">Selected events are drawn on the map, over your query. Check "Use in the query" to query them: the units their footprints touch at the totalization's Geographic level and the period from the first start to the last end, plus the months after it chosen below.</p>
           <input type="search" id="hazEvSearch" class="ref-menu-select" data-i18n-placeholder="haz_ev_search" placeholder="Search events">
           <div id="hazEventsList" class="map-layers-list haz-ev-list">
             <p class="hint" data-i18n="loading">Loading…</p>
           </div>
+          <label class="haz-ev-query"><input type="checkbox" id="hazEvQueryChk">
+            <span data-i18n="haz_ev_query">Use in the query (places and period)</span></label>
           <div class="haz-ev-after">
             <label for="hazEvAfterSelect" data-i18n="haz_ev_after">Period after the event</label>
-            <select id="hazEvAfterSelect" class="lang-select">
+            <select id="hazEvAfterSelect" class="lang-select" disabled>
               <option value="0" data-i18n="haz_ev_after_0">None</option>
               <option value="1" data-i18n="haz_ev_after_1">1 month</option>
               <option value="3" data-i18n="haz_ev_after_3" selected>3 months</option>
@@ -297,6 +303,8 @@
           <select id="refVariableSelect" class="ref-menu-select">
             <option value="" data-i18n="none_option">(none)</option>
           </select>
+          <!-- the chosen reference's citation, its URL as a link (refvar.js renderReferenceSource) -->
+          <p class="ref-hint ref-source" id="refSource" hidden></p>
           <div class="setup-menu-row" id="refYearRow" hidden>
             <label for="refYearSelect" data-i18n="ref_year_label">Reference year</label>
             <select id="refYearSelect" class="lang-select"></select>
@@ -307,7 +315,7 @@
             <legend data-i18n="ref_map">Map</legend>
             <label><input type="radio" name="refMapMode" value="thematic"> <span data-i18n="ref_map_thematic">Thematic (the target only)</span></label>
             <label id="refMultiOption"><input type="radio" name="refMapMode" value="multivariate" checked> <span data-i18n="ref_map_multivariate">Multivariate (target colours + reference circles)</span></label>
-            <p class="ref-hint" id="refMultiHint" data-i18n="ref_multi_national" hidden>This reference has no values below the country level: the map shows the target only.</p>
+            <p class="ref-hint" id="refMultiHint" hidden>This reference has no values below the country level: the map shows the target only.</p>
           </fieldset>
           <p class="ref-hint" data-i18n="ref_charts_note">Charts: the reference on a second axis of By Geography and the Time Series.</p>
         </div>
@@ -317,6 +325,10 @@
         <div id="setupMenuPanel" class="reports-dropdown-panel setup-menu-panel" hidden>
           <div class="setup-menu-row">
             <button type="button" id="loginBtn" class="btn-secondary" data-i18n="login">Login</button>
+            <!-- signed in (users.js): the first name and the account settings instead of Login -->
+            <span id="accountName" class="account-name" hidden></span>
+            <button type="button" id="accountBtn" class="theme-toggle-btn" data-i18n-title="account_settings"
+                    title="Account settings" aria-label="Account settings" hidden>⚙️</button>
           </div>
           <!-- Regions: one or several, analysed together (Damages takes reg_id=ETH,KEN). -->
           <div class="setup-menu-row">
@@ -456,6 +468,8 @@
         <button type="button" class="map-box-toggle" title="Show/hide" data-i18n-title="map_show_hide" aria-controls="mapLegend" aria-expanded="true">&#9662;</button>
       </div>
       <div id="mapLegend" class="map-box-body map-legend-body"></div>
+      <!-- the shown hazardous events and their transparency (map.js _renderHazLegend) -->
+      <div id="mapHazLegend" class="map-box-body map-legend-body haz-legend"></div>
     </div>
     <div id="ogcUrlBox" class="ogc-url-box">
       <label for="ogcUrlInput" data-i18n="ogc_url_label">OGC API Features URL (CQL2 filter)</label>
@@ -595,9 +609,10 @@
           <div id="reportsList" class="tree"></div>
         </div>
       </div>
+      <span id="currentReportInfo" hidden class="hint">Open: <strong id="currentReportTitle"></strong></span>
       <button type="button" id="newReferenceBtn" class="reports-menu-btn">References</button>
       <button type="button" id="newFunctionBtn" class="reports-menu-btn">Functions</button>
-      <span id="currentReportInfo" hidden class="hint">Open: <strong id="currentReportTitle"></strong></span>
+      <button type="button" id="hazEventsBtn" class="reports-menu-btn" data-i18n="hzv_title">Hazardous events</button>
     </div>
   </div>
 
@@ -608,7 +623,7 @@
 
   <!-- ===== RIGHT: INSPECTOR - the selected block's form, else the outline (reports.js) ===== -->
   <aside class="charts-panel report-viewer" id="reportViewer">
-    <p class="hint">Choose "New Report" or "Open Report" to begin, or manage References/Functions directly.</p>
+    <p class="hint">Choose "New Report" or "Open Report" to begin, or manage References, Functions or Hazardous events directly.</p>
   </aside>
 
   <!-- ===== CENTER: THE REPORT - the document, edited in place (export/share) ===== -->
@@ -626,6 +641,7 @@
         <button type="button" id="reportReadBtn" class="rv-add-btn" disabled title="See the report as its readers will">Preview</button>
         <button type="button" id="reportShareBtn" class="rv-add-btn" disabled>Share</button>
         <button type="button" id="reportExportBtn" class="rv-add-btn" disabled>Export</button>
+        <button type="button" id="reportDeleteBtn" class="rv-add-btn rp-danger" hidden title="Delete this report (administrators)">Delete</button>
       </div>
     </div>
     <div id="reportPreviewBody">
@@ -635,33 +651,138 @@
 
 </div>
 
+<!-- Sign in, register, forgot / reset / change password (users.js, dix-dash /auth); a JWT or API key
+     issued with dix-token can still be pasted (api.js). -->
 <dialog id="tokenDialog" class="token-dialog">
-  <form method="dialog" class="rv-form">
-    <strong data-i18n="signin_title">Sign in</strong>
+  <div class="rv-form">
+    <strong id="authTitle" data-i18n="signin_title">Sign in</strong>
     <p id="tokenDialogMessage" class="hint"></p>
-    <!-- Google / Microsoft, when dix-dash has their client ids (users.js) -->
-    <div id="signInProviders" class="signin-providers" hidden>
-      <a href="/auth/login/google" class="btn-primary" data-provider="google" hidden data-i18n="signin_google">Sign in with Google</a>
-      <a href="/auth/login/microsoft" class="btn-primary" data-provider="microsoft" hidden data-i18n="signin_microsoft">Sign in with Microsoft</a>
-    </div>
-    <p class="hint" data-i18n="token_hint">Or paste a JWT or API key issued with dix-token. It is kept in this browser
-      only and shared with the embedded Reference module.</p>
-    <input id="tokenInput" autocomplete="off" spellcheck="false">
-    <div class="rv-form-actions">
-      <button value="save" class="rv-save">Save</button>
-      <button value="clear" class="rv-cancel">Remove token</button>
-      <button value="cancel" class="rv-cancel">Cancel</button>
-    </div>
-  </form>
+    <form class="auth-form" data-panel="login">
+      <input name="email" type="email" required autocomplete="username" data-i18n-placeholder="auth_email" placeholder="E-mail">
+      <input name="password" type="password" required autocomplete="current-password" data-i18n-placeholder="auth_password" placeholder="Password">
+      <button class="btn-primary" data-i18n="signin_title">Sign in</button>
+      <p class="auth-links"><a href="#" data-goto="register" data-i18n="auth_register">Create an account</a>
+        <a href="#" id="authForgotLink" data-i18n="auth_forgot">Forgot password?</a></p>
+    </form>
+    <form class="auth-form" data-panel="register" hidden>
+      <input name="name" autocomplete="name" data-i18n-placeholder="auth_name" placeholder="Name">
+      <input name="email" type="email" required autocomplete="username" data-i18n-placeholder="auth_email" placeholder="E-mail">
+      <input name="password" type="password" required minlength="10" autocomplete="new-password" data-i18n-placeholder="auth_new_password" placeholder="Password (10 characters or more)">
+      <input name="password2" type="password" required minlength="10" autocomplete="new-password" data-i18n-placeholder="auth_repeat" placeholder="Repeat the password">
+      <button class="btn-primary" data-i18n="auth_register">Create an account</button>
+      <p class="auth-links"><a href="#" data-goto="login" data-i18n="auth_back">Back to sign in</a></p>
+    </form>
+    <form class="auth-form" data-panel="reset" hidden>
+      <input name="password" type="password" required minlength="10" autocomplete="new-password" data-i18n-placeholder="auth_new_password" placeholder="Password (10 characters or more)">
+      <input name="password2" type="password" required minlength="10" autocomplete="new-password" data-i18n-placeholder="auth_repeat" placeholder="Repeat the password">
+      <button class="btn-primary" data-i18n="auth_set_password">Set the password</button>
+    </form>
+    <form class="auth-form" data-panel="password" hidden>
+      <input name="current" type="password" required autocomplete="current-password" data-i18n-placeholder="auth_current" placeholder="Current password">
+      <input name="password" type="password" required minlength="10" autocomplete="new-password" data-i18n-placeholder="auth_new_password" placeholder="Password (10 characters or more)">
+      <input name="password2" type="password" required minlength="10" autocomplete="new-password" data-i18n-placeholder="auth_repeat" placeholder="Repeat the password">
+      <button class="btn-primary" data-i18n="auth_set_password">Set the password</button>
+    </form>
+    <details class="auth-token">
+      <summary data-i18n="auth_token">API token</summary>
+      <p class="hint" data-i18n="token_hint">Or paste a JWT or API key issued with dix-token. It is kept in this browser
+        only and shared with the embedded Reference module.</p>
+      <input id="tokenInput" autocomplete="off" spellcheck="false">
+      <div class="rv-form-actions">
+        <button type="button" id="tokenSaveBtn" class="rv-save">Save</button>
+        <button type="button" id="tokenClearBtn" class="rv-cancel">Remove token</button>
+      </div>
+    </details>
+    <div class="rv-form-actions"><button type="button" id="authCloseBtn" class="rv-cancel" data-i18n="close">Close</button></div>
+  </div>
 </dialog>
 
 <!-- Settings > Login once signed in (users.js): who is signed in, sign out; administrators also
      enable / disable users, set their role, and manage the API keys of MCP clients (dix-dash /auth). -->
+<!-- Signed out, the Reports button lists the current country's published reports (reports.js
+     openPublicReports); each opens as a web page, graphs and maps as images. -->
+<dialog id="hazEventDialog" class="token-dialog haz-dialog" aria-labelledby="hazDialogTitle">
+  <div class="rv-form">
+    <strong id="hazDialogTitle">Hazardous event</strong>
+    <div class="haz-hip-row">
+      <div><label for="hazTypeSel" data-i18n="haz_type">Hazard type *</label><select id="hazTypeSel"></select></div>
+      <div><label for="hazClusterSel" data-i18n="haz_cluster">Cluster</label><select id="hazClusterSel"></select></div>
+      <div><label for="hazHazardSel" data-i18n="haz_hazard">Specific hazard</label><select id="hazHazardSel"></select></div>
+    </div>
+    <label for="hazName" data-i18n="haz_name">Name (optional)</label>
+    <input type="text" id="hazName" maxlength="300">
+    <div class="haz-date-row">
+      <span data-i18n="haz_start">Start *</span>
+      <input type="number" id="haz_start_year" min="1" max="9999" data-i18n-placeholder="haz_year" placeholder="Year" aria-label="Start year">
+      <input type="number" id="haz_start_month" min="1" max="12" data-i18n-placeholder="haz_month" placeholder="Month" aria-label="Start month">
+      <input type="number" id="haz_start_day" min="1" max="31" data-i18n-placeholder="haz_day" placeholder="Day" aria-label="Start day">
+    </div>
+    <div class="haz-date-row">
+      <span data-i18n="haz_end">End</span>
+      <input type="number" id="haz_end_year" min="1" max="9999" data-i18n-placeholder="haz_year" placeholder="Year" aria-label="End year">
+      <input type="number" id="haz_end_month" min="1" max="12" data-i18n-placeholder="haz_month" placeholder="Month" aria-label="End month">
+      <input type="number" id="haz_end_day" min="1" max="31" data-i18n-placeholder="haz_day" placeholder="Day" aria-label="End day">
+    </div>
+    <div class="haz-two">
+      <div><label for="hazSeverity" data-i18n="haz_severity">Severity</label>
+        <select id="hazSeverity">
+          <option value="" data-i18n="haz_sev_none">Not given</option>
+          <option value="yellow" data-i18n="haz_sev_yellow">Yellow</option>
+          <option value="orange" data-i18n="haz_sev_orange">Orange</option>
+          <option value="red" data-i18n="haz_sev_red">Red</option>
+        </select></div>
+      <div><label for="hazCountries" data-i18n="haz_countries">Affected countries (ISO3)</label>
+        <input type="text" id="hazCountries" placeholder="COL, PER"></div>
+    </div>
+    <label for="hazSource" data-i18n="haz_source">Source *</label>
+    <input type="text" id="hazSource" maxlength="300">
+    <p id="hazSourceInfo" class="hint"></p>
+    <label for="hazDescription" data-i18n="haz_description">Description</label>
+    <textarea id="hazDescription" rows="4" maxlength="20000"></textarea>
+    <label data-i18n="haz_footprint">Spatial footprint</label>
+    <div class="haz-fp-row">
+      <span id="hazFpStatus" class="hint"></span>
+      <button type="button" class="btn-secondary" id="hazFpDrawBtn" data-i18n="haz_fp_draw">Draw on the map</button>
+      <button type="button" class="btn-secondary" id="hazFpFileBtn" data-i18n="haz_fp_file">Load GeoJSON</button>
+      <button type="button" class="btn-secondary" id="hazFpRemoveBtn" data-i18n="haz_fp_remove">Remove</button>
+      <input type="file" id="hazFpFile" accept=".geojson,.json,application/geo+json,application/json" hidden>
+    </div>
+    <p id="hazMeta" class="hint"></p>
+    <p id="hazFormMsg" class="haz-form-msg" role="status"></p>
+    <div class="rv-form-actions">
+      <button type="button" class="rv-save" id="hazSaveBtn" data-i18n="haz_save">Save</button>
+      <button type="button" class="btn-secondary" id="hazShowBtn" data-i18n="haz_show">Show on the map</button>
+      <button type="button" class="rv-cancel" id="hazCancelBtn">Cancel</button>
+      <button type="button" class="rv-cancel haz-delete" id="hazDeleteBtn" data-i18n="haz_delete">Delete</button>
+    </div>
+  </div>
+</dialog>
+
+<div id="hazDrawBar" class="haz-draw-bar" role="toolbar" hidden>
+  <span data-i18n="haz_draw_hint">Click to draw the footprint's polygons; double-click ends one.</span>
+  <button type="button" class="btn-secondary" id="hazDrawUndoBtn" data-i18n="haz_draw_undo">Undo last</button>
+  <button type="button" class="rv-save" id="hazDrawDoneBtn" data-i18n="haz_draw_done">Done</button>
+  <button type="button" class="rv-cancel" id="hazDrawCancelBtn" data-i18n="haz_cancel">Cancel</button>
+</div>
+
+<dialog id="publicReportsDialog" class="token-dialog">
+  <div class="rv-form">
+    <strong data-i18n="public_reports_title">Published reports</strong>
+    <p class="hint" data-i18n="public_reports_hint">Reports published for this country. Open one to read it as a web page.</p>
+    <div id="publicReportsList" class="public-reports-list"></div>
+    <div class="rv-form-actions">
+      <button type="button" class="btn-secondary" id="publicReportsSignInBtn" data-i18n="public_reports_signin">Sign in to create reports</button>
+      <button type="button" class="rv-cancel" id="publicReportsCloseBtn" data-i18n="close">Close</button>
+    </div>
+  </div>
+</dialog>
+
 <dialog id="usersDialog" class="users-dialog">
   <div class="rv-form">
     <div class="account-row">
       <span id="accountLine"></span>
       <button type="button" class="btn-secondary" id="accountSignInBtn" data-i18n="signin_title" hidden>Sign in</button>
+      <button type="button" class="btn-secondary" id="accountPasswordBtn" data-i18n="auth_change_password" hidden>Change password</button>
       <button type="button" class="btn-secondary" id="accountSignOutBtn" data-i18n="sign_out" hidden>Sign out</button>
     </div>
     <div id="usersAdmin" hidden>
@@ -669,9 +790,11 @@
     <p class="hint" data-i18n="users_hint">New accounts wait here until enabled. Administrators manage users and API keys; analysts manage reports, functions and references.</p>
     <p id="usersMessage" class="hint" hidden></p>
     <table class="users-table">
-      <thead><tr><th data-i18n="users_col_user">User</th><th data-i18n="users_col_provider">Account</th><th data-i18n="users_col_role">Role</th><th data-i18n="users_col_enabled">Enabled</th><th data-i18n="users_col_last">Last sign-in</th></tr></thead>
+      <thead><tr><th data-i18n="users_col_user">User</th><th data-i18n="users_col_password">Password</th><th data-i18n="users_col_role">Role</th><th data-i18n="users_col_enabled">Enabled</th><th data-i18n="users_col_last">Last sign-in</th><th></th></tr></thead>
       <tbody id="usersBody"></tbody>
     </table>
+    <p id="resetLinkMade" class="hint" hidden><span id="resetLinkWho"></span>
+      <input id="resetLinkValue" readonly></p>
     <strong data-i18n="keys_title">API keys (MCP clients)</strong>
     <table class="users-table">
       <thead><tr><th data-i18n="keys_col_name">Name</th><th data-i18n="keys_col_scopes">Scopes</th><th data-i18n="keys_col_expires">Expires</th><th data-i18n="keys_col_used">Last used</th><th></th></tr></thead>
@@ -1073,6 +1196,7 @@
 <script src="js/reports-data.js"></script>
 <script src="js/reports-document.js"></script>
 <script src="js/reports-functions.js"></script>
+<script src="js/reports-hazards.js"></script>
 <script src="js/reports.js"></script>
 <script src="js/tutorial.js"></script>
 </body>

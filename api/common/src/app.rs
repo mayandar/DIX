@@ -165,7 +165,9 @@ pub fn build(parts: AppParts) -> Router {
         .route("/mcp", axum::routing::post(mcp::http_post).get(mcp::http_other).delete(mcp::http_other).with_state(mcp))
         .merge(api);
 
-    let mut public_prefixes = vec![];
+    // "<prefix>/public/..." answers without a token in every AUTH_MODE: what a service chooses to show
+    // anyone (Reports: its published reports)
+    let mut public_prefixes = vec![format!("{}/public", core.info.prefix)];
     if let Some(dir) = ui_dir {
         let p = ui_path.clone();
         app = app

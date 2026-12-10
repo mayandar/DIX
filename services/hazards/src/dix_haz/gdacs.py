@@ -1,13 +1,15 @@
 # Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
-# Description: `dix-dmg-gdacs` - imports the hazardous events of GDACS (Global
+# Description: `dix-haz-gdacs` - imports the hazardous events of GDACS (Global
 # Disaster Alert and Coordination System, www.gdacs.org; earthquakes,
 # tropical cyclones, floods, volcanoes, droughts, wildfires) into
-# dmg.events, all years the API has, with each type mapped to its HIP and
-# the DIX regions it touched. Footprints (the event's GDACS alert/intensity
-# polygons, else its centre) are sent to Geography (PUT /regions/{reg}/
-# hazevents, layer <REG>_haz) for events that touched a DIX region. List
-# pages are cached in .cache/gdacs (the current and last year are always
-# fetched again); events are upserted, so a run can be repeated or resumed.
+# haz.events (Hazards), all years the API has, with each type mapped to its
+# HIP, its alert level as the severity (Green -> yellow), its period and the
+# affected countries (and of those, the DIX regions). Footprints (the
+# event's GDACS alert/intensity polygons, else its centre) go to
+# haz.footprints for events that touched a DIX region. List pages are
+# cached in .cache/gdacs (the current and last year are always fetched
+# again); events are upserted, so a run can be repeated or resumed. An
+# event edited in the dashboard is left as it is.
 
 import argparse
 import datetime
@@ -23,10 +25,10 @@ from pathlib import Path
 import httpx
 from dix_common import db
 
-from dix_dmg import queries as q
-from dix_dmg.config import settings
+from dix_haz import queries as q
+from dix_haz.config import settings
 
-log = logging.getLogger("dix_dmg.gdacs")
+log = logging.getLogger("dix_haz.gdacs")
 
 # GDACS type -> (HIP, first year to ask for)
 TYPES = {
@@ -47,7 +49,7 @@ class Gdacs:
     def __init__(self, base: str, pause: float = 0.25):
         self.base, self.pause = base.rstrip("/"), pause
         self.http = httpx.Client(timeout=httpx.Timeout(30, read=120), follow_redirects=True,
-                                 headers={"User-Agent": "dix dix-dmg-gdacs (OSSO Foundation)"})
+                                 headers={"User-Agent": "dix dix-haz-gdacs (OSSO Foundation)"})
 
     def get(self, url: str, params: dict | None = None) -> dict | None:
         for attempt in range(5):
@@ -91,16 +93,23 @@ def year_events(api: Gdacs, event_type: str, year: int, cache: Path, refresh: bo
     return features
 
 
-def _date(value: str | None) -> str | None:
-    return f"{value}Z" if value and not value.endswith("Z") else value
+def _ymd(value: str | None) -> tuple[int, int, int] | None:
+    """GDACS dates ('2026-11-02T14:59:04', UTC) -> (year, month, day)."""
+    try:
+        d = datetime.date.fromisoformat(str(value)[:10])
+    except (TypeError, ValueError):
+        return None
+    return d.year, d.month, d.day
 
 
 def to_row(feature: dict, regions: set[str]) -> dict | None:
-    """One GDACS list feature -> a dmg.events row (None for a feature without type or id)."""
+    """One GDACS list feature -> a haz.events row (None for a feature without type, id or start date)."""
     p = feature.get("properties") or {}
     t, eid = p.get("eventtype"), p.get("eventid")
-    if t not in TYPES or eid in (None, ""):
+    start = _ymd(p.get("fromdate"))
+    if t not in TYPES or eid in (None, "") or start is None:
         return None
+    end = max(_ymd(p.get("todate")) or start, start)
     countries = [c.get("iso3") for c in (p.get("affectedcountries") or []) if c.get("iso3")]
     if p.get("iso3") and p["iso3"] not in countries:
         countries.insert(0, p["iso3"])
@@ -110,10 +119,12 @@ def to_row(feature: dict, regions: set[str]) -> dict | None:
     return {
         "event_id": f"gdacs:{t}:{eid}", "source": "GDACS", "source_id": str(eid), "event_type": t,
         "hip_id": TYPES[t][0], "name": p.get("name") or p.get("eventname"), "description": p.get("htmldescription") or p.get("description"),
-        "glide": p.get("glide") or None, "alert_level": p.get("alertlevel"), "alert_score": p.get("alertscore"),
-        "severity": sev.get("severity"), "severity_unit": sev.get("severityunit") or None,
-        "severity_text": (sev.get("severitytext") or "").strip() or None,
-        "date_from": _date(p.get("fromdate")), "date_to": _date(p.get("todate")), "iso3": p.get("iso3") or None,
+        "glide": p.get("glide") or None, "severity": q.SEVERITY.get(str(p.get("alertlevel") or "").lower()),
+        "alert_score": p.get("alertscore"),
+        "intensity": sev.get("severity"), "intensity_unit": sev.get("severityunit") or None,
+        "intensity_text": (sev.get("severitytext") or "").strip() or None,
+        "start_year": start[0], "start_month": start[1], "start_day": start[2],
+        "end_year": end[0], "end_month": end[1], "end_day": end[2], "iso3": p.get("iso3") or None,
         "countries": countries, "regions": [c for c in countries if c in regions],
         "lon": coords[0] if isinstance(coords[0], (int, float)) else None,
         "lat": coords[1] if len(coords) > 1 and isinstance(coords[1], (int, float)) else None,
@@ -166,29 +177,16 @@ def import_events(api: Gdacs, types: list[str], first: int | None, last: int, ca
     return out
 
 
-def import_footprints(api: Gdacs, types: list[str], alerts: list[str] | None, limit: int, batch: int = 25,
+def import_footprints(api: Gdacs, types: list[str], severities: list[str] | None, limit: int, batch: int = 25,
                       workers: int = 4) -> dict:
-    """Fetches the footprint of each event touching a DIX region and sends it to Geography, per region."""
-    geo = httpx.Client(base_url=settings.dmg_geo_url.rstrip("/"), timeout=httpx.Timeout(30, read=300),
-                       headers={"Authorization": f"Bearer {settings.dmg_peer_token}"} if settings.dmg_peer_token else {})
-    pending = q.events_without_footprint(types, alerts, limit)
+    """Fetches the footprint of each event touching a DIX region and stores it (haz.footprints)."""
+    pending = q.events_without_footprint(types, severities, limit)
     stats = defaultdict(int)
-    by_region: dict[str, list[dict]] = defaultdict(list)
-    done_ids: list[str] = []
+    found: list[tuple[str, dict]] = []
 
-    def flush(force: bool = False) -> None:
-        for reg in list(by_region):
-            if by_region[reg] and (force or len(by_region[reg]) >= batch):
-                r = geo.put(f"/geo/v1/regions/{reg}/hazevents", json={"source": "GDACS", "features": by_region[reg]})
-                if r.status_code >= 400:
-                    log.warning("Geography refused %s footprints of %s: %s", len(by_region[reg]), reg, r.text[:200])
-                    stats["geography_errors"] += len(by_region[reg])
-                else:
-                    stats["footprints_sent"] += len(by_region[reg])
-                by_region[reg] = []
-        if done_ids:
-            q.set_footprint_status(done_ids, "done")
-            done_ids.clear()
+    def flush() -> None:
+        stats["footprints_stored"] += q.put_footprints(found)
+        found.clear()
 
     def fetch(ev: dict):
         url = ev["geometry_url"] or (f"{api.base}/polygons/getgeometry?eventtype={ev['event_type']}"
@@ -210,30 +208,25 @@ def import_footprints(api: Gdacs, types: list[str], alerts: list[str] | None, li
             q.set_footprint_status([ev["event_id"]], "none")
             stats["without_geometry"] += 1
             continue
-        stats[f"{geom['type']}"] += 1
-        dates = " - ".join(d.date().isoformat() for d in (ev["date_from"], ev["date_to"]) if d)
-        for reg in ev["regions"]:
-            by_region[reg].append({"event_id": ev["event_id"], "type": ev["event_type"], "name": ev["name"],
-                                   "alert": ev["alert_level"], "description": f"{ev['name']} ({dates})",
-                                   "iso3": ev["iso3"], "geometry": geom})
-        done_ids.append(ev["event_id"])
-        if i % batch == 0:
-            flush(force=True)  # every buffered footprint is sent before its events are marked done
+        stats[geom["type"]] += 1
+        found.append((ev["event_id"], geom))
+        if len(found) >= batch:
+            flush()
         if i % 500 == 0:
             log.info("footprints: %s of %s events", i, len(pending))
-    flush(force=True)
+    flush()
     pool.shutdown()
     return {"events": len(pending), **stats}
 
 
 def run(argv: list[str] | None = None) -> None:
-    p = argparse.ArgumentParser(prog="dix-dmg-gdacs", description="Import GDACS hazardous events (and footprints)")
+    p = argparse.ArgumentParser(prog="dix-haz-gdacs", description="Import GDACS hazardous events (and footprints)")
     p.add_argument("-t", "--types", default=",".join(TYPES), help=f"GDACS types (default {','.join(TYPES)})")
     p.add_argument("--from", dest="first", type=int, help="first year (default: the earliest GDACS has per type)")
     p.add_argument("--to", dest="last", type=int, default=datetime.date.today().year)
     p.add_argument("--footprints", choices=("yes", "no", "only"), default="yes",
                    help="fetch footprints of events touching DIX regions (only: skip the event list)")
-    p.add_argument("--alerts", help="footprints only for these alert levels, e.g. Orange,Red (default all)")
+    p.add_argument("--alerts", help="footprints only for these GDACS alert levels, e.g. Orange,Red (default all)")
     p.add_argument("--limit", type=int, default=1_000_000, help="footprints: at most N events this run")
     p.add_argument("--workers", type=int, default=4, help="footprints: geometries fetched in parallel")
     p.add_argument("--cache", type=Path, default=Path(".cache/gdacs"))
@@ -244,15 +237,15 @@ def run(argv: list[str] | None = None) -> None:
         p.error(f"unknown types: {', '.join(bad)}")
     logging.basicConfig(level=settings.log_level.upper(), format="%(asctime)s %(message)s", stream=sys.stdout)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    db.init_pool(settings.conninfo, 1, 4, "dix-dmg-gdacs")
+    db.init_pool(settings.conninfo, 1, 4, "dix-haz-gdacs")
     api = Gdacs(settings.gdacs_url)
     try:
         out = {}
         if a.footprints != "only":
             out["events"] = import_events(api, types, a.first, a.last, a.cache, a.refresh)
         if a.footprints != "no":
-            alerts = [x.strip().capitalize() for x in a.alerts.split(",")] if a.alerts else None
-            out["footprints"] = import_footprints(api, types, alerts, a.limit, workers=a.workers)
+            severities = [q.SEVERITY.get(x.strip().lower(), x.strip().lower()) for x in a.alerts.split(",")] if a.alerts else None
+            out["footprints"] = import_footprints(api, types, severities, a.limit, workers=a.workers)
         print(json.dumps(out, indent=1, default=str))
     finally:
         db.close_pool()

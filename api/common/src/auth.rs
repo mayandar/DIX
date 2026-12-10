@@ -5,9 +5,10 @@
 // <service>:read; public lets requests without credentials read (except PRIVATE_SERVICES: Reports)
 // and needs a token to write.
 // Tokens are issued with the `dix-token` command (Python, dix_common.auth), or by dix-dash when a
-// user signs in with Google or Microsoft: that token names the user ("user:<user_id>") and every
-// request reads the user's role and enabled flag from sys.users (cached a minute), so disabling a
-// user or changing the role applies without new tokens.
+// user signs in with e-mail and password: that token names the user and session generation
+// ("user:<user_id>:<gen>") and every request reads the user's role, enabled flag and generation
+// from sys.users (cached a minute), so disabling a user, changing the role or the password applies
+// without new tokens.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
@@ -46,12 +47,13 @@ pub struct Principal {
 /// The roles of sys.users (migration 023) and what each may do.
 pub const ROLES: &[&str] = &["administrator", "analyst"];
 
-/// Administrators do everything (users and API keys included: "sys:admin"); analysts read every
-/// service and manage reports, functions (rpt) and references (ref).
+/// Administrators do everything (users and API keys included: "sys:admin"; any report and the
+/// functions: "rpt:admin"); analysts read every service (references, functions and hazardous events
+/// included) and write only their own reports (rpt:write, the owner checked by Reports).
 pub fn role_scopes(role: &str) -> HashSet<String> {
     let scopes: &[&str] = match role {
         "administrator" => &["*"],
-        "analyst" => &["*:read", "rpt:write", "ref:write"],
+        "analyst" => &["*:read", "rpt:write"],
         _ => &[],
     };
     scopes.iter().map(|s| s.to_string()).collect()
@@ -208,10 +210,12 @@ impl Auth {
         }
     }
 
-    /// A signed-in user, while enabled: the role's scopes, the e-mail (or name) as subject.
-    pub async fn verify_user(&self, user_id: &str) -> Option<Principal> {
-        let id: i64 = user_id.parse().ok()?;
-        let key = format!("user:{id}");
+    /// A signed-in user ("<id>:<gen>"), while enabled and the session generation still current (a
+    /// password change raises it): the role's scopes, the e-mail (or name) as subject.
+    pub async fn verify_user(&self, user: &str) -> Option<Principal> {
+        let (id, gen_) = user.split_once(':')?;
+        let (id, gen_): (i64, i32) = (id.parse().ok()?, gen_.parse().ok()?);
+        let key = format!("user:{id}:{gen_}");
         if let Some((at, p)) = self.cache.lock().unwrap().get(&key)
             && at.elapsed() < KEY_CACHE_TTL
         {
@@ -219,7 +223,10 @@ impl Auth {
         }
         let row = self
             .db
-            .one("SELECT coalesce(email, name, 'user ' || user_id) AS who, role FROM sys.users WHERE user_id = %s AND enabled", &[P::from(id)])
+            .one(
+                "SELECT coalesce(email, name, 'user ' || user_id) AS who, role FROM sys.users WHERE user_id = %s AND enabled AND session_gen = %s",
+                &[P::from(id), P::from(gen_)],
+            )
             .await
             .ok()
             .flatten()?;
@@ -280,8 +287,10 @@ mod tests {
         let user = |role| Principal { subject: "u".into(), scopes: role_scopes(role), kind: "user" };
         assert!(user("administrator").allows("sys:admin") && user("administrator").allows("dmg:write"));
         let analyst = user("analyst");
-        assert!(analyst.allows("rpt:write") && analyst.allows("ref:write") && analyst.allows("dmg:read"));
-        assert!(!analyst.allows("dmg:write") && !analyst.allows("sys:admin"));
+        assert!(analyst.allows("rpt:write") && analyst.allows("ref:read") && analyst.allows("haz:read") && analyst.allows("dmg:read"));
+        assert!(!analyst.allows("dmg:write") && !analyst.allows("sys:admin") && !analyst.allows("rpt:admin"));
+        assert!(!analyst.allows("ref:write") && !analyst.allows("haz:write"));
+        assert!(user("administrator").allows("rpt:admin"));
         assert!(user("nobody").scopes.is_empty());
     }
 }

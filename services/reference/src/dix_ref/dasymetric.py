@@ -488,7 +488,7 @@ def run(argv: list[str] | None = None) -> None:
     p.add_argument("-r", "--ref", required=True, help="reference id (a count), e.g. worldpop_population")
     p.add_argument("-y", "--year", type=int, required=True)
     p.add_argument("--reg", default=settings.default_reg_id, help="region id (default %(default)s)")
-    p.add_argument("--layer", help="geo layer whose features are the footprints, e.g. COL_haz")
+    p.add_argument("--layer", help="geo layer whose features are the footprints, e.g. COL_basins")
     p.add_argument("--geo-ids", help="comma-separated features of the layer (default all)")
     p.add_argument("--geojson", type=Path, help="GeoJSON file with the footprints (WGS84)")
     p.add_argument("-w", "--weights", default="population",

@@ -1,10 +1,11 @@
 // Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 // Description: Damages service (dix-dmg, port 9002; requires Geography): REST API /dmg/v1 - HIPs
-// catalogue, hazardous events, impact dimensions, records (read, list, upsert with validation against
+// catalogue, impact dimensions, records (read, list, upsert with validation against
 // Geography and HIPs), impact summaries and the DIX_4 analysis targets
 // (/analysis/{assets|human|sectors|records|economic|dsi}/...) with the Excel export of their records;
 // writes for the ETL (effect dimensions, region links, HIPs join rules, reclassification). MCP at /mcp,
-// OGC API Features at /dmg/v1/ogc. The GDACS / RUD / UNGRD importers stay Python commands.
+// OGC API Features at /dmg/v1/ogc. The RUD / UNGRD importers stay Python commands; hazardous
+// events moved to the Hazards service (migration 026).
 
 mod analysis;
 mod export;
@@ -20,7 +21,6 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use dix_common::app::{AppParts, Core, Peers, ServiceInfo, mcp_server, run};
 use dix_common::auth::Caller;
-use dix_common::jsonx::without;
 use dix_common::mcp::{Args, ToolResult, Tools, template_var};
 use dix_common::ogc::{self, Collection, Expander, ListFilter, Ogc};
 use dix_common::params;
@@ -109,33 +109,6 @@ async fn search_hips(State(c): S, mut qs: Q) -> ApiResult<Response> {
 
 async fn hips_rules(State(c): S) -> ApiResult<Response> {
     ok(q::hips_rules(&c.db, &cat(&c)).await?)
-}
-
-fn event_filters(qs: &mut Q) -> q::EventFilters {
-    q::EventFilters {
-        reg_id: qs.opt_str("reg_id"),
-        event_type: qs.opt_str("event_type"),
-        alert_level: qs.opt_str("alert_level"),
-        date_from: qs.opt_str("date_from"),
-        date_to: qs.opt_str("date_to"),
-        hip_id: qs.opt_str("hip_id"),
-    }
-}
-
-/// Hazardous events (GDACS), newest first; footprints are in Geography's <REG>_haz layers.
-async fn list_events(State(c): S, mut qs: Q) -> ApiResult<Response> {
-    let f = event_filters(&mut qs);
-    let limit = qs.int("limit", 100, Some(1), Some(1000));
-    let offset = qs.int("offset", 0, Some(0), None);
-    qs.finish()?;
-    ok(q::list_events(&c.db, &cat(&c), &f, limit, offset).await?)
-}
-
-async fn get_event(State(c): S, Path(id): Path<String>) -> ApiResult<Response> {
-    match q::get_event(&c.db, &id).await? {
-        Some(r) => ok(r),
-        None => Err(ApiError::not_found(format!("Event '{id}' not found"))),
-    }
 }
 
 async fn get_hip(State(c): S, Path(id): Path<String>, mut qs: Q) -> ApiResult<Response> {
@@ -583,8 +556,6 @@ fn api(core: Arc<Core>) -> Router {
         .route(&format!("{p}/hips/rules"), get(hips_rules))
         .route(&format!("{p}/hips/{{hip_id}}"), get(get_hip))
         .route(&format!("{p}/hips/{{hip_id}}/join-rules"), post(add_join_rule).delete(remove_join_rule))
-        .route(&format!("{p}/events"), get(list_events))
-        .route(&format!("{p}/events/{{event_id}}"), get(get_event))
         .route(&format!("{p}/regions"), get(regions))
         .route(&format!("{p}/sectors"), get(sectors))
         .route(&format!("{p}/assets"), get(assets))
@@ -772,7 +743,7 @@ fn ogc_api(core: &Core) -> Router {
             collections,
             title: "dix Damages - OGC API Features".into(),
             description: "Sectors (disruption days), assets (damages), human effects and economic damage by hazard (HIPs), \
-geography and time. Hazard event footprints are in Geography (/geo/v1/ogc), reference data in \
+geography and time. Hazard event footprints are in Hazards (/haz/v1/ogc), reference data in \
 Reference (/ref/v1/ogc)."
                 .into(),
             default_reg_id: core.settings.default_reg_id.clone(),
@@ -796,21 +767,6 @@ impl Tools for DmgTools {
             let reg_id = reg(c, a.opt_str("reg_id"));
             let v = match name {
                 "search_hips" => json!(q::search_hips(db, &cat, &a.str("query"), a.i64("limit").min(100)).await.map_err(e)?),
-                "list_events" => {
-                    let f = q::EventFilters {
-                        reg_id: a.opt_str("reg_id"),
-                        event_type: a.opt_str("event_type"),
-                        alert_level: a.opt_str("alert_level"),
-                        date_from: a.opt_str("date_from"),
-                        date_to: a.opt_str("date_to"),
-                        hip_id: a.opt_str("hip_id"),
-                    };
-                    let mut out = q::list_events(db, &cat, &f, a.i64("limit").min(500), a.i64("offset")).await.map_err(e)?;
-                    let events: Vec<dix_common::Row> = out["events"].as_array().cloned().unwrap_or_default().into_iter().filter_map(|x| x.as_object().cloned()).collect();
-                    out["events"] = without(events, &["source", "source_id", "url", "episode", "footprint_status"]);
-                    out
-                }
-                "get_event" => json!(q::get_event(db, &a.str("event_id")).await.map_err(e)?),
                 "hips_network" => q::hips_network(db, &cat).await.map_err(e)?,
                 "get_hip" => q::get_hip(db, &cat, &a.str("hip_id")).await.map_err(e)?.unwrap_or(Value::Null),
                 "list_records" => {

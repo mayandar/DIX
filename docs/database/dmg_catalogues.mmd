@@ -5,9 +5,6 @@ erDiagram
     groups ||--o{ groups_edges : "target"
     groups ||--o{ layer_group : "grp_id"
     geo_layer_data ||--o{ layer_group : "geo_id"
-    groups ||--o{ events : "hip_id"
-    events ||--o{ event_records : "event_id (cascade)"
-    records ||--o{ event_records : "record_id (cascade)"
     geo_region ||--o{ regeffects : "reg_id"
     humaneff ||--o{ regeffects : "humaneff_id"
     sectors ||--o{ regeffects : "sector_id"
@@ -29,20 +26,6 @@ erDiagram
         int level "1 type, 2 cluster, 3 hazard"
         varchar parent_id FK
         varchar join_rules
-    }
-    events {
-        varchar event_id PK "gdacs:EQ:1358924"
-        varchar source UK
-        varchar event_type UK
-        varchar source_id UK
-        varchar hip_id FK
-        timestamptz date_from
-        varchar_array regions
-    }
-    event_records {
-        varchar event_id PK,FK
-        varchar record_id PK,FK
-        varchar status "candidate, accepted, rejected"
     }
     regeffects {
         varchar reg_id FK

@@ -6,7 +6,7 @@
 
 [workspace]
 resolver = "3"
-members = ["api/common", "api/geo", "api/dsm", "api/ref", "api/dmg", "api/rpt", "api/dash"]
+members = ["api/common", "api/geo", "api/dsm", "api/ref", "api/dmg", "api/rpt", "api/haz", "api/dash"]
 
 [workspace.package]
 version = "0.1.0"
@@ -17,6 +17,7 @@ authors = ["OSSO Foundation", "Mario Yandar"]
 [workspace.dependencies]
 dix-common = { path = "api/common" }
 anyhow = "1"
+argon2 = { version = "0.5", features = ["std"] }
 axum = { version = "0.8", features = ["macros"] }
 bytes = "1"
 chrono = { version = "0.4", features = ["serde"] }

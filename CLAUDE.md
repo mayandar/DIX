@@ -3,9 +3,9 @@
 
 # CLAUDE.md
 
-dix (version 6, the consolidated DIX) = five services (Geography 9004, Reference 9001, Damages 9002,
-Reports 9003, Dasymetric 9005) over one PostgreSQL/PostGIS database, plus the dashboard (`dix-dash`,
-9000: UI in `api/dash/ui`, proxying the five) and DIX_ETL (`dix-etl` CLI, schema `etl`; Copyright UNDRR,
+dix (version 6, the consolidated DIX) = six services (Geography 9004, Reference 9001, Damages 9002,
+Reports 9003, Dasymetric 9005, Hazards 9006) over one PostgreSQL/PostGIS database, plus the dashboard (`dix-dash`,
+9000: UI in `api/dash/ui`, proxying the six) and DIX_ETL (`dix-etl` CLI, schema `etl`; Copyright UNDRR,
 version 5.0.0). The services' API runs in Rust (Cargo workspace, `api/<svc>`); the uv workspace (Python
 3.12+) keeps the ETL, loaders, migrations and `dix-token` (the services' former Python versions were
 retired 2026-12-08, archived). Unused files are archived outside the repo in `..\DIX_6_archive`. All GPL-3.0-or-later, designed by Mario Yandar. See README.md.
@@ -29,7 +29,7 @@ Status and method: `docs/RUST_PORT.md`.
 ## Rules of the codebase
 
 - **One writer per schema.** geo -> Geography, ref -> Reference, dmg -> Damages,
-  rpt -> Reports, dsm -> Dasymetric, etl -> DIX_ETL, sys -> dix-dash (users, API keys; with the
+  rpt -> Reports, dsm -> Dasymetric, haz -> Hazards, etl -> DIX_ETL, sys -> dix-dash (users, API keys; with the
   `dix-token` / `dix-migrate` commands). Other services read through grants (Reference, Damages
   and Dasymetric read `geo`;
   Reports reads `geo`, `ref`, `dmg` as `rpt_reader`). Never write another service's schema.

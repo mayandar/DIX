@@ -12,7 +12,8 @@ read-only MCP servers expose it:
 | Server | What it answers |
 | --- | --- |
 | `my-dix-geography` | regions, admin levels, admin units (`geo_id`), place search, point lookup |
-| `my-dix-damages` | records, hazards (HIPs), totals and breakdowns (`analyze`, `summarize_impacts`), GDACS events |
+| `my-dix-damages` | records, hazards (HIPs), totals and breakdowns (`analyze`, `summarize_impacts`) |
+| `my-dix-hazards` | hazardous events (GDACS and entered by hand): HIP, period, source, severity, countries, footprint |
 | `my-dix-references` | population, economy, vulnerability, land cover, rainfall... per admin unit and year |
 | `my-dix-reports` | trends, Sendai A-1/B-1 rates, per-capita rates (`run_analysis`), formula functions, reports |
 
@@ -106,8 +107,10 @@ sub-units: for a reference stored only at a lower level (e.g. `rpop_dane`, munic
 **Individual records**: `list_records(reg_id, geo_id, hip_id, year_from, year_to, limit)` (newest first,
 `total` = how many), then `get_record(rec_uuid)` for one record's damages and effects.
 
-**Hazardous events** (GDACS earthquakes, cyclones, floods, volcanoes, droughts, wildfires):
-`list_events(reg_id, event_type, alert_level, date_from, date_to)`; these are hazard events, not losses.
+**Hazardous events** (`my-dix-hazards`: GDACS earthquakes, cyclones, floods, volcanoes, droughts, wildfires,
+and events entered by hand): `list_hazard_events(reg_id, country, hip_id, date_from, date_to, severity)`, then
+`get_hazard_event(event_id)`; these are hazard events, not losses. Severity is yellow / orange / red (GDACS
+alert levels Green / Orange / Red); an event may give only its year (date_from..date_to then cover the year).
 
 **Cascades between hazards**: `hips_network` (causal links of the HIPs catalogue) and `get_hip(...).related`.
 

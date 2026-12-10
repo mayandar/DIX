@@ -314,6 +314,7 @@ input.tree-checkbox { margin: 0; }
 .ref-map-mode > label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .ref-map-mode > label.disabled { opacity: 0.5; cursor: default; }
 .ref-hint { font-size: 11px; color: var(--text-muted); margin: 0; }
+.ref-source { overflow-wrap: anywhere; }
 .rtb-ref-message { font-size: 11px; color: #b06000; }
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
@@ -429,6 +430,9 @@ input.tree-checkbox { margin: 0; }
 .map-legend-box.collapsed .map-box-header { margin-bottom: 0; }
 .map-legend-body { display: block; max-height: calc(100vh - 260px); overflow-y: auto; }
 .map-legend-body:empty { display: none; }
+#mapLegend:not(:empty) + .haz-legend { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--icon-muted); }
+.haz-legend .legend-row span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.haz-legend input[type=range] { flex: 1; min-width: 0; }
 .map-layers-section-title { font-weight: 600; color: var(--text-muted); margin-top: 2px; }
 .map-layers-list { max-width: 220px; max-height: 160px; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
 .map-layer-option { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; line-height: 1.3; }
@@ -589,10 +593,14 @@ input.tree-checkbox { margin: 0; }
    the DOM-move approach tried earlier (moving a button between columns)
    shipped broken for reasons never pinned down, so this is deliberately
    just a class toggle plus calc(), nothing else. */
-/* Forms open inside the report (reports.js showInInspector): the third column only holds the
-   Functions list. */
+/* Forms open inside the report (reports.js showInInspector): #reportViewer is only shown by the
+   Functions and Hazardous events views (functions-mode), which open in the central section like
+   References: their list on its left, then their content; the report's header bar is hidden. */
 .reports-layout:not(.functions-mode) #reportViewer { display: none; }
-.reports-layout.functions-mode { grid-template-columns: 340px minmax(0, 1fr) 340px; }
+.reports-layout.functions-mode { grid-template-columns: 340px 340px minmax(0, 1fr); }
+.reports-layout.functions-mode #reportViewer { grid-column: 2; border-right: 1px solid var(--border); }
+.reports-layout.functions-mode #reportPreview { grid-column: 3; border-left: 0; }
+.reports-layout.functions-mode .rp-header { display: none; }
 /* The OGC API URL belongs to the query screen, not to Reports. */
 #reportsCenter #ogcUrlBox { display: none !important; }
 
@@ -642,9 +650,15 @@ input.tree-checkbox { margin: 0; }
    run off the viewport. */
 .setup-menu-dropdown { position: relative; }
 .setup-menu-panel { width: 220px; left: auto; right: 0; gap: 8px; }
+/* In Reports these menus' buttons sit at the left end of the top bar: their panels open rightward
+   (leftward they started off the screen and were cut) */
+@media (min-width: 561px) {
+  #reportsTopBar .reports-nav-header .setup-menu-panel { left: 0; right: auto; }
+}
 .setup-menu-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .setup-menu-row label { font-size: 12px; color: var(--text); flex-shrink: 0; }
 .setup-menu-row .btn-secondary { width: auto; flex: 0 0 auto; }
+.account-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Region names vary a lot in length ("Colombia" vs. "Lao People Dem
    Rep") - cap and truncate rather than let a long one blow out the
    panel's fixed width. */
@@ -685,7 +699,7 @@ input.tree-checkbox { margin: 0; }
    so both are hidden here (the map itself, and the OGC URL box, still
    show). */
 .main-panel.reports-mode #mapControls,
-.main-panel.reports-mode #mapLegend { display: none; }
+.main-panel.reports-mode #mapLegend, .main-panel.reports-mode #mapHazLegend { display: none; }
 
 /* Charts moved to the lower portion ("central-down"), stacked single-
    column (not 2x2) so each of the 3 graphs gets the column's full
@@ -892,6 +906,7 @@ input.tree-checkbox { margin: 0; }
 .rp-header-title { font-size: 14px; color: var(--accent); margin: 0; }
 .rp-header-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .rp-header-actions .rv-add-btn { margin-top: 0; border-style: solid; }
+.rp-header-actions .rv-add-btn.rp-danger { color: #b42318; border-color: #e4a29b; }
 .rp-header-actions .rv-add-btn:disabled { opacity: .5; cursor: default; }
 
 .rp-section { border: 1px solid var(--border-subtle); border-radius: 4px; padding: 8px; margin-bottom: 10px; }
@@ -902,6 +917,8 @@ input.tree-checkbox { margin: 0; }
 .rp-result-title { font-weight: 600; font-size: 12px; color: var(--accent); }
 .rp-result-desc { font-size: 11px; color: var(--text-faint); margin-bottom: 4px; }
 .rp-preview-map { width: 100%; height: 220px; margin-top: 4px; border: 1px solid var(--border-subtle); border-radius: 4px; }
+/* a map (with its legend) or graph as the analytics window showed it (reports.js captureResult) */
+.rp-result-img { display: block; width: 100%; height: auto; margin-top: 4px; border: 1px solid var(--border-subtle); border-radius: 4px; }
 .rp-result > canvas { width: 100% !important; max-height: 220px; margin-top: 4px; }
 
 .rp-scenarios { margin-top: 8px; border-top: 1px solid var(--divider); padding-top: 6px; }
@@ -1190,7 +1207,7 @@ body.pane-resizing .map, body.pane-resizing canvas { pointer-events: none; }
 .geo-pick-btn:hover { background: var(--hover-bg); color: var(--accent); }
 .geo-pick-btn.active { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 /* while picking, the map shows only the boundaries: its other boxes step aside */
-body.geo-picking #mapControls, body.geo-picking #mapLegend, body.geo-picking #spaMapBtn { display: none; }
+body.geo-picking #mapControls, body.geo-picking #mapLegend, body.geo-picking #mapHazLegend, body.geo-picking #spaMapBtn { display: none; }
 .geo-pick-bar { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 6; max-width: calc(100% - 24px);
   background: var(--float-bg); color: var(--text); padding: 8px 10px; border-radius: 6px; box-shadow: var(--float-shadow);
   font-size: 11px; display: flex; flex-direction: column; gap: 6px; }
@@ -1321,7 +1338,7 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
   }
   .rtb-totals { gap: 10px; }
   .reports-layout { grid-template-columns: 280px minmax(0, 1fr) 0; }
-  .reports-layout.functions-mode { grid-template-columns: 280px minmax(0, 1fr) 300px; }
+  .reports-layout.functions-mode { grid-template-columns: 280px 300px minmax(0, 1fr); }
 }
 
 @media (max-width: 900px) {
@@ -1387,7 +1404,8 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
     grid-template-columns: minmax(0, 1fr); grid-template-rows: auto; height: auto;
   }
   #reportsTopBar, #reportsCenter, #reportViewer, #reportPreview,
-  .reports-layout.references-mode #reportPreview { grid-column: 1; grid-row: auto; border-left: 0; }
+  .reports-layout.references-mode #reportPreview, .reports-layout.functions-mode #reportViewer,
+  .reports-layout.functions-mode #reportPreview { grid-column: 1; grid-row: auto; border-left: 0; }
   .reports-top-bar { flex-wrap: wrap; }
 }
 
@@ -1467,6 +1485,16 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 .rp-doc-header { padding: 10px 14px 12px; margin-bottom: 8px; }
 .rp-title { font-size: 22px; line-height: 1.25; margin: 2px 0; color: var(--text); }
 .rp-byline { font-size: 12px; color: var(--text-muted); margin: 2px 0 6px; }
+/* a published report: its date first; only its header is edited (back to Draft for the rest) */
+.rp-pubdate { font-size: 12px; font-weight: 600; color: var(--rp-theme, var(--accent)); margin-bottom: 4px; }
+.rp-locked-note { margin: 0 0 6px; }
+.rp-doc.rp-locked .rp-section .rp-tools, .rp-doc.rp-locked .rp-citations .rp-tools,
+.rp-doc.rp-locked .rp-insert, .rp-doc.rp-locked .rp-empty,
+.rp-doc.rp-locked .rp-section .rp-edit-only, .rp-doc.rp-locked .rp-citations .rp-edit-only,
+.rp-doc.rp-locked .rp-section .rp-editable:empty, .rp-doc.rp-locked .rp-citations .rp-editable:empty { display: none !important; }
+.rp-doc.rp-locked .rp-citations .rp-read-only { display: inline !important; }
+.report-preview .rp-doc.rp-locked .rp-section .rp-block:hover { border-color: transparent; }
+.report-preview .rp-doc.rp-locked .rp-section .rp-editable:hover { background: none; }
 .rp-summary { font-size: 13px; line-height: 1.55; color: var(--text-secondary); }
 
 .rp-doc .rp-section { border: 1px solid transparent; padding: 10px 14px 12px; margin-bottom: 8px; }
@@ -1585,15 +1613,22 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 .haz-ev-meta { font-size: 11px; color: var(--text-muted); }
 .haz-ev-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .haz-ev-foot .btn-secondary { padding: 2px 10px; font-size: 12px; }
+.haz-ev-query { display: flex; align-items: center; gap: 6px; font-size: 12px; cursor: pointer; }
 .haz-ev-after { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
 
 /* Human effects: "Sum values" above the tree (several effects added together) */
 .human-sum { display: flex; align-items: center; gap: 4px; margin: 0 0 6px; font-size: 12px; }
 
 /* Users (users.js): sign-in buttons, the administrators' dialog */
-.signin-providers { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
-.signin-providers a { text-align: center; text-decoration: none; }
+.auth-form { display: flex; flex-direction: column; gap: 6px; margin: 6px 0; }
+.auth-links { display: flex; justify-content: space-between; margin: 2px 0 0; font-size: 0.9em; }
+.auth-token { margin-top: 8px; font-size: 0.9em; }
 .users-dialog { max-width: 760px; width: 92vw; }
+.public-reports-list { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow-y: auto; margin: 6px 0; }
+.public-report { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; text-align: left; padding: 8px 10px;
+  border: 1px solid var(--border); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.public-report:hover, .public-report:focus-visible { border-color: var(--accent, #2563eb); }
+.public-report-summary { font-size: 12px; color: var(--text-muted); }
 .users-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 12px; }
 .users-table th, .users-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border, #ddd); vertical-align: top; }
 .users-revoked { opacity: .5; }
@@ -1602,3 +1637,57 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 #keyCreatedValue { width: 100%; font-family: monospace; }
 .account-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .account-row span { flex: 1; }
+
+/* Hazardous events: list rows with a view / edit button, the event dialog and the draw bar */
+.haz-menu-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.haz-menu-head .btn-secondary { padding: 2px 8px; font-size: 12px; }
+.haz-ev-row { display: flex; align-items: flex-start; gap: 4px; }
+.haz-ev-row .map-layer-option { flex: 1; min-width: 0; }
+.haz-ev-open { border: 0; background: none; color: var(--text-muted); cursor: pointer; font-size: 13px; padding: 0 4px; }
+.haz-ev-open:hover, .haz-ev-open:focus-visible { color: var(--text-primary, inherit); }
+.haz-sev { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: middle; border: 1px solid rgb(0 0 0 / 0.25); }
+.haz-sev-yellow { background: #f2c200; } .haz-sev-orange { background: #f28a00; } .haz-sev-red { background: #d62828; }
+.haz-dialog { width: min(640px, calc(100vw - 32px)); }
+.haz-dialog .rv-form { margin: 0; border: 0; padding: 14px; }
+.haz-hip-row, .haz-two { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.haz-two { grid-template-columns: 1fr 2fr; }
+.haz-date-row { display: grid; grid-template-columns: 60px 1fr 1fr 1fr; gap: 6px; align-items: center; margin-top: 6px; font-size: 12px; }
+.haz-fp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.haz-fp-row .hint { flex: 1 1 100%; margin: 0; }
+.haz-fp-row .btn-secondary { padding: 2px 10px; font-size: 12px; }
+.haz-form-msg { min-height: 1em; margin: 6px 0 0; font-size: 12px; color: var(--danger, #b3261e); }
+.haz-form-msg.ok { color: var(--success); }
+.haz-dialog .rv-form-actions .haz-delete { margin-left: auto; color: var(--danger, #b3261e); }
+.haz-draw-bar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; align-items: center; gap: 8px;
+  padding: 8px 12px; background: var(--panel-bg); border: 1px solid var(--border-strong); border-radius: 6px; box-shadow: 0 4px 16px rgb(0 0 0 / 0.2); font-size: 12px; }
+.haz-draw-bar[hidden] { display: none; }
+.haz-draw-bar button { padding: 3px 10px; border-radius: 4px; cursor: pointer; }
+@media (max-width: 560px) { .haz-hip-row, .haz-two { grid-template-columns: 1fr; } }
+
+/* Reports: the Hazardous events view (reports-hazards.js) - list in the right column, event or import in the middle */
+.hzv-actions { display: flex; gap: 6px; margin: 4px 0 8px; flex-wrap: wrap; }
+.hzv-filters { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; margin: 6px 0; }
+.hzv-filters select, .hzv-filters input { min-width: 0; font-size: 12px; padding: 3px 4px; }
+.hzv-item .rv-list-title { display: flex; align-items: center; gap: 4px; }
+.hzv-fp { color: var(--text-muted, #777); font-size: 11px; }
+.hzv-map { height: 340px; border: 1px solid var(--border, #ddd); border-radius: 6px; margin: 8px 0; overflow: hidden; }
+.hzv-map > .hint { padding: 12px; }
+.hzv-map-results { height: 300px; }
+.hzv-table { border-collapse: collapse; width: 100%; font-size: 13px; margin: 6px 0; }
+.hzv-table th, .hzv-table td { text-align: left; vertical-align: top; padding: 4px 6px; border-bottom: 1px solid var(--border, #e5e5e5); }
+.hzv-table > tbody > tr > th { width: 150px; color: var(--text-muted, #666); font-weight: 600; }
+.hzv-found thead th { position: sticky; top: 0; background: var(--panel-bg, #fff); font-size: 12px; }
+.hzv-found td { font-size: 12px; }
+.hzv-found tr.hzv-flash td { background: rgba(255, 200, 0, 0.25); }
+.hzv-desc { white-space: pre-line; }
+.hzv-form { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 8px 0; }
+.hzv-form label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; font-weight: 600; }
+.hzv-form label[hidden] { display: none; }
+.hzv-repo-info { font-size: 12px; color: var(--text-muted, #666); margin: 4px 0 8px; }
+.hzv-checks { display: flex; flex-wrap: wrap; gap: 4px 12px; font-size: 12px; margin: 4px 0; }
+.hzv-checks[hidden] { display: none; }
+.hzv-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 8px 0; }
+.hzv-state { font-size: 11px; padding: 1px 6px; border-radius: 8px; white-space: nowrap; }
+.hzv-state.st-new { background: #e3f2e1; color: #2e6b27; }
+.hzv-state.st-imported { background: #e6eef8; color: #2f5585; }
+.hzv-state.st-edited { background: #f6ead9; color: #8a5a14; }

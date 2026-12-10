@@ -16,12 +16,14 @@ const Auth = {
   set(token) {
     try { token ? localStorage.setItem(TOKEN_KEY, token) : localStorage.removeItem(TOKEN_KEY); } catch (e) { /* ignore */ }
   },
-  // Opens the token dialog (index.html) - on a 401, or from Settings > Login.
-  ask(message) {
+  // Opens the sign-in dialog (index.html) on one of its panels (users.js authPanel) - on a 401,
+  // or from Settings > Login.
+  ask(message, panel = "login") {
     const dlg = document.getElementById("tokenDialog");
     if (!dlg || dlg.open) return;
     document.getElementById("tokenDialogMessage").textContent = message || "";
     document.getElementById("tokenInput").value = Auth.get();
+    if (typeof authPanel === "function") authPanel(panel);
     dlg.showModal();
   },
 };
@@ -64,8 +66,13 @@ async function apiRequest(method, path, params, body) {
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
   if (!resp.ok) throw await apiError(resp);
+  // a report's content changed (not its publishing): a published one refreshes its web page (reports.js)
+  if (method !== "GET" && REPORT_EDIT_PATHS.test(url.pathname) && !/\/published$/.test(url.pathname)) {
+    window.dispatchEvent(new CustomEvent("dix-report-changed"));
+  }
   return resp.json();
 }
+const REPORT_EDIT_PATHS = /^\/rpt\/v1\/(reports|sections|queries|results|scenarios|citations)(\/|$)/;
 
 // A file download through fetch (so the token goes in the Authorization header, which a plain link
 // cannot send): saved under the name the service gives in Content-Disposition, else `fallbackName`.
@@ -334,13 +341,23 @@ const Api = {
   // first and last event date of the region's published records (the Period slider's ends)
   dateBounds: (regId) => apiGet("/dmg/v1/analysis/records/date-range", { reg_id: regionOf(regId) }),
   geometries,
-  // Hazard-event footprints (the map's optional "Layers" overlay), one request per region.
-  hazEvents: async (regId) => {
-    const collections = await Promise.all(regionList(regId).map(reg =>
-      apiGet("/geo/v1/ogc/collections/hazevents/items", { limit: 500, reg_id: reg })
-        .catch(() => ({ features: [] }))));
-    return { type: "FeatureCollection", features: collections.flatMap(fc => fc.features || []) };
-  },
+  // Hazardous events of the region(s) for the Hazardous events menu and the map (Hazards service):
+  // those with a footprint or entered by hand, as GeoJSON (geometry null without a footprint).
+  hazEvents: (regId) => apiGet("/haz/v1/events.geojson", {
+    reg_id: regionList(regId).join(","), footprint_or_manual: true, limit: 5000, simplify: 0.0005, lang: uiLang(),
+  }),
+  hazEvent: (id) => apiGet(`/haz/v1/events/${encodeURIComponent(id)}`, { lang: uiLang() }),
+  hazSources: () => apiGet("/haz/v1/sources"),
+  createHazEvent: (body) => apiPost("/haz/v1/events", body),
+  updateHazEvent: (id, body) => apiPut(`/haz/v1/events/${encodeURIComponent(id)}`, body),
+  deleteHazEvent: (id) => apiDelete(`/haz/v1/events/${encodeURIComponent(id)}`),
+  // the Reports menu's Hazardous events view: a page of events (no geometry), the external repositories,
+  // a live search of one and the import of the records chosen (both haz:write)
+  hazEventList: (params) => apiGet("/haz/v1/events", params),
+  hazRepositories: () => apiGet("/haz/v1/repositories"),
+  searchHazRepository: (repo, params) => apiGet(`/haz/v1/repositories/${encodeURIComponent(repo)}/events`, params),
+  importHazRepository: (repo, ids) => apiPost(`/haz/v1/repositories/${encodeURIComponent(repo)}/import`, { event_ids: ids }),
+  hipsCatalogue: () => apiGet("/dmg/v1/hips/tree", { lang: uiLang() }),
   // Dasymetric hexagon layers of the region(s) (the Map options box's list); none when the
   // Dasymetric service is not running.
   dsmLayers: async (regId) => {
@@ -432,6 +449,8 @@ const Api = {
   createReport: (body) => apiPost("/rpt/v1/reports", { ...body, regions: body.regions ?? (regionList().length ? regionList() : undefined) }),
   updateReport: (repId, body) => apiPut(`/rpt/v1/reports/${enc(repId)}`, body),
   deleteReport: (repId) => apiDelete(`/rpt/v1/reports/${enc(repId)}`),
+  publishReport: (repId, html) => apiPut(`/rpt/v1/reports/${enc(repId)}/published`, { html }),
+  unpublishReport: (repId) => apiDelete(`/rpt/v1/reports/${enc(repId)}/published`),
   syncReport: (repId) => apiPost(`/rpt/v1/reports/${enc(repId)}/sync`),
   createSection: (repId, body) => apiPost(`/rpt/v1/reports/${enc(repId)}/sections`, body),
   moveSection: (sctId, direction) => apiPost(`/rpt/v1/sections/${enc(sctId)}/move`, { direction }),
@@ -500,9 +519,11 @@ const Api = {
 };
 
 // Token dialog (index.html): a new or removed token reloads the page so every panel refetches with it.
-document.getElementById("tokenDialog").addEventListener("close", (e) => {
-  const action = e.target.returnValue;
-  if (action === "save") Auth.set(document.getElementById("tokenInput").value.trim());
-  if (action === "clear") Auth.set("");
-  if (action === "save" || action === "clear") window.location.reload();
+document.getElementById("tokenSaveBtn").addEventListener("click", () => {
+  Auth.set(document.getElementById("tokenInput").value.trim());
+  window.location.reload();
+});
+document.getElementById("tokenClearBtn").addEventListener("click", () => {
+  Auth.set("");
+  window.location.reload();
 });

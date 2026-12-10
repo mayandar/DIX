@@ -41,8 +41,23 @@ pub fn check_query(q: &Value, loc: Value) -> Option<Value> {
 /// ResultStyle's validator: a scenario-produced result names its scenario.
 pub fn check_style(style: &Value, loc: Value) -> Option<Value> {
     let kind = style.get("kind").and_then(Value::as_str).unwrap_or("");
-    (kind.starts_with("scenario_") && !style.get("sce_id").is_some_and(crate::truthy))
-        .then(|| value_error(loc, "style.sce_id is required for a scenario-produced result", style))
+    if kind.starts_with("scenario_") && !style.get("sce_id").is_some_and(crate::truthy) {
+        return Some(value_error(loc, "style.sce_id is required for a scenario-produced result", style));
+    }
+    // the map or graph as the dashboard showed it: a PNG or JPEG data URL, 8 MB at most
+    match style.get("image") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(u)) if is_image_data_url(u) && u.len() <= MAX_IMAGE_BYTES => None,
+        Some(_) => Some(value_error(loc, "style.image must be a PNG or JPEG data URL of 8 MB at most", &json!(kind))),
+    }
+}
+
+pub const MAX_IMAGE_BYTES: usize = 8 * 1024 * 1024;
+
+/// data:image/png;base64,... or data:image/jpeg;base64,... with base64 characters only.
+pub fn is_image_data_url(u: &str) -> bool {
+    let body = u.strip_prefix("data:image/png;base64,").or_else(|| u.strip_prefix("data:image/jpeg;base64,"));
+    body.is_some_and(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'+' || c == b'/' || c == b'='))
 }
 
 /// ReportOptions: unique section keys and, per section, unique query keys; every query checked.

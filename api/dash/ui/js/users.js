@@ -1,9 +1,12 @@
 /* Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
- * Description: Users module of the dashboard (dix-dash /auth, users.rs). Sign-in with Google or
- * Microsoft: the provider sends the browser back to "/#token=..." (kept as the browser's token,
- * as a pasted one) or "#login=pending|error". Administrators get Settings > Users: enable / disable
- * users, set their role (administrator, analyst) and create / revoke the API keys of MCP clients.
- * Reports (reports.js enterReportsMode) open only when signed in.
+ * Description: Users module of the dashboard (dix-dash /auth, users.rs). The sign-in dialog
+ * (index.html #tokenDialog) has one panel at a time: sign in, create an account, reset password
+ * (from a "/#reset=..." link), change password. No e-mail is sent: "Forgot password?" says to ask an
+ * administrator, who makes a one-use reset link in Settings > Users and hands it over. A successful
+ * sign-in keeps the token in the browser (Auth, as a pasted one). Administrators get Settings > Users:
+ * enable / disable users, set their role (administrator, analyst), make reset links and create /
+ * revoke the API keys of MCP clients. Reports (reports.js enterReportsMode)
+ * open only when signed in.
  * Loaded after api.js (Auth, apiRequest) and before app.js, so the token is in place before the
  * first API call.
  */
@@ -11,22 +14,81 @@
 // The account the browser's token names ({signed_in, subject, admin, ...}), once /auth/me answers;
 // dixMeReady resolves to it (null when dix-dash does not answer).
 let dixMe = null;
+// the token of the reset link being used
+let resetToken = "";
 
-(function readSignIn() {
-  const h = new URLSearchParams(window.location.hash.slice(1));
-  const login = h.get("login");
-  if (h.get("token")) Auth.set(h.get("token"));
-  if (h.has("token") || login) history.replaceState(null, "", window.location.pathname + window.location.search);
-  if (login) window.addEventListener("load", () => Auth.ask(t(login === "pending" ? "signin_pending" : "signin_error")));
+const authTitles = { login: "signin_title", register: "auth_register", reset: "auth_set_password", password: "auth_change_password" };
+
+// Shows one panel of the sign-in dialog; the pasted-token section only beside "sign in".
+function authPanel(name) {
+  document.querySelectorAll("#tokenDialog [data-panel]").forEach(f => { f.hidden = f.dataset.panel !== name; });
+  document.querySelector("#tokenDialog .auth-token").hidden = name !== "login";
+  document.getElementById("authTitle").textContent = t(authTitles[name]);
+}
+
+const authSay = (text) => { document.getElementById("tokenDialogMessage").textContent = text || ""; };
+const authErr = (e) => String(e.message || e).replace(/^API error \d+: /, "");
+
+// {token} signs the browser in (and reloads: every panel refetches with it); {status: "pending"} waits.
+function authDone(r) {
+  if (r && r.token) {
+    Auth.set(r.token);
+    window.location.reload();
+    return;
+  }
+  authPanel("login");
+  authSay(t("signin_pending"));
+}
+
+(function readResetLink() {
+  const reset = new URLSearchParams(window.location.hash.slice(1)).get("reset");
+  if (!reset) return;
+  history.replaceState(null, "", window.location.pathname + window.location.search);
+  resetToken = reset;
+  window.addEventListener("load", () => Auth.ask(t("auth_reset_hint"), "reset"));
 })();
 
-// after readSignIn: a token just handed back is the one asked about
 const dixMeReady = apiRequest("GET", "/auth/me").then(me => (dixMe = me)).catch(() => null);
 
+document.getElementById("authForgotLink").addEventListener("click", (e) => {
+  e.preventDefault();
+  authSay(t("auth_forgot_hint"));
+});
+
+document.querySelectorAll("#tokenDialog [data-goto]").forEach(a => a.addEventListener("click", (e) => {
+  e.preventDefault();
+  authSay("");
+  authPanel(a.dataset.goto);
+}));
+
+// What each panel's form sends; a form's own checks (required, type=email, minlength) run first.
+const authSubmit = {
+  login: (f) => apiRequest("POST", "/auth/login", null, { email: f.email.value, password: f.password.value }).then(authDone),
+  register: (f) => apiRequest("POST", "/auth/register", null, { name: f.name.value, email: f.email.value, password: f.password.value }).then(authDone),
+  reset: (f) => apiRequest("POST", "/auth/reset", null, { token: resetToken, password: f.password.value }).then(authDone),
+  password: (f) => apiRequest("POST", "/auth/password", null, { current: f.current.value, password: f.password.value }).then(authDone),
+};
+
+document.querySelectorAll("#tokenDialog form[data-panel]").forEach(f => f.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (f.password2 && f.password2.value !== f.password.value) return authSay(t("auth_mismatch"));
+  const btn = f.querySelector("button");
+  btn.disabled = true;
+  try {
+    await authSubmit[f.dataset.panel](f);
+  } catch (err) {
+    authSay(authErr(err));
+  } finally {
+    btn.disabled = false;
+  }
+}));
+
+document.getElementById("authCloseBtn").addEventListener("click", () => document.getElementById("tokenDialog").close());
+
 const UsersApi = {
-  providers: () => apiRequest("GET", "/auth/providers"),
   users: () => apiRequest("GET", "/auth/users"),
   updateUser: (id, body) => apiRequest("PATCH", `/auth/users/${id}`, null, body),
+  resetLink: (id) => apiRequest("POST", `/auth/users/${id}/reset-link`),
   keys: () => apiRequest("GET", "/auth/keys"),
   createKey: (body) => apiRequest("POST", "/auth/keys", null, body),
   revokeKey: (keyId) => apiRequest("DELETE", `/auth/keys/${encodeURIComponent(keyId)}`),
@@ -45,12 +107,13 @@ async function renderUsers() {
   const users = await UsersApi.users();
   document.getElementById("usersBody").innerHTML = users.map(u => `<tr data-id="${u.user_id}">
       <td>${usersEsc(u.name || "")}<br><small>${usersEsc(u.email || "")}</small></td>
-      <td>${usersEsc(u.provider)}</td>
+      <td>${usersEsc(t(u.has_password ? "auth_yes" : "auth_no"))}</td>
       <td><select class="users-role">${["analyst", "administrator"].map(r =>
         `<option value="${r}"${r === u.role ? " selected" : ""}>${usersEsc(t(`role_${r}`))}</option>`).join("")}</select></td>
       <td><input type="checkbox" class="users-enabled"${u.enabled ? " checked" : ""}></td>
       <td>${usersDate(u.last_login_at)}</td>
-    </tr>`).join("") || `<tr><td colspan="5" class="hint">${usersEsc(t("users_none"))}</td></tr>`;
+      <td><button type="button" class="btn-secondary users-reset">${usersEsc(t("users_reset_link"))}</button></td>
+    </tr>`).join("") || `<tr><td colspan="6" class="hint">${usersEsc(t("users_none"))}</td></tr>`;
 }
 
 async function renderKeys() {
@@ -72,9 +135,11 @@ async function openAccount() {
   document.getElementById("accountLine").textContent = me.signed_in ? t("signed_in_as").replace("{who}", me.subject || "") : t("not_signed_in");
   document.getElementById("accountSignInBtn").hidden = me.signed_in;
   document.getElementById("accountSignOutBtn").hidden = !me.signed_in;
+  document.getElementById("accountPasswordBtn").hidden = me.kind !== "user";
   document.getElementById("usersAdmin").hidden = !me.admin;
   usersMessage("");
   document.getElementById("keyCreated").hidden = true;
+  document.getElementById("resetLinkMade").hidden = true;
   document.getElementById("usersDialog").showModal();
   if (!me.admin) return;
   try {
@@ -95,6 +160,22 @@ document.getElementById("usersBody").addEventListener("change", async (e) => {
   } catch (err) {
     usersMessage(err.message);
     await renderUsers();
+  }
+});
+
+// a one-use reset link for the user, shown once for the administrator to hand over
+document.getElementById("usersBody").addEventListener("click", async (e) => {
+  const btn = e.target.closest(".users-reset");
+  if (!btn) return;
+  const row = btn.closest("tr[data-id]");
+  try {
+    const r = await UsersApi.resetLink(row.dataset.id);
+    document.getElementById("resetLinkWho").textContent = t("users_reset_made").replace("{who}", row.querySelector("small").textContent).replace("{n}", r.minutes);
+    document.getElementById("resetLinkValue").value = r.link;
+    document.getElementById("resetLinkMade").hidden = false;
+    usersMessage("");
+  } catch (err) {
+    usersMessage(err.message);
   }
 });
 
@@ -132,18 +213,25 @@ document.getElementById("accountSignOutBtn").addEventListener("click", () => {
   Auth.set("");
   window.location.reload();
 });
+document.getElementById("accountPasswordBtn").addEventListener("click", () => {
+  document.getElementById("usersDialog").close();
+  Auth.ask("", "password");
+});
 document.getElementById("accountSignInBtn").addEventListener("click", () => {
   document.getElementById("usersDialog").close();
   Auth.ask("");
 });
 
-// Sign-in buttons for the configured providers; the signed-in account on the Login button.
-(async function initUsers() {
-  try {
-    const { providers } = await UsersApi.providers();
-    document.querySelectorAll("#signInProviders [data-provider]").forEach(a => { a.hidden = !providers.includes(a.dataset.provider); });
-    document.getElementById("signInProviders").hidden = !providers.length;
-  } catch (e) { /* an older dix-dash: token only */ }
-  const me = await dixMeReady;
-  if (me && me.signed_in) document.getElementById("loginBtn").title = me.subject || "";
-})();
+// Signed in: the first name (or the e-mail's name part) and the account ⚙ instead of Login.
+dixMeReady.then(me => {
+  if (!me || !me.signed_in) return;
+  const first = (me.name || "").trim().split(/\s+/)[0] || String(me.subject || "").split("@")[0];
+  const name = document.getElementById("accountName");
+  const greet = () => { name.textContent = t("welcome_name").replace("{name}", first); };
+  greet();
+  document.getElementById("languageSelect").addEventListener("change", () => setTimeout(greet, 0));
+  name.title = me.subject || "";
+  name.hidden = false;
+  document.getElementById("accountBtn").hidden = false;
+  document.getElementById("loginBtn").hidden = true;
+});

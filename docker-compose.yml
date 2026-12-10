@@ -21,6 +21,7 @@ x-service: &service
     DASH_DMG_URL: http://dmg:9002
     DASH_RPT_URL: http://rpt:9003
     DASH_DSM_URL: http://dsm:9005
+    DASH_HAZ_URL: http://haz:9006
   depends_on: [db]
   restart: unless-stopped
 
@@ -74,6 +75,12 @@ services:
     volumes: ["./data:/app/data:ro"]
     profiles: [full]
 
+  haz:
+    <<: *service
+    build: { context: ., args: { SERVICE: dix-haz } }
+    ports: ["9006:9006"]
+    profiles: [full]
+
   etl:   # docker compose --profile full run --rm etl -c COL -d datacards
     <<: *service
     build: { context: ., args: { SERVICE: dix-etl } }
@@ -89,7 +96,7 @@ services:
     <<: *service
     build: { context: ., args: { SERVICE: dix-dash } }
     ports: ["9000:9000"]
-    depends_on: [geo, ref, dmg, rpt, dsm]
+    depends_on: [geo, ref, dmg, rpt, dsm, haz]
     profiles: [full]
 
 volumes:

@@ -22,6 +22,10 @@
     "my-dix-dasymetric": {
       "type": "http",
       "url": "http://localhost:9005/mcp"
+    },
+    "my-dix-hazards": {
+      "type": "http",
+      "url": "http://localhost:9006/mcp"
     }
   }
 }

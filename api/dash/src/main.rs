@@ -1,10 +1,11 @@
 // Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 // Description: Dashboard host (dix-dash, port 9000). Serves the browser app and forwards /geo, /ref,
-// /dmg, /rpt and /dsm requests to the services (Dasymetric optional: its hexagon layers in the
+// /dmg, /rpt, /dsm and /haz requests to the services (Dasymetric and Hazards optional: its hexagon layers in the
 // thematic map), so the page, its API calls and the embedded Reference module (/ref/ui) share one
 // origin: no CORS, one token in the browser. The proxied requests are not checked here; each service
 // enforces its own scopes. Big JSON answers travel gzip-compressed to the browser. Also the Users
-// module (/auth, users.rs): sign-in with Google or Microsoft, users and roles, API keys.
+// module (/auth, users.rs): register and sign in with e-mail and password, reset links made by an
+// administrator (or `dix-dash reset-link <e-mail>`), users and roles, API keys.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,13 +27,15 @@ mod users;
 
 /// request headers passed on to a service, and response headers passed back
 const FORWARD_REQUEST: &[&str] = &["authorization", "x-api-key", "content-type", "accept", "accept-language"];
-const FORWARD_RESPONSE: &[&str] = &["content-type", "content-disposition", "cache-control", "location", "www-authenticate"];
+const FORWARD_RESPONSE: &[&str] =
+    &["content-type", "content-disposition", "cache-control", "location", "www-authenticate", "content-security-policy", "x-content-type-options"];
 const SERVICES: &[(&str, &str, &str)] = &[
     ("geo", "DASH_GEO_URL", "http://127.0.0.1:9004"),
     ("ref", "DASH_REF_URL", "http://127.0.0.1:9001"),
     ("dmg", "DASH_DMG_URL", "http://127.0.0.1:9002"),
     ("rpt", "DASH_RPT_URL", "http://127.0.0.1:9003"),
     ("dsm", "DASH_DSM_URL", "http://127.0.0.1:9005"),
+    ("haz", "DASH_HAZ_URL", "http://127.0.0.1:9006"),
 ];
 
 struct Dash {
@@ -171,7 +174,20 @@ async fn main() -> anyhow::Result<()> {
         .build()?;
     let title = settings.get("DIX_TITLE").unwrap_or_else(|| "DIX".into());
     let db = dix_common::db::Db::connect(&settings, "dix-dash", settings.db_pool_max)?;
-    let users = Arc::new(users::Users::new(&settings, db, http.clone()));
+    let users = Arc::new(users::Users::new(&settings, db)?);
+    // `dix-dash reset-link <e-mail>`: prints a password-reset link (no e-mail is sent) and exits
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        [] => {}
+        ["reset-link", email] => {
+            match users.reset_link_for_email(email).await? {
+                Some(link) => println!("{link}\n(one use, valid {} minutes)", users::LINK_MINUTES),
+                None => anyhow::bail!("no account with e-mail {email}"),
+            }
+            return Ok(());
+        }
+        _ => anyhow::bail!("usage: dix-dash                       (serve the dashboard)\n       dix-dash reset-link <e-mail>  (print a password-reset link)"),
+    }
     let dash = Arc::new(Dash { peers, http, instance: settings.install_name(), title });
     let dir = ui_dir(&settings);
     if !dir.join("index.html").exists() {

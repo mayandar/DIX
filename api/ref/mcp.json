@@ -458,7 +458,7 @@
     "openWorldHint": false,
     "readOnlyHint": true
    },
-   "description": "How much of a count (people, houses, crop production...: a reference with aggre_function sum) lies inside\nfootprints - the features of a geo layer (lay_id such as COL_haz, optionally geo_ids) or a WGS84 GeoJSON\npolygon. Each admin unit's value is spread over its Sentinel-2 10 m land cover by class weight: weights is a\npreset (population, built, crops, agriculture, livestock, forest, land) or {class: weight} with classes\nwater, trees, flooded_vegetation, crops, built_area, bare_ground, snow_ice, rangeland. Returns per footprint\nthe estimate, the plain areal estimate, hectares per class and each unit's share.",
+   "description": "How much of a count (people, houses, crop production...: a reference with aggre_function sum) lies inside\nfootprints - the features of a geo layer (lay_id such as COL_basins, optionally geo_ids) or a WGS84 GeoJSON\npolygon. Each admin unit's value is spread over its Sentinel-2 10 m land cover by class weight: weights is a\npreset (population, built, crops, agriculture, livestock, forest, land) or {class: weight} with classes\nwater, trees, flooded_vegetation, crops, built_area, bare_ground, snow_ice, rangeland. Returns per footprint\nthe estimate, the plain areal estimate, hectares per class and each unit's share.",
    "inputSchema": {
     "properties": {
      "ref_id": {

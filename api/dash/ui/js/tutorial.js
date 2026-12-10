@@ -101,8 +101,15 @@ const TUTORIAL_TEXT = {
       from there.</p>`],
     hazevents: ["6. Hazardous events", `<p>The triangle button, left of the Reference, lists the region's
       hazardous events (GDACS earthquake, cyclone, flood and drought footprints). Select one or more: they are
-      drawn on the map and the query takes the places they touch (at the geographic level) and the period from
-      the first start to the last end. <b>Clear</b> removes them.</p>`],
+      drawn on the map, over your query. Check <b>Use in the query</b> and the query takes the places they touch
+      (at the geographic level) and the period from the first start to the last end. <b>Clear</b> removes them.</p>
+      <p>The button beside each event shows its hazard, period, source, severity and countries. Signed-in editors
+      also edit or delete it there, and add events with <b>+ New event</b>: the hazard type at least, the start
+      year at least, the source, and optionally a footprint drawn on the map or loaded from a GeoJSON file.</p>
+      <p>In <b>Reports</b>, the <b>Hazardous events</b> button (beside References and Functions) lists them all with
+      filters and shows each one with its footprint. Editors import events there from GDACS, USGS earthquakes or
+      NASA EONET: <b>Import from repositories</b> searches one (nothing is stored), then imports the records you
+      check.</p>`],
     reference: ["7. Compare with another figure (Reference)", `<p>The chart-and-line button left of the "?" adds a
       second variable that does not come from the disaster records: population, minimum wage… and its year.</p>
       <p>The graphs add it on a second axis. When it has values below the country level, the map can be
@@ -325,8 +332,17 @@ const TUTORIAL_TEXT = {
       desde ahí.</p>`],
     hazevents: ["6. Eventos peligrosos", `<p>El botón del triángulo, a la izquierda de la Referencia, lista los
       eventos peligrosos de la región (huellas de sismos, ciclones, inundaciones y sequías de GDACS). Elija uno o
-      varios: se dibujan en el mapa y la consulta toma los lugares que tocan (en el nivel geográfico) y el periodo
-      del primer inicio al último fin. <b>Limpiar</b> los quita.</p>`],
+      varios: se dibujan en el mapa, sobre su consulta. Marque <b>Usar en la consulta</b> y la consulta toma los
+      lugares que tocan (en el nivel geográfico) y el periodo del primer inicio al último fin. <b>Limpiar</b> los
+      quita.</p>
+      <p>El botón junto a cada evento muestra su amenaza, periodo, fuente, severidad y países. Los editores con
+      sesión iniciada también lo editan o eliminan allí, y agregan eventos con <b>+ Nuevo evento</b>: al menos el
+      tipo de amenaza, al menos el año de inicio, la fuente y, si quieren, una huella dibujada en el mapa o
+      cargada de un archivo GeoJSON.</p></p>
+      <p>En <b>Reportes</b>, el botón <b>Eventos peligrosos</b> (junto a Referencias y Funciones) los lista todos con
+      filtros y muestra cada uno con su huella. Los editores importan eventos allí desde GDACS, sismos del USGS o
+      NASA EONET: <b>Importar de repositorios</b> busca en uno (nada se guarda) y luego importa los registros que
+      marque.`],
     reference: ["7. Comparar con otra cifra (Referencia)", `<p>El botón de barras y línea a la izquierda del "?"
       agrega una segunda variable que no viene de los registros de desastres: población, salario mínimo… y su año.</p>
       <p>Los gráficos la añaden en un segundo eje. Si tiene valores por debajo del nivel nacional, el mapa puede

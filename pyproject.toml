@@ -17,6 +17,7 @@ dependencies = [
     "dix-dmg",
     "dix-etl",
     "dix-dsm",
+    "dix-haz",
 ]
 
 [dependency-groups]
@@ -33,6 +34,7 @@ dix-common = { workspace = true }
 dix-ref = { workspace = true }
 dix-dmg = { workspace = true }
 dix-dsm = { workspace = true }
+dix-haz = { workspace = true }
 dix-etl = { workspace = true }
 
 [tool.uv]

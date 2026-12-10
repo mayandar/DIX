@@ -46,10 +46,42 @@ function autoReferenceYear(ref) {
   return Math.max(ref.min_year, Math.min(ref.max_year, y));
 }
 
-// A reference with values below the country level (and per year, not per period):
-// the only kind that can vary across the map's places, so the only kind drawn on it.
+// The admin level the map shows: the Totalization's geographic level (COL_lev2 -> 2,
+// COL_country -> 0); null without one (the records' own places, of mixed levels).
+function mapAdminLevel() {
+  const m = /_(?:country|lev(\d+))$/.exec(state.geoLevel || "");
+  return m ? (m[1] ? Number(m[1]) : 0) : null;
+}
+
+// Whether the Reference service's aggregate gives the units of `level` values, by its rules:
+// stored at that level; combined from deeper units (an aggre_function it knows); or copied
+// down from a parent below the country (disagg_function equal / copy / same - a country value
+// copied to every unit would not vary across the map).
+const REF_ROLL_UP = ["sum", "average", "avg", "min", "max", "first", "last"];
+const REF_COPY_DOWN = ["equal", "copy", "same"];
+function referenceHasLevel(ref, level) {
+  const f = (v) => String(v || "").toLowerCase();
+  return ref.levels.includes(level)
+    || (REF_ROLL_UP.includes(f(ref.aggre_function)) && ref.levels.some(l => l > level))
+    || (REF_COPY_DOWN.includes(f(ref.disagg_function)) && ref.levels.some(l => l > 0 && l < level));
+}
+
+// The level whose reference values the map draws for its `level`: that level when the reference
+// has values there (stored, or combined from deeper units with its aggre_function), else the
+// deepest coarser one that has, but never the country for a subnational map (one circle for the
+// whole country says nothing about its places); null when none.
+function referenceLevelFor(ref, level) {
+  for (let l = level; l >= (level > 0 ? 1 : 0); l--) if (referenceHasLevel(ref, l)) return l;
+  return null;
+}
+
+// A reference the map can draw (per year, not per period): with values for the map's admin level
+// or a coarser subnational one (referenceLevelFor); at the country level, with a country value;
+// when the map has no level of its own, with values anywhere below the country level.
 function isSubnationalReference(ref) {
-  return !!ref && !ref.series && Array.isArray(ref.levels) && ref.levels.length > 0 && Math.max(...ref.levels) > 0;
+  if (!ref || ref.series || !Array.isArray(ref.levels) || !ref.levels.length) return false;
+  const level = mapAdminLevel();
+  return level == null ? Math.max(...ref.levels) > 0 : referenceLevelFor(ref, level) != null;
 }
 
 function multivariateOn() {
@@ -78,32 +110,52 @@ function regionOfGeoId(geoId) {
 // reference's aggre_function, or the parent's copied down - as everywhere in
 // DIX). One call per (region, admin level) present; level = guuid length / 5 - 1.
 // Returns {label, year, values: Map geo_id -> value} or null with no reference.
-async function referenceValuesFor(geoIds) {
+// forMap: places whose level the reference has no values for take them from their ancestor at
+// referenceLevelFor() instead, returned apart (the charts keep values of the places' own level):
+// coarse: Map ancestor geo_id -> {value, name, level, geometry}, the circles the map draws there.
+async function referenceValuesFor(geoIds, forMap = false) {
   const ref = currentReference();
   if (!ref || ref.series) return null; // per-period references: Time Series only
-  return referenceValuesOf(ref, referenceYear(), referenceLabel(), geoIds);
+  return referenceValuesOf(ref, referenceYear(), referenceLabel(), geoIds, forMap);
 }
 
 // The same for any reference at a given year.
-async function referenceValuesOf(ref, year, label, geoIds) {
-  const groups = new Set();
+async function referenceValuesOf(ref, year, label, geoIds, forMap = false) {
+  const groups = new Map(); // "reg|level" -> the places' ids
   geoIds.forEach(id => {
     if (!id || id.length % 5) return;
     const reg = regionOfGeoId(id);
-    if (reg && ref.regions.includes(reg)) groups.add(`${reg}|${id.length / 5 - 1}`);
+    if (!reg || !ref.regions.includes(reg)) return;
+    const g = `${reg}|${id.length / 5 - 1}`;
+    if (!groups.has(g)) groups.set(g, []);
+    groups.get(g).push(id);
   });
-  const values = new Map();
-  await Promise.all([...groups].map(async g => {
-    const [reg, level] = g.split("|");
+  const values = new Map(), coarse = new Map();
+  const unitsAt = (reg, level) => cachedRef(`agg|${ref.ref_id}|${reg}|${level}|${year}`,
+    () => Api.referenceAggregate(ref.ref_id, reg, level, year)).then(agg => agg.units || []);
+  await Promise.all([...groups].map(async ([g, ids]) => {
+    const [reg, lv] = g.split("|");
+    const level = Number(lv);
+    const at = forMap ? referenceLevelFor(ref, level) : level;
+    if (at == null) return;
     try {
-      const agg = await cachedRef(`agg|${ref.ref_id}|${g}|${year}`,
-        () => Api.referenceAggregate(ref.ref_id, reg, Number(level), year));
-      (agg.units || []).forEach(u => { if (u.value != null) values.set(u.geo_id, u.value); });
+      const units = await unitsAt(reg, at);
+      if (at === level) {
+        units.forEach(u => { if (u.value != null) values.set(u.geo_id, u.value); });
+        return;
+      }
+      const wanted = new Set(ids.map(id => id.slice(0, (at + 1) * 5)));
+      units.forEach(u => { if (u.value != null && wanted.has(u.geo_id)) coarse.set(u.geo_id, { value: u.value, name: u.geo_name, level: at }); });
     } catch (e) {
       console.warn("reference values", ref.ref_id, g, e);
     }
   }));
-  return { label, year, values };
+  if (coarse.size) {
+    // the coarser units' shapes, for where their circles go
+    const geoms = await Api.geometries([...coarse.keys()]).catch(() => ({}));
+    coarse.forEach((c, id) => { c.geometry = geoms[id] || null; });
+  }
+  return { label, year, values, coarse };
 }
 
 // Year(s) a time-series bucket label spans: "2015", "2015-03", "2015-P14", "2015-03-02"
@@ -377,6 +429,28 @@ function renderReferenceYearOptions() {
   sel.value = RefVar.year;
 }
 
+// The name of the map's geographic level (the Totalization's option), or "".
+function mapLevelName() {
+  const opt = document.getElementById("geoLevelSelect").selectedOptions[0];
+  return opt && opt.value ? opt.textContent : "";
+}
+
+// The name of an admin level as the Totalization lists it (0 = country), else the number.
+function adminLevelName(level) {
+  const re = new RegExp(level ? `_lev${level}$` : "_country$");
+  const opt = [...document.getElementById("geoLevelSelect").options].find(o => re.test(o.value));
+  return opt ? opt.textContent : String(level);
+}
+
+// How the reference is drawn at the map's level: there, or per a coarser level.
+function mapAvailableText(ref) {
+  const level = mapAdminLevel();
+  if (level == null) return t("ref_map_available");
+  const at = referenceLevelFor(ref, level);
+  return at === level ? t("ref_map_available_level").replace("{level}", mapLevelName())
+    : t("ref_map_coarse").replace("{level}", adminLevelName(at));
+}
+
 function renderReferenceOptions() {
   const sel = document.getElementById("refVariableSelect");
   const none = document.createElement("option");
@@ -402,8 +476,11 @@ function renderReferenceOptions() {
       const national = (Math.max(...r.levels) === 0 ? ` · ${t("ref_national")}` : "")
         + (r.series ? ` · ${t("ref_per_period")}` : "");
       const years = r.in_period === false ? `${r.min_year}, ${t("ref_nearest_year")}` : `${r.min_year}-${r.max_year}`;
-      o.textContent = `${r.name} (${years})${national}`;
-      o.title = [r.description, `${r.ref_id} · ${t("ref_levels")}: ${r.levels.join(", ")}`].filter(Boolean).join("\n");
+      // a map icon first when the reference can be drawn on the map (circles over the choropleth)
+      const mappable = isSubnationalReference(r);
+      o.textContent = `${mappable ? "🗺️ " : ""}${r.name} (${years})${national}`;
+      o.title = [r.description, mappable ? mapAvailableText(r) : "", `${r.ref_id} · ${t("ref_levels")}: ${r.levels.join(", ")}`,
+        r.citation ? `${t("ref_source")}: ${r.citation}` : ""].filter(Boolean).join("\n");
       og.appendChild(o);
     });
     children.push(og);
@@ -482,15 +559,39 @@ function renderReferenceMapMode() {
   const sub = isSubnationalReference(ref);
   box.querySelector('input[value="multivariate"]').disabled = !sub;
   document.getElementById("refMultiOption").classList.toggle("disabled", !sub);
-  document.getElementById("refMultiHint").hidden = !ref || sub || !!ref.series;
+  const hint = document.getElementById("refMultiHint");
+  hint.hidden = !ref || sub || !!ref.series;
+  if (!hint.hidden) {
+    // values below the country, but not for the map's level: name the level
+    hint.textContent = mapAdminLevel() > 0 && Math.max(...ref.levels) > 0
+      ? t("ref_multi_level").replace("{level}", mapLevelName())
+      : t("ref_multi_national");
+  }
   const multi = multivariateOn();
   box.querySelector(`input[value="${multi ? "multivariate" : "thematic"}"]`).checked = true;
 
+  renderReferenceSource(ref);
   const btn = document.getElementById("refMenuBtn");
   btn.querySelector(".ref-menu-dot").hidden = !ref;
   btn.classList.toggle("active", !!ref);
   btn.title = ref ? `${t("ref_variable_label")}: ${ref.name}${multi ? ` · ${t("ref_map_multivariate")}` : ""}` : t("ref_variable_title");
   btn.setAttribute("aria-label", t("ref_variable_label"));
+}
+
+// The chosen reference's source: its citation, the URL in it as a link opening in a new tab.
+function renderReferenceSource(ref) {
+  const el = document.getElementById("refSource");
+  el.hidden = !(ref && ref.citation);
+  if (el.hidden) { el.replaceChildren(); return; }
+  const text = ref.citation;
+  const m = /https?:\/\/[^\s,;)]+/.exec(text);
+  const parts = [`${t("ref_source")}: `, m ? text.slice(0, m.index) : text];
+  if (m) {
+    const a = document.createElement("a");
+    a.href = m[0]; a.target = "_blank"; a.rel = "noopener noreferrer"; a.textContent = m[0];
+    parts.push(a, text.slice(m.index + m[0].length));
+  }
+  el.replaceChildren(...parts);
 }
 
 // Back to no reference (the Reset of the query panel).

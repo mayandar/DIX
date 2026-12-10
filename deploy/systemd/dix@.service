@@ -2,10 +2,10 @@
 # Description: One dix service under systemd, its Rust binary from target/release (cargo build --release;
 # no containers).
 # The instance name is the service's command: dix@dix-geo, dix@dix-ref, dix@dix-dmg,
-# dix@dix-rpt, dix@dix-dsm, dix@dix-dash. Settings come from /opt/dix/.env (HOST=127.0.0.1: only
+# dix@dix-rpt, dix@dix-dsm, dix@dix-haz, dix@dix-dash. Settings come from /opt/dix/.env (HOST=127.0.0.1: only
 # nginx faces the internet, through the dashboard on 9000).
 #   sudo cp deploy/systemd/dix@.service /etc/systemd/system/ && sudo systemctl daemon-reload
-#   sudo systemctl enable --now dix@dix-geo dix@dix-ref dix@dix-dmg dix@dix-rpt dix@dix-dsm dix@dix-dash
+#   sudo systemctl enable --now dix@dix-geo dix@dix-ref dix@dix-dmg dix@dix-rpt dix@dix-dsm dix@dix-haz dix@dix-dash
 #   journalctl -u dix@dix-dmg -f
 
 [Unit]

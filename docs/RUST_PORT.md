@@ -5,7 +5,7 @@
 
 User decision (2026-11-27): the **services' API** (REST + MCP of Geography, Reference, Damages,
 Reports, Dasymetric and the Dashboard host) moves to Rust; Python keeps the ETL (`dix-etl`), the
-data loaders (`dix-ref-*`, `dix-dmg-gdacs/rud/ungrd`, `dix-dsm-*`), the migrations (`dix-migrate`)
+data loaders (`dix-ref-*`, `dix-dmg-rud/ungrd`, `dix-haz-gdacs`, `dix-dsm-*`), the migrations (`dix-migrate`)
 and `dix-token`. One Cargo workspace (root `Cargo.toml`), one binary per service, same ports,
 schemas and one-writer rules. REST paths, JSON answers and MCP tool names/schemas stay identical.
 

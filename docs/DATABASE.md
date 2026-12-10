@@ -31,7 +31,8 @@ unless stated).
 |---|---|---|---|---|
 | `geo` | Geography (9004), role `dix_geo` | Regions (countries), layers, admin units and other geometries (guuid prefix tree) | 5 | `layer_data` 99 k rows, 1.1 GB (geometries) |
 | `ref` | Reference (9001), role `dix_ref` | Reference datasets (population, GDP, indices...) and their values per admin unit and year / period | 5 | `ref_items` 7.5 M, `ref_series` 3.7 M |
-| `dmg` | Damages (9002), role `dix_dmg` | Disaster records, their human effects, damaged assets, disruptions; HIPs catalogue; hazardous events | 18 + 2 materialized views | `records` 1.1 M, `human` 1.1 M, `damages` 1.1 M, `events` 160 k |
+| `dmg` | Damages (9002), role `dix_dmg` | Disaster records, their human effects, damaged assets, disruptions; HIPs catalogue | 16 + 2 materialized views | `records` 1.1 M, `human` 1.1 M, `damages` 1.1 M |
+| `haz` | Hazards (9006), role `dix_haz` | Hazardous events: HIP, period, source, severity, affected countries, spatial footprints; links to records | 3 | `events` 160 k, `footprints` 1.5 k (55 MB) |
 | `rpt` | Reports (9003), role `dix_rpt` | Reports, sections, queries, scenarios, formulas, calculators, analysis and AI runs, retrieval index | 16 | all small |
 | `dsm` | Dasymetric (9005), role `dix_dsm` | Land cover / population / disturbance rasters summarised on H3 hexagons, and layers that weight them | 4 | `grid_cells` 33 M, 10 GB |
 | `etl` | DIX_ETL (`dix-etl` CLI), role `dix_etl` | ETL state: DesInventar regions, DELTA ids, runs, transfer log, translation cache, place-code aliases | 6 | `delta_ids` 2.3 M, `transfer_log` 690 k |
@@ -84,9 +85,9 @@ called `geo_id` / `geogra_id` elsewhere) and scoped by a region (`geo.region.reg
 
 ![dmg - records and their facts](database/dmg_records.png)
 
-### 2.5 dmg - Damages: catalogues, hazards and events
+### 2.5 dmg - Damages: catalogues and hazards (HIPs)
 
-![dmg - catalogues, hazards and events](database/dmg_catalogues.png)
+![dmg - catalogues and hazards](database/dmg_catalogues.png)
 
 ### 2.6 rpt - Reports
 
@@ -100,7 +101,8 @@ called `geo_id` / `geogra_id` elsewhere) and scoped by a region (`geo.region.reg
 
 ![etl - DIX_ETL](database/etl.png)
 
-`sys.schema_migrations` and `sys.api_keys` have no relations.
+`sys.schema_migrations` and `sys.api_keys` have no relations; `sys.user_tokens.user_id` references
+`sys.users`.
 
 ---
 
@@ -113,10 +115,11 @@ These are not visible in the catalogue but every query relies on them.
   `0004600002` → municipality `000460000200xxx`... Ancestors are prefixes
   (`dix_common.sql.ancestor_ids`), descendants are `guuid LIKE 'prefix%'` (or the range
   `>= id AND < id || 'Z'`, safe with the Windows collation). `guuid_parent` holds the same information.
-  Non-admin geometries (hazard footprints, basins) are also `layer_data` rows of their own layers.
+  Non-admin geometries (basins) are also `layer_data` rows of their own layers; hazard event footprints
+  are in `haz.footprints` (Hazards) since migration 026.
 - **Layer ids**: `<REG>_country` (level 0), `<REG>_lev1` ... `<REG>_lev6` (admin levels; level n =
-  DesInventar level n-1), `<REG>_haz` (hazard event footprints, `laytype_id = 'hazevents'`),
-  `<REG>_basins`.
+  DesInventar level n-1), `<REG>_basins` (the `<REG>_haz` hazard footprint layers were moved to
+  `haz.footprints` by migration 026).
 - **Region-defined ids**: a `dmg.humaneff`, `dmg.assets` or `dmg.sectors` id of the form
   `<REG>=<field>` is a DesInventar extra field of that region; ids without `=` are the standard,
   shared catalogue. `dmg.regeffects` lists which of them a region uses.
@@ -165,14 +168,14 @@ Master list of regions. A region is usually a country (ISO3 code); every other s
 | laytype_desc | varchar | | | |
 | url | varchar | | | |
 
-#### `geo.layers` - layers of a region (612 rows: 461 admin, 148 hazevents, 2 basins)
+#### `geo.layers` - layers of a region (463 rows: 461 admin, 2 basins; the 148 hazevents layers went to `haz.footprints` in migrations 026 / 028)
 
 One layer per admin level and per thematic geometry set of a region.
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
 | reg_id | varchar | NN | FK → geo.region | Region |
-| lay_id | varchar | NN | PK | `<REG>_country`, `<REG>_lev<n>`, `<REG>_haz`, `<REG>_basins` |
+| lay_id | varchar | NN | PK | `<REG>_country`, `<REG>_lev<n>`, `<REG>_basins` |
 | label | varchar | | | Short label |
 | name | varchar | | | Level name in the region's language (`Departamento`, `Municipio`) |
 | description | text | | | |
@@ -465,51 +468,6 @@ The HIPs network (cascading / associated hazards).
 | geo_id | varchar | NN | PK, FK → geo.layer_data | |
 | desc | text | | | |
 
-#### `dmg.events` - hazardous events from external sources (160 k rows)
-
-One row per event (GDACS: EQ 115 k, WF 33 k, FL 8.7 k, TC 1.5 k, DR, VO). Footprints are
-`geo.layer_data` rows of the `<REG>_haz` layers.
-
-| Column | Type | Null | Key | Description |
-|---|---|---|---|---|
-| event_id | varchar | NN | PK | `<source>:<type>:<source id>`, e.g. `gdacs:EQ:1358924` |
-| source | varchar | NN | UQ | `GDACS` |
-| source_id | varchar | NN | UQ | The source's event id |
-| event_type | varchar | NN | UQ | Source type code: `EQ`, `TC`, `FL`, `VO`, `DR`, `WF` |
-| hip_id | varchar | | FK → dmg.groups | HIP of the event (indexed) |
-| name | text | | | |
-| description | text | | | |
-| glide | varchar | | | GLIDE number when given |
-| alert_level | varchar | | | `Green`, `Orange`, `Red` |
-| alert_score | real | | | |
-| severity | double precision | | | Magnitude / wind speed / ... |
-| severity_unit | varchar | | | |
-| severity_text | text | | | |
-| date_from, date_to | timestamptz | | | Event period (`date_from` indexed) |
-| iso3 | varchar | | | Main country as the source says |
-| countries | varchar[] | NN | | ISO3 of every affected country |
-| regions | varchar[] | NN | | Of those, the DIX regions (GIN indexed) |
-| lon, lat | double precision | | | Epicentre / centre |
-| episode | varchar | | | Source's latest episode |
-| url | text | | | Event report page |
-| data | jsonb | NN | | Source record as received |
-| footprint_status | varchar | | | NULL not fetched, `done`, `none` (no geometry), `error` |
-| imported, updated | timestamptz | NN | | |
-
-#### `dmg.event_records` - event ↔ record links (empty)
-
-Candidate links found by hazard, date window and footprint, then reviewed.
-
-| Column | Type | Null | Key | Description |
-|---|---|---|---|---|
-| event_id | varchar | NN | PK, FK → dmg.events (cascade) | |
-| record_id | varchar | NN | PK, FK → dmg.records (cascade) | Indexed |
-| method | varchar | NN | | How the link was found (e.g. `type+date+footprint`) |
-| score | real | | | Match score |
-| status | varchar | NN | | `candidate` (default), `accepted`, `rejected` |
-| reviewer | varchar | | | |
-| created | timestamptz | NN | | |
-
 #### `dmg.translation` - names in other languages (762 rows)
 
 | Column | Type | Null | Key | Description |
@@ -568,6 +526,7 @@ Only records with at least one indicator; refreshed with `record_impacts`.
 | report_type | varchar | | | `plain`, `json`, `infographic` |
 | options | json | | | Sharing and automatic generation (periodicity) |
 | regions | varchar | | | DIX_4 free text; superseded by `rpt.rp_report_regions` |
+| owner | varchar | | | Who created it (caller subject, migration 030); only the owner or an administrator changes it; NULL = before 030, administrators only |
 
 #### `rpt.rpsections` - sections of a report (8 rows)
 
@@ -624,6 +583,13 @@ A scenario hangs from a section; its details link it to references and formulas.
 | rep_id | varchar | | FK → rpt.reports (cascade) | |
 | citation | varchar | NN | | |
 | url | varchar | | | |
+
+#### `rpt.rp_published` - published reports as web pages (migration 025)
+
+One row per published report: the standalone page made by the dashboard when it was published
+(graphs and maps as PNG images), shown to anyone at `GET /rpt/v1/public/reports/{rep_id}`. `rep_id`
+(PK, FK → rpt.reports, cascade), `html` (text), `published_at` (timestamptz), `published_by` (who
+published it). Publishing again replaces it; status Draft deletes it.
 
 #### `rpt.rp_report_regions` - regions a report applies to (6 rows)
 
@@ -891,12 +857,88 @@ Keys look like `dix_<key_id>_<secret>`; only a SHA-256 of the secret is stored.
 | created_at | timestamptz | NN | | |
 | expires_at, revoked_at, last_used_at | timestamptz | | | |
 
+#### `sys.users` - dashboard users (migrations 023, 024)
+
+Written by dix-dash (role `dix_dash`); the services read role, enabled flag and session generation on
+every request.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| user_id | bigserial | NN | PK | Tokens name it: `user:<user_id>:<session_gen>` |
+| email | varchar | NN | UQ | Lower case; the sign-in name |
+| name | varchar | | | |
+| password_hash | varchar | | | Argon2id PHC string; null: no password yet ("forgot password" sets one) |
+| role | varchar | NN | | `administrator` or `analyst` |
+| enabled | boolean | NN | | False until an administrator enables it (the first `DIX_ADMIN_EMAILS` address starts enabled) |
+| failed_logins | integer | NN | | Wrong passwords in a row; 5 lock the account |
+| locked_until | timestamptz | | | |
+| session_gen | integer | NN | | Raised on a password change or reset: older tokens stop working |
+| created_at, last_login_at | timestamptz | | | |
+
+#### `sys.user_tokens` - one-use password-reset links (migration 024)
+
+Made by an administrator (Settings > Users) or `dix-dash reset-link <e-mail>`; nothing is e-mailed.
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| token_hash | varchar | NN | PK | SHA-256 of the token in the link |
+| user_id | bigint | NN | FK | `sys.users`, cascade |
+| purpose | varchar | NN | | `reset` (`confirm` allowed by the check, unused) |
+| expires_at | timestamptz | NN | | One hour after creation |
+| used_at, created_at | timestamptz | | | |
+
 #### `sys.unvalidated_constraints` - view
 
 Foreign keys in `geo`, `ref`, `dmg`, `rpt` left `NOT VALID` because of orphan rows (columns
 `schema_name`, `table_name`, `constraint_name`, `definition`). Empty in my-dix: every FK is validated.
 
 ---
+
+### 4.8 haz - Hazards
+
+Written only by the Hazards service (9006, role `dix_haz`) and its GDACS importer `dix-haz-gdacs`
+(migration 026, which moved the former `dmg.events` / `dmg.event_records` here and the footprints out of
+Geography's `<REG>_haz` layers). Events and their footprints are both in `haz` (026 put the footprints in a schema `hfp`; 028 moved them
+to `haz.footprints` and dropped it). HIP names, the DIX regions and their country geometries are read from `dmg.groups` /
+`dmg.translation`, `geo.region` and `geo.layer_data` (grants). Events imported from a repository in the
+dashboard (GDACS, USGS, NASA EONET) have ids `gdacs:`, `usgs:`, `eonet:<category>:` and `created_by` set to
+who imported them.
+
+#### `haz.events` - hazardous events (160 k rows: GDACS, and events entered by hand)
+
+| Column | Type | Null | Key | Description |
+|---|---|---|---|---|
+| event_id | varchar | NN | PK | `gdacs:<type>:<id>` (imported) or `haz_<10 hex>` (entered by hand) |
+| hip_id | varchar | NN | FK → dmg.groups | A HIP type, cluster or specific hazard (at least the type; indexed) |
+| start_year, start_month, start_day | smallint | year NN | | Start: the year at least (a day needs its month) |
+| end_year, end_month, end_day | smallint | | | End (optional; a month needs its year) |
+| date_from, date_to | date | | generated | First and last day covered: "2024" = 2024-01-01..2024-12-31; no end = the start's period. CHECK date_to >= date_from (indexed) |
+| source | varchar | NN | UQ (with event_type, source_id) | Where the information comes from (not blank) |
+| description | text | | | GDACS: its HTML description |
+| severity | varchar | | | `yellow`, `orange`, `red` (GDACS alert Green / Orange / Red) |
+| countries | varchar[] | NN | | ISO3 of every affected country (GIN indexed) |
+| regions | varchar[] | NN | | Of those, the DIX regions (GIN indexed) |
+| name | text | | | |
+| source_id, event_type | varchar | | UQ | The source's id and type code (`EQ`, `TC`, `FL`, `VO`, `DR`, `WF`) |
+| glide | varchar | | | GLIDE number when given |
+| alert_score | real | | | GDACS alert score |
+| intensity, intensity_unit, intensity_text | | | | Magnitude / wind speed... as the source gives it |
+| iso3, lon, lat, episode, url | | | | Main country, centre, latest episode, report page (GDACS) |
+| data | jsonb | NN | | The source record as received |
+| footprint_status | varchar | | | Importer: NULL not fetched, `done`, `none`, `error` |
+| created_by, updated_by | varchar | | | Who entered / last edited it (`user:<id>` or a token's subject); NULL: imported. An event with `updated_by` is never overwritten by an import |
+| created, updated | timestamptz | NN | | |
+
+#### `haz.event_records` - event ↔ record links (empty)
+
+Candidate links found by hazard, date window and footprint, then reviewed: `event_id` (PK, FK →
+haz.events, cascade), `record_id` (PK, FK → dmg.records, cascade; indexed), `method`, `score`, `status`
+(`candidate`, `accepted`, `rejected`), `reviewer`, `created`.
+
+#### `haz.footprints` - spatial footprints (1,526 rows, 55 MB)
+
+One geometry per event: `event_id` (PK, FK → haz.events, cascade), `geom` (geometry 4326, any type,
+made valid; GiST indexed), `source` (GDACS, Copernicus, "drawn on the map", a file name), `updated`.
 
 ## 5. Indexes, statistics and enum types
 
@@ -914,8 +956,9 @@ Besides primary keys and unique constraints:
 | dmg.georecord | `idx_georecord_geo` | (geogra_id) | Records of a place |
 | dmg.groupsrecord | `idx_groupsrecord_grp` | (grp_id) | Records of a hazard |
 | dmg.groups | `idx_groups_cat` | (cat_id) | |
-| dmg.events | `events_hip_idx`, `events_date_idx`, `events_regions_idx` | (hip_id), (date_from), GIN (regions) | |
-| dmg.event_records | `event_records_record_idx` | (record_id) | |
+| haz.events | `events_hip_idx`, `events_dates_idx`, `events_regions_idx`, `events_countries_idx` | (hip_id), (date_from, date_to), GIN (regions), GIN (countries) | |
+| haz.event_records | `event_records_record_idx` | (record_id) | |
+| haz.footprints | `footprints_geom_idx` | GiST (geom) | |
 | dmg.record_impacts / record_dsi | `record_impacts_pk`, `record_dsi_pk` | UNIQUE (record_id) | Needed by `REFRESH ... CONCURRENTLY` |
 | dsm.grid_cells | `grid_cells_geo_idx` | (grid_id, geo_id varchar_pattern_ops) | Cells under an admin unit (`LIKE 'prefix%'`) |
 | dsm.layers | `layers_grid_idx` | (grid_id) | |
@@ -956,7 +999,7 @@ update this document.
 | 006 | Statistics on the event date of `dmg.records` |
 | 007 | `dmg.records.comments` |
 | 008 | Schema `etl` and role `dix_etl` |
-| 009 | `dmg.events`, `dmg.event_records` |
+| 009 | `dmg.events`, `dmg.event_records` (moved to `haz` by 026) |
 | 010-012 | `record_impacts`: standard effects only, physical assets only (`assets.kind`), no overlaps |
 | 013 | `ref.ref_series` |
 | 014 | Indexes on `geo.layer_data` |
@@ -967,6 +1010,13 @@ update this document.
 | 020 | `dsm.sources.date_from / date_to` |
 | 021 | `etl.geo_aliases` |
 | 022 | Housekeeping: duplicate GiST index on `geo.layer_data` and DIX_4's empty `dmg.transfer_log` dropped, schema comments say "dix" again |
+| 023-024 | `sys.users`, roles, passwords, `sys.user_tokens` |
+| 025 | `rpt.rp_published` |
+| 026 | Schemas `haz`, `hfp` and role `dix_haz`; GDACS events and footprints moved from `dmg.events` and the `<REG>_haz` layers (dropped); `ref.ref_items` / `ref_series` get a temporary `geogra_id` index for the delete |
+| 027 | `dix_haz` joins `dix_service` |
+| 028 | `hfp.footprints` moved to `haz.footprints`; schema `hfp` dropped |
+| 029 | `dix_haz` reads `geo.layer_data` (country geometries) |
+| 030 | `rpt.reports.owner` |
 
 ### 6.2 Materialized views
 
@@ -984,6 +1034,6 @@ ETL, which is a member of `dix_dmg`).
   every `extid` (→ `etl.delta_ids`). They are kept because the code still reads `extid` and still writes
   the `regions` text next to the junction tables.
 - Empty tables in my-dix: `geo.laydata_edges`, `dmg.layer_group`, `dmg.sectrecord`,
-  `dmg.event_records`, `rpt.rp_calculators`, `rpt.rpcitations`,
+  `haz.event_records`, `rpt.rp_calculators`, `rpt.rpcitations`,
   `rpt.rp_embeddings`, `rpt.rp_sources`, `rpt.rp_source_cache`. (`etl.delta_ids` still holds 617 k
   `sector_record` ids from DIX_4 while `dmg.sectrecord` is empty.)

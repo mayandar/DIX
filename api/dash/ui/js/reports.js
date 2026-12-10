@@ -25,6 +25,12 @@ let allReportsCache = [];
 // linear document view; "infographic": the same results in a compact
 // visual grid; "json": the report tree itself, formatted, instead of any
 // maps/charts.
+// Published reports are listed to everyone, signed in or not (Reports /public)
+const REPORT_STATUS_OPTIONS = [
+  { value: "Draft", label: "Draft" },
+  { value: "Published", label: "Published" },
+];
+
 const REPORT_TYPE_OPTIONS = [
   { value: "plain", label: "Document" },
   { value: "infographic", label: "Infographic" },
@@ -123,6 +129,8 @@ async function enterReportsMode() {
     Auth.ask(t("reports_login"));
     return;
   }
+  // the map's and graphs' sizes in the analytics window: results are captured at them
+  if (!reportsModeActive) rememberAnalyticsSizes();
   reportsModeActive = true;
 
   const mainPanel = document.getElementById("mainPanel");
@@ -239,6 +247,8 @@ function describeQuery(q) {
     `hazards: ${(q.hips_ids || []).length ? compactNames(q.hips_ids, hipsTreeControl, "types") : "all"}`,
     `places: ${(q.geo_ids || []).length ? compactNames(q.geo_ids, geoTreeControl, "units") : "all"}`,
     q.date_from || q.date_to ? `${day(q.date_from)} to ${day(q.date_to)}` : "all dates",
+    // the reference shown with it
+    ...(q.view && q.view.reference ? [`reference: ${q.view.reference.name || q.view.reference.ref_id}${q.view.reference.year ? ` (${q.view.reference.year})` : ""}`] : []),
   ].join(" · ");
 }
 
@@ -324,6 +334,23 @@ function setActiveMenuBtn(id) {
   if (id !== "openReportBtn") document.getElementById("reportsListDropdown").hidden = true;
 }
 
+// Roles: administrators ("*", rpt:admin) change and delete any report and the functions; analysts
+// (rpt:write) change only the reports they created (owner), and read the rest.
+let reportForeign = false; // the open report is read only for this user
+
+function rptScopes() {
+  return (typeof dixMe !== "undefined" && dixMe && dixMe.scopes) || [];
+}
+function isRptAdmin() {
+  return ["*", "rpt:admin", "rpt:*"].some(s => rptScopes().includes(s));
+}
+function canEditReport(r) {
+  if (!r) return false;
+  if (isRptAdmin()) return true;
+  const writer = ["rpt:write", "*:write"].some(s => rptScopes().includes(s));
+  return writer && !!r.owner && r.owner === (dixMe && dixMe.subject);
+}
+
 function updateCurrentReportInfo() {
   const info = document.getElementById("currentReportInfo");
   if (currentReport) {
@@ -335,11 +362,85 @@ function updateCurrentReportInfo() {
   ["reportShareBtn", "reportExportBtn", "reportAddViewBtn", "reportReadBtn"].forEach(id => {
     document.getElementById(id).disabled = !currentReport;
   });
+  // a published report takes no new results (back to Draft first)
+  if (currentReport && reportIsPublished(currentReport)) document.getElementById("reportAddViewBtn").disabled = true;
+  // someone else's report (not an administrator): read only
+  const foreign = !!currentReport && !canEditReport(currentReport);
+  if (foreign) {
+    document.getElementById("reportAddViewBtn").disabled = true;
+    document.getElementById("reportReadBtn").disabled = true;
+    setReportReading(true);
+  } else if (reportForeign) {
+    setReportReading(false);
+  }
+  reportForeign = foreign;
+  document.getElementById("reportDeleteBtn").hidden = !currentReport || !isRptAdmin();
+}
+
+// Administrators only: the open report, its sections, queries, results and published page.
+async function deleteCurrentReport() {
+  const r = currentReport;
+  if (!r || !window.confirm(`Delete the report "${r.title}"${r.owner ? ` (owner: ${r.owner})` : ""}? This cannot be undone.`)) return;
+  try {
+    await Api.deleteReport(r.rep_id);
+  } catch (e) {
+    showSaveStatus(e.message, true);
+    return;
+  }
+  currentReport = null;
+  try { localStorage.removeItem(LAST_REPORT_KEY); } catch (e) { /* ignore */ }
+  updateCurrentReportInfo();
+  disposePreview();
+  document.getElementById("reportPreviewBody").innerHTML = `<p class="hint">Report "${esc(r.title)}" deleted.</p>`;
+  viewerEl().innerHTML = "";
+  allReportsCache = await Api.listReports();
+  renderReportsListUI(allReportsCache);
+}
+
+// ---------------- Published reports (signed out) ----------------
+//
+// Without a sign-in the Reports button lists the current country's published reports (Reports
+// /public, no token); each opens in a new tab as the web page stored when it was published.
+async function openPublicReports() {
+  const dlg = document.getElementById("publicReportsDialog");
+  const list = document.getElementById("publicReportsList");
+  list.innerHTML = `<p class="hint">${esc(t("loading"))}</p>`;
+  dlg.showModal();
+  try {
+    const reps = await apiGet("/rpt/v1/public/reports", { reg_id: state.reg_id });
+    list.innerHTML = reps.length
+      ? reps.map(r => `<button type="button" class="public-report" data-id="${esc(r.rep_id)}">
+          <span class="rv-list-title">${esc(r.title)}</span>
+          <span class="rv-list-sub">${esc([r.author, String(r.published_at || "").slice(0, 10)].filter(Boolean).join(" · "))}</span>
+          ${r.summary ? `<span class="public-report-summary">${esc(r.summary)}</span>` : ""}
+        </button>`).join("")
+      : `<p class="hint">${esc(t("public_reports_none"))}</p>`;
+  } catch (e) {
+    list.innerHTML = `<p class="rv-error">${esc(e.message)}</p>`;
+  }
+}
+
+function initPublicReports() {
+  const dlg = document.getElementById("publicReportsDialog");
+  document.getElementById("publicReportsList").addEventListener("click", (e) => {
+    const item = e.target.closest(".public-report");
+    if (!item) return;
+    window.open(`/rpt/v1/public/reports/${encodeURIComponent(item.dataset.id)}`, "_blank", "noopener");
+  });
+  document.getElementById("publicReportsCloseBtn").addEventListener("click", () => dlg.close());
+  document.getElementById("publicReportsSignInBtn").addEventListener("click", () => {
+    dlg.close();
+    Auth.ask(t("reports_login"));
+  });
 }
 
 function initReportsMenu() {
-  document.getElementById("reportsToggleBtn").addEventListener("click", () => {
-    if (reportsModeActive) exitReportsMode(); else enterReportsMode();
+  initPublicReports();
+  document.getElementById("reportsToggleBtn").addEventListener("click", async () => {
+    if (reportsModeActive) return exitReportsMode();
+    const me = await dixMeReady;
+    if (!me || !me.signed_in) return openPublicReports();
+    enterReportsMode();
   });
   document.getElementById("backToDashboardBtn").addEventListener("click", exitReportsMode);
 
@@ -353,6 +454,7 @@ function initReportsMenu() {
   });
   document.getElementById("newReferenceBtn").addEventListener("click", showReferencesView);
   document.getElementById("newFunctionBtn").addEventListener("click", showFunctionsView);
+  document.getElementById("hazEventsBtn").addEventListener("click", () => HazView.show());
 
   // Click outside the dropdown (its own button included) closes it -
   // standard dropdown behavior.
@@ -393,6 +495,7 @@ function initReportsMenu() {
 // (standalone, prints to PDF), Markdown, all result rows as CSV, and the
 // report definition as JSON (importable as a copy).
 const EXPORT_FORMATS = [
+  { id: "publish", label: "Publish as a web page (anyone can read it)" },
   { id: "print", label: "PDF / print (this view)" },
   { id: "png", label: "Image (PNG, this view)" },
   { id: "html", label: "HTML document", ext: "html" },
@@ -416,10 +519,14 @@ function toggleExportMenu(btn) {
     if (!opt) return;
     const f = EXPORT_FORMATS.find(x => x.id === opt.dataset.format);
     if (f.id === "print") { menu.remove(); clearBlockSelection(); window.print(); return; }
-    if (f.id === "png") {
+    if (f.id === "png" || f.id === "publish") {
       opt.disabled = true;
-      opt.textContent = "Drawing…";
-      try { await exportReportImage(); menu.remove(); }
+      opt.textContent = f.id === "png" ? "Drawing…" : "Publishing…";
+      try {
+        if (f.id === "png") await exportReportImage();
+        else { await publishCurrentReport(); showSaveStatus("Published: anyone can read it from the Reports button"); }
+        menu.remove();
+      }
       catch (err) {
         const errEl = menu.querySelector("#exportError");
         errEl.textContent = err.message;
@@ -731,7 +838,7 @@ function renderReportsListUI(reports) {
   reports.forEach(r => {
     const div = document.createElement("div");
     div.className = "rv-list-item";
-    div.innerHTML = `<div class="rv-list-title">${esc(r.title)}</div><div class="rv-list-sub">${esc(r.author)}${r.status ? " · " + esc(r.status) : ""}</div>`;
+    div.innerHTML = `<div class="rv-list-title">${esc(r.title)}</div><div class="rv-list-sub">${esc(r.author)}${r.status ? " · " + esc(r.status) : ""}${canEditReport(r) ? "" : " · read only"}</div>`;
     div.addEventListener("click", () => {
       openReport(r.rep_id);
       setActiveMenuBtn(null);
@@ -745,7 +852,21 @@ async function openReport(repId) {
   rememberLastReport(repId);
   updateCurrentReportInfo();
   renderReportViewer();
-  renderReportPreview();
+  await renderReportPreview();
+  // Published but its web page not made yet (published before pages existed): an editor opening
+  // it makes the page now, graphs and maps as images; readers meanwhile get it built by the server
+  const scopes = (dixMe && dixMe.scopes) || [];
+  const canWrite = ["*", "rpt:write", "rpt:*", "*:write"].some(s => scopes.includes(s));
+  if (currentReport && currentReport.rep_id === repId && currentReport.status === "Published" && !currentReport.has_page && canWrite) {
+    showSaveStatus("Publishing its web page…");
+    try {
+      await publishCurrentReport();
+      showSaveStatus("Web page published: anyone can read it from the Reports button");
+    } catch (e) {
+      console.warn("publish", e);
+      showSaveStatus(`Its web page could not be published: ${e.message}`, true);
+    }
+  }
 }
 
 // ---------------- Report tree viewer ----------------
@@ -899,7 +1020,7 @@ function showEditReportForm() {
   const { operation_mode, periodicity, design = {}, ...restOptions } = r.options || {};
   const hasRest = Object.keys(restOptions).length > 0;
   showInlineForm("Report options", [
-    { key: "status", label: "Status", value: r.status, full: true },
+    { key: "status", label: "Status (Published: anyone reads it as a web page, as it is now; Export > Publish updates it)", type: "select", value: REPORT_STATUS_OPTIONS.some(o => o.value === r.status) ? r.status : "Draft", options: REPORT_STATUS_OPTIONS, full: true },
     { key: "report_type", label: "Presentation type", type: "select", value: r.report_type || "plain", options: REPORT_TYPE_OPTIONS },
     { key: "theme", label: "Theme colour", type: "select", value: design.theme || "", options: DESIGN_THEMES },
     { key: "update_mode", label: "Update mode", type: "select", value: operation_mode || "manual", options: UPDATE_MODE_OPTIONS },
@@ -911,6 +1032,8 @@ function showEditReportForm() {
   ], async (v) => {
     const now = currentReport;
     const d = reportDesign();
+    // Published stores the page readers see (graphs and maps as images); Draft removes it
+    const wasPublished = now.status === "Published";
     await Api.updateReport(now.rep_id, {
       title: now.title,
       author: now.author,
@@ -919,6 +1042,12 @@ function showEditReportForm() {
       report_type: v.report_type || "plain",
       options: mergeReportOptions({ ...v, kicker: d.kicker, headline: d.headline }),
     });
+    // after the options are saved, so the page is not older than the report's last change
+    if (v.status === "Published" && !wasPublished) await publishCurrentReport();
+    if (v.status !== "Published" && wasPublished) {
+      await Api.unpublishReport(now.rep_id);
+      currentReport.has_page = false;
+    }
   }, { autosave: true });
 }
 
@@ -1001,7 +1130,123 @@ function captureCurrentQuery() {
     hazard_level: state.hazardLevel,
     geo_level: state.geoLevel,
     temporal_bucket: state.temporalBucket,
+    // how the analytics window shows it: loading the query sets these again (applyViewOptions)
+    view: captureViewOptions(),
   };
+}
+
+// The options of the analytics window beyond the filters: the reference (and its year and map), the
+// map's classification, colours, transparency, background, spatial concentration and place, the
+// graphs' crossing, and the hazardous events drawn.
+function captureViewOptions() {
+  const ref = currentReference();
+  const v = map.map.getView();
+  const center = v.getCenter();
+  return {
+    reference: ref ? { ref_id: ref.ref_id, name: ref.name, year: RefVar.year ? Number(RefVar.year) : null, map_mode: RefVar.mapMode } : null,
+    map: {
+      classification: map.classificationMethod,
+      classes: map.numClasses,
+      color: map.baseColor,
+      transparency: Number(document.getElementById("mapTransparencyInput").value) || 0,
+      base_map: document.getElementById("mapBaseSelect").value || "osm",
+      concentration: state.concMethod || null,
+      dsm_layer: state.concMethod ? state.dsmLayer || null : null,
+      center: center ? ol.proj.toLonLat(center).map(x => Math.round(x * 1e5) / 1e5) : null,
+      zoom: v.getZoom() != null ? Math.round(v.getZoom() * 100) / 100 : null,
+    },
+    charts: { geo_cross: crossState.geography || null, ts_cross: crossState.timeseries || null },
+    hazard_events: map.hazEventsChecked.size
+      ? { ids: [...map.hazEventsChecked], transparency: Math.round((1 - map.hazEventsLayer.getOpacity()) * 100), in_query: HazEvents.inQuery() }
+      : null,
+  };
+}
+
+// A query's filters, without how they were shown: what decides whether the dashboard shows the query.
+function queryFilters(q) {
+  const { view, ...filters } = q || {};
+  return filters;
+}
+
+// Sets the analytics window's options as a query stored them (before its data is drawn); returns what
+// could not be set as it was.
+function applyViewOptions(view) {
+  const missed = [];
+  if (!view) return missed;
+  const m = view.map || {};
+  if (m.classification && CLASSIFICATION_METHODS[m.classification]) {
+    map.classificationMethod = m.classification;
+    document.getElementById("mapClassificationSelect").value = m.classification;
+  }
+  if (m.classes) {
+    map.numClasses = Math.max(3, Math.min(7, Math.round(m.classes)));
+    document.getElementById("mapClassesInput").value = map.numClasses;
+  }
+  if (/^#[0-9a-f]{6}$/i.test(m.color || "")) {
+    map.baseColor = m.color;
+    document.getElementById("mapColorInput").value = m.color;
+  }
+  map.colors = generateColorRamp(map.baseColor, map.numClasses);
+  if (m.transparency != null) {
+    const tr = document.getElementById("mapTransparencyInput");
+    tr.value = m.transparency;
+    tr.dispatchEvent(new Event("input"));
+  }
+  if (m.base_map) {
+    const base = document.getElementById("mapBaseSelect");
+    if (BASE_MAPS[m.base_map]) { base.value = m.base_map; base.dispatchEvent(new Event("change")); }
+    else missed.push(`background map ${m.base_map}`);
+  }
+  if ("concentration" in m) {
+    state.concMethod = dsmLayers.length ? m.concentration || "" : "";
+    if (m.concentration && !dsmLayers.length) missed.push("spatial concentration (no layers)");
+    if (state.concMethod) {
+      if (m.dsm_layer && dsmLayers.some(l => l.layer_id === m.dsm_layer)) state.dsmLayer = m.dsm_layer;
+      else { pickDsmLayer(); if (m.dsm_layer) missed.push(`concentration layer ${m.dsm_layer}`); }
+    }
+    fillDsmSelect();
+    renderDsmInfo();
+  }
+  const c = view.charts || {};
+  [["geoCrossSelect", "geography", c.geo_cross], ["tsCrossSelect", "timeseries", c.ts_cross]].forEach(([id, key, value]) => {
+    const sel = document.getElementById(id);
+    crossState[key] = value && sel && [...sel.options].some(o => o.value === value) ? value : "";
+    if (sel) { sel.value = crossState[key]; sel.classList.toggle("active", !!sel.value); }
+  });
+  // the reference: kept by the Reference list's reload if the query's places and period still have it
+  const r = view.reference;
+  RefVar.refId = r ? r.ref_id : "";
+  RefVar.year = r && r.year ? String(r.year) : "";
+  RefVar.mapMode = (r && r.map_mode) || "multivariate";
+  return missed;
+}
+
+// After the data is drawn: the map's centre and zoom, the hazardous events shown (once the region's
+// list is loaded) and whether the reference was kept.
+async function applyViewAfterDraw(view, missed) {
+  if (!view) return missed;
+  const m = view.map || {};
+  if (Array.isArray(m.center) && m.zoom != null) {
+    map.map.getView().setCenter(ol.proj.fromLonLat(m.center));
+    map.map.getView().setZoom(m.zoom);
+  }
+  const r = view.reference;
+  if (r && RefVar.refId !== r.ref_id) missed.push(`reference ${r.name || r.ref_id} (no values for these places and period)`);
+  const h = view.hazard_events;
+  for (let i = 0; i < 60 && HazEvents.loading; i++) await new Promise(res => setTimeout(res, 250));
+  HazEvents.selected.forEach(g => map.setHazEventVisible(g, false));
+  HazEvents.selected.clear();
+  ((h && h.ids) || []).forEach(g => {
+    if (HazEvents.events.some(e => e.guuid === g)) { HazEvents.selected.add(g); map.setHazEventVisible(g, true); }
+    else missed.push(`hazardous event ${g}`);
+  });
+  map.hazEventsLayer.setOpacity(1 - ((h && h.transparency) || 0) / 100);
+  map._renderHazLegend();
+  // its places are already the query's: the box is only ticked again, nothing applied
+  HazEvents.el("hazEvQueryChk").checked = !!(h && h.in_query);
+  HazEvents.render();
+  HazEvents.updateButton();
+  return missed;
 }
 
 // The inverse of captureCurrentQuery() - "Use this query" re-applies a
@@ -1026,10 +1271,16 @@ async function applyQueryToDashboard(qryId) {
     hazard_level: q.hazard_level != null ? q.hazard_level : null, geo_level: q.geo_level || null,
     temporal_bucket: q.temporal_bucket || null,
   }, { refresh: false });
+  // and as it was shown: the reference, the map's options, the graphs' crossing, the hazardous events
+  const missed = applyViewOptions(q.view);
   // the dashboard stays beside the report: its map and charts now show this query
   await refreshDashboard();
+  await applyViewAfterDraw(q.view, missed);
   renderQueryBrief();
   resizeChartsWhenSettled();
+  if (typeof showSaveStatus === "function") {
+    showSaveStatus(missed.length ? `Query loaded; not available now: ${missed.join(", ")}` : "Query loaded as it was stored", missed.length > 0);
+  }
 }
 
 function showAddQueryForm(sctId) {
@@ -1156,6 +1407,151 @@ function captureChartStyle(kind) {
   };
 }
 
+// ---- the result as the analytics window shows it: an image of the map (with its legend) or graph
+//
+// In Reports the dashboard's map and graphs sit, small, in the left column: they are drawn for the
+// image at the size they had in the analytics window (rememberAnalyticsSizes, on entering Reports),
+// the map with the same centre and scale, so the image is what that window showed.
+const IMAGE_RESULT_KINDS = ["map", "distribution", "hazard", "timeseries", "sector"];
+const HTML2CANVAS_URL = "https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js";
+let analyticsSizes = {};
+
+function rememberAnalyticsSizes() {
+  const sizes = {};
+  const ms = map.map.getSize();
+  if (ms && ms[0] > 0 && ms[1] > 0) sizes.map = ms.slice();
+  new Set(Object.values(RESULT_CHART_CANVAS)).forEach(id => {
+    const c = document.getElementById(id);
+    if (c && c.clientWidth > 0 && c.clientHeight > 0) sizes[id] = [c.clientWidth, c.clientHeight];
+  });
+  analyticsSizes = { ...analyticsSizes, ...sizes };
+}
+
+// The map's legend boxes (the classes, the reference's circles, the shown hazardous events) as one
+// canvas, drawn by html2canvas from a copy (the legend itself is hidden in Reports); null without one.
+async function mapLegendCanvas(scale) {
+  const parts = ["mapLegend", "mapHazLegend"].map(id => document.getElementById(id)).filter(el => el && el.innerHTML.trim());
+  if (!parts.length) return null;
+  await loadScriptOnce(HTML2CANVAS_URL);
+  const box = document.createElement("div");
+  box.className = "map-legend";
+  // html2canvas paints the floating box's shadow and translucency as a dark fill: opaque, a border instead
+  box.style.cssText = "position:fixed;left:-10000px;top:0;right:auto;bottom:auto;max-width:260px;"
+    + "box-shadow:none;backdrop-filter:none;background:var(--panel-bg, #fff);border:1px solid var(--border, #ccc)";
+  parts.forEach((el, i) => {
+    const c = el.cloneNode(true);
+    c.querySelectorAll('input[type="range"]').forEach(x => (x.closest(".legend-row") || x).remove()); // controls are not legend
+    [c, ...c.querySelectorAll("[id]")].forEach(x => x.removeAttribute("id"));
+    c.style.cssText = `display:block;max-height:none;overflow:visible${i ? ";margin-top:6px;padding-top:6px;border-top:1px solid var(--icon-muted)" : ""}`;
+    box.appendChild(c);
+  });
+  document.body.appendChild(box);
+  try {
+    return await window.html2canvas(box, { scale, backgroundColor: null, logging: false });
+  } finally {
+    box.remove();
+  }
+}
+
+async function captureMapImage() {
+  const m = map.map;
+  const small = m.getSize();
+  const big = analyticsSizes.map || small;
+  if (!big) throw new Error("The map is not drawn yet.");
+  const resized = !small || big[0] !== small[0] || big[1] !== small[1];
+  const pr = window.devicePixelRatio || 1;
+  try {
+    if (resized) m.setSize(big);
+    // everything drawn (tiles, shapes, circles) at that size; 10 s at most
+    await new Promise(resolve => {
+      const done = setTimeout(resolve, 10000);
+      m.once("rendercomplete", () => { clearTimeout(done); resolve(); });
+      m.render();
+    });
+    const out = Object.assign(document.createElement("canvas"), { width: Math.round(big[0] * pr), height: Math.round(big[1] * pr) });
+    const ctx = out.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    // the layers' canvases composed (OpenLayers' export recipe), at the screen's pixel ratio
+    m.getViewport().querySelectorAll(".ol-layer canvas, canvas.ol-layer").forEach(c => {
+      if (!c.width) return;
+      const opacity = c.parentNode.style.opacity || c.style.opacity;
+      ctx.globalAlpha = opacity === "" ? 1 : Number(opacity);
+      const t = (c.style.transform || "").match(/^matrix\(([^(]*)\)$/);
+      const [a, b, cc, d, e, f] = t ? t[1].split(",").map(Number) : [1, 0, 0, 1, 0, 0];
+      ctx.setTransform(a * pr, b * pr, cc * pr, d * pr, e * pr, f * pr);
+      ctx.drawImage(c, 0, 0);
+    });
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.globalAlpha = 1;
+    const legend = await mapLegendCanvas(pr);
+    if (legend) {
+      const pad = Math.round(12 * pr);
+      ctx.drawImage(legend, Math.max(0, out.width - legend.width - pad), Math.max(0, out.height - legend.height - pad));
+    }
+    try {
+      return out.toDataURL("image/jpeg", 0.88);
+    } catch (e) {
+      throw new Error("The background map does not let its tiles be copied into an image: choose another one (Base map) and add the map again.");
+    }
+  } finally {
+    if (resized) m.updateSize(); // back to its box in the left column
+  }
+}
+
+async function captureChartImage(kind) {
+  const id = RESULT_CHART_CANVAS[kind];
+  const chart = charts.charts[id];
+  if (!chart) throw new Error("This graph is not drawn in the dashboard.");
+  const size = analyticsSizes[id];
+  chart.stop();
+  try {
+    if (size) chart.resize(size[0], size[1]);
+    chart.update("none");
+    const c = chart.canvas;
+    const out = Object.assign(document.createElement("canvas"), { width: c.width, height: c.height });
+    const ctx = out.getContext("2d");
+    // the graph's card colour behind it, as the dashboard shows it
+    ctx.fillStyle = getComputedStyle(c.closest(".chart-card") || document.body).backgroundColor || "#ffffff";
+    ctx.fillRect(0, 0, out.width, out.height);
+    ctx.drawImage(c, 0, 0);
+    return out.toDataURL("image/png");
+  } finally {
+    if (size) { chart.resize(); chart.update("none"); }
+  }
+}
+
+// The style to store with a result, with the image of what the analytics window shows for the
+// map and the graphs (the table and the headline figure are computed from the query).
+async function captureResult(kind) {
+  const style = captureResultStyle(kind);
+  if (IMAGE_RESULT_KINDS.includes(kind)) {
+    style.image = kind === "map" ? await captureMapImage() : await captureChartImage(kind);
+    style.captured_at = new Date().toISOString();
+  }
+  return style;
+}
+
+// A result shows the analytics window: only while the dashboard has the query's own filters.
+function dashboardShowsQuery(qry) {
+  return !!qry && stableJson(queryFilters(captureCurrentQuery())) === stableJson(queryFilters(qry.query));
+}
+
+// A result added to a query: the query keeps the options the dashboard shows now.
+async function storeQueryView(qry, snapshot) {
+  if (stableJson((qry.query || {}).view || null) === stableJson(snapshot.view || null)) return;
+  await Api.updateQuery(qry.qry_id, { name: qry.name, description: qry.description || undefined, query: snapshot });
+  qry.query = snapshot;
+}
+const QUERY_NOT_SHOWN = "The dashboard has other filters than this query: load the query into the dashboard first (↺ on the query), so the result is what the analytics window shows.";
+
+// The captured style as shown in the forms: the image is described, not printed.
+function styleForDisplay(style) {
+  if (!style || !style.image) return JSON.stringify(style, null, 2);
+  const { image, ...rest } = style;
+  return JSON.stringify({ ...rest, image: `(${image.slice(5, image.indexOf(";"))}, ${Math.round(image.length * 0.75 / 1024)} KB)` }, null, 2);
+}
+
 function captureResultStyle(kind) {
   if (kind === "map") return captureMapStyle();
   // Not a Chart.js canvas, so there's no style to snapshot - it always
@@ -1175,7 +1571,7 @@ function showAddResultForm(qryId) {
   container.className = "rv-form";
   container.innerHTML = `
     <strong>New Result</strong>
-    <p class="hint">Pick which view to store - its current style (map zoom/colors, or chart type/colors) is captured automatically.</p>
+    <p class="hint">Pick which view to store: the map (with its legend) and the graphs are stored as images of what the analytics window shows; the dashboard must have this query's filters.</p>
     <label>Name *</label>
     <input type="text" id="rfName">
     <label>Description</label>
@@ -1200,6 +1596,7 @@ function showAddResultForm(qryId) {
   const kindSelect = document.getElementById("rfKind");
   const previewEl = document.getElementById("rfPreview");
   const refreshPreview = () => { previewEl.value = JSON.stringify(captureResultStyle(kindSelect.value), null, 2); };
+  const qry = findQuery(qryId);
   refreshPreview();
   kindSelect.addEventListener("change", refreshPreview);
 
@@ -1211,11 +1608,13 @@ function showAddResultForm(qryId) {
     const name = document.getElementById("rfName").value.trim();
     if (!name) { errEl.textContent = "Name is required."; errEl.hidden = false; return; }
 
+    if (!dashboardShowsQuery(qry)) { errEl.textContent = QUERY_NOT_SHOWN; errEl.hidden = false; return; }
     try {
+      await storeQueryView(qry, captureCurrentQuery());
       await Api.createResult(qryId, {
         name,
         description: document.getElementById("rfDescription").value.trim() || undefined,
-        style: captureResultStyle(kindSelect.value),
+        style: await captureResult(kindSelect.value),
       });
       await reloadCurrentReport();
     } catch (e) {
@@ -1504,7 +1903,7 @@ function showEditResultForm(resId) {
     </select>
 
     <label>Captured style (read-only)</label>
-    <textarea id="rfPreview" class="qf-preview" readonly>${esc(JSON.stringify(res.style, null, 2))}</textarea>
+    <textarea id="rfPreview" class="qf-preview" readonly>${esc(styleForDisplay(res.style))}</textarea>
     <button type="button" class="rv-add-btn" id="rfRecapture">Recapture from current view</button>
 
     <div class="rv-error" id="rfError" hidden></div>
@@ -1517,9 +1916,26 @@ function showEditResultForm(resId) {
 
   const kindSelect = document.getElementById("rfKind");
   const previewEl = document.getElementById("rfPreview");
-  const recapture = () => {
-    capturedStyle = captureResultStyle(kindSelect.value);
-    previewEl.value = JSON.stringify(capturedStyle, null, 2);
+  // a new type or a recapture: the analytics window as it is now, only with the query's filters
+  const errEl = document.getElementById("rfError");
+  const recapture = async () => {
+    errEl.hidden = true;
+    if (!dashboardShowsQuery(queryOfResult(resId))) {
+      errEl.textContent = QUERY_NOT_SHOWN;
+      errEl.hidden = false;
+      kindSelect.value = (capturedStyle && capturedStyle.kind) || currentKind;
+      return false;
+    }
+    try {
+      capturedStyle = await captureResult(kindSelect.value);
+      await storeQueryView(queryOfResult(resId), captureCurrentQuery());
+    } catch (e) {
+      errEl.textContent = e.message;
+      errEl.hidden = false;
+      return false;
+    }
+    previewEl.value = styleForDisplay(capturedStyle);
+    return true;
   };
   // the style is part of what is saved: a new type or a recapture redraws the report
   const auto = wireAutosave(container, {
@@ -1529,8 +1945,8 @@ function showEditResultForm(resId) {
       await Api.updateResult(resId, { name: now.name, description: now.description || undefined, style: v.style });
     },
   });
-  kindSelect.addEventListener("change", recapture);
-  document.getElementById("rfRecapture").addEventListener("click", () => { recapture(); auto.saveNow(true); });
+  kindSelect.addEventListener("change", async () => { if (await recapture()) auto.saveNow(true); });
+  document.getElementById("rfRecapture").addEventListener("click", async () => { if (await recapture()) auto.saveNow(true); });
   document.getElementById("rfClose").addEventListener("click", async () => { await auto.flush(); closeInspector(); });
 }
 

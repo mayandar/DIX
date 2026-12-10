@@ -1,0 +1,174 @@
+{
+ "tools": [
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "name": "list_hazard_events",
+   "description": "Hazardous events, newest first, by region, affected country, HIP (with what is under it), period overlap,\nseverity or text (query). Each has its HIP type / cluster / hazard names, period (start and optional end;\ndate_from..date_to covers it), source, severity, countries and has_footprint.",
+   "inputSchema": {
+    "type": "object",
+    "title": "list_hazard_eventsArguments",
+    "properties": {
+     "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reg Id",
+      "description": "DIX region(s), comma-separated (e.g. COL)"
+     },
+     "country": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Country",
+      "description": "affected country ISO3 code(s), comma-separated"
+     },
+     "hip_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Hip Id",
+      "description": "a HIP type, cluster or hazard: events of it and everything under it"
+     },
+     "date_from": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date From",
+      "description": "YYYY-MM-DD: events still going on or after this day"
+     },
+     "date_to": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Date To",
+      "description": "YYYY-MM-DD: events started on or before this day"
+     },
+     "severity": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Severity",
+      "description": "yellow, orange, red (comma-separated)"
+     },
+     "query": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Query",
+      "description": "text in the id, name, source or description"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang",
+      "description": "language of HIP names (en, es...)"
+     },
+     "limit": {
+      "type": "integer",
+      "default": 50,
+      "title": "Limit",
+      "description": "at most 200"
+     },
+     "offset": {
+      "type": "integer",
+      "default": 0,
+      "title": "Offset"
+     }
+    }
+   }
+  },
+  {
+   "annotations": {
+    "destructiveHint": false,
+    "idempotentHint": true,
+    "openWorldHint": false,
+    "readOnlyHint": true
+   },
+   "name": "get_hazard_event",
+   "description": "One hazardous event: HIP names, period, source, description, severity, countries, intensity (GDACS),\nfootprint type and area (km2, no geometry) and how many disaster records are linked to it.",
+   "inputSchema": {
+    "type": "object",
+    "title": "get_hazard_eventArguments",
+    "required": [
+     "event_id"
+    ],
+    "properties": {
+     "event_id": {
+      "type": "string",
+      "title": "Event Id"
+     },
+     "lang": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Lang",
+      "description": "language of HIP names (en, es...)"
+     }
+    }
+   }
+  }
+ ],
+ "resourceTemplates": [],
+ "noCache": [],
+ "maxChars": {}
+}

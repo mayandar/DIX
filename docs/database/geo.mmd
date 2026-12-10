@@ -13,11 +13,11 @@ erDiagram
         varchar sources
     }
     layer_type {
-        varchar id PK "admin, hazevents, basins..."
+        varchar id PK "admin, basins..."
         varchar laytype_name
     }
     layers {
-        varchar lay_id PK "COL_country, COL_lev1, COL_haz"
+        varchar lay_id PK "COL_country, COL_lev1, COL_basins"
         varchar reg_id FK
         varchar laytype_id FK
         varchar name

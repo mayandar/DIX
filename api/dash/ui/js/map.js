@@ -258,7 +258,9 @@ function baseMapSource(key) {
   const b = BASE_MAPS[key];
   if (!b || key === "none") return null;
   if (key === "osm") return new ol.source.OSM();
-  return new ol.source.XYZ({ url: b.url, attributions: b.attributions, maxZoom: b.maxZoom || 19 });
+  // crossOrigin: tiles a canvas can export (Reports stores the map as an image); every server above
+  // answers with Access-Control-Allow-Origin: * (checked 2026-12-09), as OpenStreetMap's does for ol.source.OSM
+  return new ol.source.XYZ({ url: b.url, attributions: b.attributions, maxZoom: b.maxZoom || 19, crossOrigin: "anonymous" });
 }
 
 class ChoroplethMap {
@@ -280,7 +282,7 @@ class ChoroplethMap {
     });
 
     // Optional overlay - raw hazard-event footprint polygons (Api.
-    // hazEvents(), backed by ogc.py's "hazevents" collection), listed
+    // hazEvents(), the Hazards service's events.geojson), listed
     // individually (one checkbox per event) in the map's "Layers" box -
     // see loadHazEvents()/setHazEventVisible(). The LAYER itself stays
     // visible=true always; each feature's own visibility is tracked in
@@ -352,6 +354,15 @@ class ChoroplethMap {
     this.map.getView().on("change:resolution", () => this._fitHeatRadius());
 
     this.legendEl = document.getElementById(legendId);
+    // the shown hazardous events' key and transparency; the slider is wired once here because
+    // _renderHazLegend() rewrites the box
+    this.hazLegendEl = document.getElementById("mapHazLegend");
+    if (this.hazLegendEl) this.hazLegendEl.addEventListener("input", (e) => {
+      if (e.target.id !== "hazTransparencyInput") return;
+      const pct = Number(e.target.value);
+      this.hazEventsLayer.setOpacity(1 - pct / 100);
+      document.getElementById("hazTransparencyValue").textContent = `${pct}%`;
+    });
     this.breaks = [];
     // Classification/appearance controls - see setClassificationMethod()/
     // setNumClasses()/setBaseColor() below, wired to the map controls
@@ -414,15 +425,24 @@ class ChoroplethMap {
             (shown ? `<br><em>${escapeHtml(t("map_dsm_from"))}: ${shown}</em>` : "");
         } else if (props.__hazEvent) {
           this.tooltipEl.innerHTML =
-            `<strong>${props.fullname || props.name || t("map_haz_event")}</strong>` +
-            (props.alert_level ? `<br>Alert level: ${props.alert_level}` : "");
+            `<strong>${escapeHtml(hazEventLabel(props) || t("map_haz_event"))}</strong>` +
+            `<br>${escapeHtml(hazEventPeriod(props))}` +
+            (props.severity ? `<br>${escapeHtml(t("haz_severity"))}: ${escapeHtml(t(`haz_sev_${props.severity}`))}` : "");
+        } else if (props.__coarse) {
+          // a reference circle on a unit coarser than the map's places
+          this.tooltipEl.innerHTML = `<strong>${escapeHtml(props.geo_name || t("map_unknown"))}</strong>` +
+            `<br>${escapeHtml(this.reference ? this.reference.label : "")}: ${formatMetricValue(props.__ref)}`;
         } else {
           const val = props.__value;
           let html =
             `<strong>${escapeHtml(props.geo_name || t("map_unknown"))}</strong><br>${escapeHtml(this.metricLabel)}: ${val != null ? formatMetricValue(val) : t("map_na")}`;
           if (this.reference) {
             const ref = props.__ref;
-            html += `<br>${escapeHtml(this.reference.label)}: ${ref != null ? formatMetricValue(ref) : "N/A"}`;
+            // a place deeper than the reference's values: its coarser unit's value, named
+            const up = ref == null && this.reference.coarse && props.geo_id
+              ? [...this.reference.coarse].find(([id]) => props.geo_id.startsWith(id)) : null;
+            html += `<br>${escapeHtml(this.reference.label)}: ${ref != null ? formatMetricValue(ref)
+              : up ? `${formatMetricValue(up[1].value)} (${escapeHtml(up[1].name || "")})` : "N/A"}`;
           }
           const tip = this.analysis && this.analysis.tip ? this.analysis.tip(feature) : "";
           if (tip) html += `<br><em>${escapeHtml(tip)}</em>`;
@@ -474,7 +494,7 @@ class ChoroplethMap {
 
   // A MultiPolygon feature with several disjoint parts (an earthquake's
   // population-exposure grid can be hundreds to thousands of them - see
-  // COLLECTIONS["hazevents"] in ogc.py, no per-part attribute exists to
+  // haz.footprints: one geometry per event, no per-part attribute exists to
   // classify them by) is split into one plain ol.Feature PER part, each
   // still carrying the ORIGINAL event's properties (so the one checkbox
   // for that guuid still shows/hides all of them together - see
@@ -486,7 +506,7 @@ class ChoroplethMap {
   _explodeHazEventParts(feature) {
     const MIN_OPACITY = 0.12, MAX_OPACITY = 0.75;
     const geom = feature.getGeometry();
-    if (geom.getType() !== "MultiPolygon") return [feature];
+    if (!geom || geom.getType() !== "MultiPolygon") return [feature];
     const polygons = geom.getPolygons();
     if (polygons.length <= 1) return [feature];
 
@@ -506,11 +526,11 @@ class ChoroplethMap {
   // Fetched once per region (cached in _hazEventsPromise so repeat
   // calls - e.g. re-rendering the "Layers" box - reuse the same in-
   // flight/resolved request rather than re-fetching) - returns the
-  // list of {guuid, name, fullname, alert_level, color} for the caller
+  // list of the events (their properties + guuid, color, geometry) for the caller
   // (app.js) to build one checkbox per event from (color for a
   // matching swatch, so the list and the map agree on which color is
-  // which event). A region with no hazevents layer (see ogc.py's
-  // COLLECTIONS["hazevents"]) just yields an empty list, not an error.
+  // which event). A region without events just yields an empty list,
+  // not an error; events without a footprint are listed but not drawn.
   // `regId` isn't compared against what a cached promise was fetched
   // with - resetHazEvents() (called by app.js's changeRegion()) clears
   // the cache instead, so a stale region's promise is never reused.
@@ -519,15 +539,16 @@ class ChoroplethMap {
       this._hazEventsPromise = Api.hazEvents(regId).then(fc => {
         const format = new ol.format.GeoJSON();
         const rawFeatures = format.readFeatures(fc, { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" });
-        rawFeatures.forEach(f => f.set("__hazEvent", true));
-        const features = rawFeatures.flatMap(f => this._explodeHazEventParts(f));
+        // the event id is the key the menu and the checked set use (guuid, as for the former layers)
+        rawFeatures.forEach(f => { f.set("__hazEvent", true); f.set("guuid", f.get("event_id")); });
+        const features = rawFeatures.filter(f => f.getGeometry()).flatMap(f => this._explodeHazEventParts(f));
         this.hazEventsSource.addFeatures(features);
         const palette = charts._palette(rawFeatures.length);
         this.hazEventColors = new Map(rawFeatures.map((f, i) => [f.get("guuid"), palette[i]]));
+        this._renderHazLegend(); // events checked before the features arrived
         // geometry (GeoJSON, EPSG:4326): the footprint the Hazardous events menu matches places with
         return rawFeatures.map((f, i) => ({
-          guuid: f.get("guuid"), lay_id: f.get("lay_id"), code: f.get("code"), name: f.get("name"),
-          fullname: f.get("fullname"), alert_level: f.get("alert_level"), color: palette[i],
+          ...(fc.features[i] || {}).properties, guuid: f.get("guuid"), color: palette[i],
           geometry: (fc.features[i] || {}).geometry,
         }));
       }).catch(() => { this._hazEventsPromise = null; return []; }); // allow a retry on failure
@@ -544,11 +565,37 @@ class ChoroplethMap {
     this.hazEventsSource.clear();
     this.hazEventColors = new Map();
     this.hazEventsChecked = new Set();
+    this._renderHazLegend();
   }
 
   setHazEventVisible(guuid, visible) {
     if (visible) this.hazEventsChecked.add(guuid); else this.hazEventsChecked.delete(guuid);
     this.hazEventsLayer.changed();
+    this._renderHazLegend();
+  }
+
+  // One row per shown event that has a footprint (its colour and name), then the transparency
+  // slider for all of them. Empty, and so hidden, when no event is shown.
+  _renderHazLegend() {
+    if (!this.hazLegendEl) return;
+    const shown = new Map();
+    this.hazEventsSource.getFeatures().forEach(f => {
+      const id = f.get("guuid");
+      if (this.hazEventsChecked.has(id) && !shown.has(id)) shown.set(id, f.getProperties());
+    });
+    if (!shown.size) { this.hazLegendEl.innerHTML = ""; return; }
+    const esc = escapeHtml;
+    const pct = Math.round((1 - this.hazEventsLayer.getOpacity()) * 100);
+    this.hazLegendEl.innerHTML = `<div class="legend-title">${esc(t("map_haz_events"))}</div>` +
+      [...shown].map(([id, p]) => {
+        const name = hazEventLabel(p) || t("map_haz_event"), period = hazEventPeriod(p);
+        return `<div class="legend-row" title="${esc(name)}${period ? ` · ${esc(period)}` : ""}">` +
+          `<span class="legend-swatch" style="background:${this.hazEventColors.get(id) || "#e0a800"}99"></span>` +
+          `<span>${esc(name)}</span></div>`;
+      }).join("") +
+      `<div class="legend-row"><label for="hazTransparencyInput">${esc(t("map_transparency"))}</label>` +
+      `<input type="range" id="hazTransparencyInput" min="0" max="90" step="5" value="${pct}">` +
+      `<span id="hazTransparencyValue" class="map-range-value">${pct}%</span></div>`;
   }
 
   // Zooms the map to the shown events' footprints.
@@ -556,7 +603,7 @@ class ChoroplethMap {
     const feats = this.hazEventsSource.getFeatures().filter(f => this.hazEventsChecked.has(f.get("guuid")));
     if (!feats.length) return;
     const extent = ol.extent.createEmpty();
-    feats.forEach(f => ol.extent.extend(extent, f.getGeometry().getExtent()));
+    feats.forEach(f => { if (f.getGeometry()) ol.extent.extend(extent, f.getGeometry().getExtent()); });
     if (!ol.extent.isEmpty(extent)) this.map.getView().fit(extent, { padding: [40, 40, 40, 40], maxZoom: 9, duration: 400 });
   }
 
@@ -732,6 +779,15 @@ class ChoroplethMap {
         if (!at) return;
         const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
         p.setProperties({ geo_id: f.get("geo_id"), geo_name: f.get("geo_name"), __value: f.get("__value"), __ref: v, __circle: true });
+        pts.push(p);
+      });
+      // places deeper than the reference's values: one circle per coarser unit holding them (refvar.js)
+      (reference.coarse || new Map()).forEach((c, id) => {
+        if (!c.geometry || !(c.value > 0)) return;
+        const at = interiorPoint(format.readGeometry(c.geometry, { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" }));
+        if (!at) return;
+        const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
+        p.setProperties({ geo_id: id, geo_name: c.name, __ref: c.value, __circle: true, __coarse: true });
         pts.push(p);
       });
       this._circleMax = pts.reduce((m, p) => Math.max(m, p.get("__ref")), 0);
@@ -924,7 +980,11 @@ class ChoroplethMap {
     if (!this.refCircles || !this.reference) return "";
     const esc = escapeHtml;
     const ref = this.reference;
-    const missing = this._lastRows.filter(r => ref.values.get(r.geo_id) == null).length;
+    const coarse = ref.coarse || new Map();
+    const covered = (id) => ref.values.get(id) != null || [...coarse.keys()].some(c => String(id || "").startsWith(c));
+    const missing = this._lastRows.filter(r => !covered(r.geo_id)).length;
+    // the circles stand on coarser units: name their level
+    const coarseLevel = coarse.size ? [...coarse.values()][0].level : null;
     let key = "";
     if (this._circleMax > 0) {
       const R = REF_CIRCLE_MAX_RADIUS;
@@ -952,6 +1012,7 @@ class ChoroplethMap {
     return `<div class="ref-circle-legend">
       <div class="legend-title" style="color:${REFERENCE_COLOR}">&#9679; ${esc(ref.label)}</div>
       ${key}
+      ${coarseLevel != null ? `<div class="legend-note">${esc(t("refc_coarse").replace("{level}", adminLevelName(coarseLevel)))}</div>` : ""}
       ${missing ? `<div class="legend-note legend-note-dim">${esc(t("refc_missing"))} (${missing})</div>` : ""}
       ${corr}</div>`;
   }

@@ -24,7 +24,8 @@ developed) and is now the main DIX project (`my-dix` database).
 | Reports | `dix-rpt` | 9003 | `/rpt/v1` | `rpt` (+ read-only `geo`, `ref`, `dmg`) | all optional |
 | Geography | `dix-geo` | 9004 | `/geo/v1` | `geo` | none |
 | Dasymetric | `dix-dsm` | 9005 | `/dsm/v1` | `dsm` (+ read-only `geo`) | none (the database and its H3 grids) |
-| Dashboard | `dix-dash` | 9000 | proxies all five | - | the services (`DASH_*_URL`; Dasymetric optional) |
+| Hazards | `dix-haz` | 9006 | `/haz/v1` | `haz` (+ read-only HIPs in `dmg`, `geo.region`) | none |
+| Dashboard | `dix-dash` | 9000 | proxies all six | - | the services (`DASH_*_URL`; Dasymetric and Hazards optional) |
 | DIX_ETL | `uv run dix-etl` (CLI) | - | - | `etl` (+ writes `geo`, `dmg` directly) | the database only (no DIX service), DesInventar API, DTS/DELTA |
 
 Architecture proposal and team decisions: the "dix - Microservices Architecture Proposal" doc.
@@ -49,18 +50,19 @@ dix/
 ├── Cargo.toml                # Rust workspace: the API
 ├── api/
 │   ├── common/               # dix-common: settings, db, auth, MCP, OGC + CQL2, validation, app
-│   ├── geo/ ref/ dmg/ rpt/ dsm/   # one binary each: src/queries.rs, routes, MCP tools; mcp.json, openapi.json
+│   ├── geo/ ref/ dmg/ rpt/ dsm/ haz/   # one binary each: src/queries.rs, routes, MCP tools; mcp.json, openapi.json
 │   ├── dash/                 # dix-dash: proxy + static app, /instance
 │   │   └── ui/               # the dashboard (index.html, css/, js/: app, map, charts, refvar, tsanalysis, ...)
 │   └── ref/ui/               # the Reference module (embedded in the dashboard)
 ├── pyproject.toml            # uv workspace (Python 3.12+; 3.13 recommended)
 ├── .env.example              # copy to .env (both workspaces read it)
 ├── packages/dix_common/      # settings, DB pool, dix-token, dix-migrate
-│   └── src/dix_common/migrations/001..022_*.sql
+│   └── src/dix_common/migrations/001..026_*.sql
 ├── services/
 │   ├── etl/src/dix_etl/      # DIX_ETL: cli.py, records.py, effects.py, hazards.py, geography.py, delta.py, dix.py, ...
 │   ├── reference/src/dix_ref/    # loaders (acaps, unpop, wb360, fao, worldpop, chirps, codps), dasymetric worker
-│   ├── damages/src/dix_dmg/      # loaders (gdacs, rud, ungrd)
+│   ├── damages/src/dix_dmg/      # loaders (rud, ungrd)
+│   ├── hazards/src/dix_haz/      # GDACS importer (dix-haz-gdacs)
 │   └── dasymetric/src/dix_dsm/   # grids and layers (lulc, build, regions, opera, ghsl)
 ├── db/                       # dix_schema.sql (empty structure), seeds/
 ├── docs/                     # HANDOFF.md, DATABASE.md, RUST_PORT.md, reviews/
@@ -126,7 +128,7 @@ uv run dix-migrate
 | 006_records_date_statistics | Planner statistics on the cleaned event date of `dmg.records` (date-filtered analyses went from ~21 s to under 0.2 s) |
 | 007_records_comments | `dmg.records.comments` (datacard comments, written by the ETL) |
 | 008_etl_schema | Schema `etl` (role `dix_etl`): regions with their DTS/DELTA endpoint, DELTA ids, runs, transfer log, translation cache; filled from DIX's ETL state on an in-place migration |
-| 009_hazard_events | `dmg.events`: hazardous events from external sources (GDACS) with HIP, dates, alert, severity and regions |
+| 009_hazard_events | `dmg.events`: hazardous events from external sources (GDACS) with HIP, dates, alert, severity and regions (moved to `haz` by 026) |
 | 010_headline_standard_effects | Headline totals from the standard human effects only (no `<REG>=var`) |
 | 011_asset_kind | `dmg.assets.kind`: physical asset or metadata, money, indicator, people, relief, response; headline totals count assets only |
 | 012_headline_overlaps | Headline human totals without overlaps: deaths / missing / injured at least their breakdowns, b3/b4/b5 only above victims |
@@ -140,6 +142,13 @@ uv run dix-migrate
 | 020_dsm_source_dates | Dates a dasymetric source covers (land cover year, observation window) |
 | 021_etl_geo_aliases | `etl.geo_aliases`: DesInventar place codes merged into another unit keep resolving |
 | 022_housekeeping | Duplicate geometry index dropped, schema comments, DIX_4's `dmg.transfer_log` dropped when empty (superseded by `etl.transfer_log`) |
+| 023_users | `sys.users` and roles (administrator, analyst) |
+| 024_user_passwords | Email + password sign-in, lockout, one-use reset links (`sys.user_tokens`) |
+| 025_rpt_published | `rpt.rp_published`: published reports as web pages |
+| 026_hazards_schema | Schemas `haz` (events) and `hfp` (footprints, moved to `haz` by 028), role `dix_haz`: the Hazards service; GDACS events and footprints moved from `dmg.events` and the `<REG>_haz` layers, which are dropped |
+| 027_haz_service_role | `dix_haz` joins `dix_service` (token checks against `sys`) |
+| 028_haz_one_schema | `hfp.footprints` -> `haz.footprints`, schema `hfp` dropped: Hazards owns one schema |
+| 029_haz_reads_countries | Hazards reads `geo.layer_data` (repository searches by region, countries of imported footprints) |
 
 After each data import, refresh the view and statistics: `POST /dmg/v1/admin/refresh-views`
 (`dix-etl` does it itself after `datacards` and `reclassify`).
@@ -154,14 +163,15 @@ target\release\dix-ref      # 9001 (its dasymetric estimate runs the Python work
 target\release\dix-dmg      # 9002
 target\release\dix-rpt      # 9003
 target\release\dix-dsm      # 9005 - optional: hexagon layers for the thematic map
+target\release\dix-haz      # 9006 - hazardous events (the Hazardous events menu)
 target\release\dix-dash     # 9000 - the dashboard: http://localhost:9000
 ```
 
-All six at once: `scripts\run_all.ps1` (Windows, one window each) or `scripts/run_all.sh` (logs in
+All seven at once: `scripts\run_all.ps1` (Windows, one window each) or `scripts/run_all.sh` (logs in
 `logs/`); the Dockerfile and `deploy/` (systemd) start the same binaries. To rebuild a binary that is
 running, stop it first (Windows locks the .exe).
 
-Open `http://localhost:9004/docs` (and 9001-9003, 9005) for the REST docs; `GET /health` shows
+Open `http://localhost:9004/docs` (and 9001-9003, 9005, 9006) for the REST docs; `GET /health` shows
 database and peer status; `GET http://localhost:9000/instance` the installation name and title.
 
 ## DIX_ETL (`dix-etl`) - Delta importation middleware
@@ -392,8 +402,8 @@ uv run dix-ref-chirps -c COL --from 1981 --to 2026 --yearly-only   # recompute y
 ## Dasymetric estimate over footprints with land cover (`dix-ref-dasymetric`)
 
 How much of a count known per admin unit (people, houses, crop production: any reference with
-`aggre_function = sum`) lies inside a footprint that does not follow admin boundaries - a basin, a GDACS
-hazard event footprint (`<REG>_haz`), a polygon drawn by the user. Each unit's value is spread over its
+`aggre_function = sum`) lies inside a footprint that does not follow admin boundaries - a basin, a hazard
+event footprint (its GeoJSON from Hazards, `GET /haz/v1/events/{id}`), a polygon drawn by the user. Each unit's value is spread over its
 Sentinel-2 10 m land use / land cover (Esri / Impact Observatory / Microsoft, the product behind the
 `lulc_*_ha` references) in proportion to a weight per class, then summed inside each footprint:
 
@@ -417,9 +427,9 @@ speed set `REF_LULC_PATH` to a GeoTIFF / VRT / folder, with `{year}` when there 
 ```powershell
 # REST (read scope): footprints from a layer, or a GeoJSON in the body
 curl -X POST localhost:9001/ref/v1/references/worldpop_population/dasymetric -H "Content-Type: application/json" `
-     -d '{"year": 2020, "reg_id": "COL", "lay_id": "COL_haz", "geo_ids": ["..."], "weights": "population"}'
+     -d '{"year": 2020, "reg_id": "COL", "lay_id": "COL_basins", "geo_ids": ["..."], "weights": "population"}'
 # a whole layer to CSV (one row per footprint: estimate, areal estimate, hectares per class)
-uv run dix-ref-dasymetric -r worldpop_population -y 2020 --reg COL --layer COL_haz -o haz_population.csv
+uv run dix-ref-dasymetric -r worldpop_population -y 2020 --reg COL --layer COL_basins -o basin_population.csv
 uv run dix-ref-dasymetric -r fao_crop_area_harvested -y 2020 --geojson flood.geojson -w crops
 ```
 
@@ -849,26 +859,70 @@ year, date, place, event and occurrence, so re-importing a newer copy of a year 
 saved with Excel's default write protection are decrypted with that default key (`msoffcrypto-tool`;
 `.xls` read with `xlrd`).
 
-## Hazardous events from GDACS (`dix-dmg-gdacs`)
+## Hazards service: hazardous events (`dix-haz`, port 9006)
 
-Imports GDACS events (earthquakes, tropical cyclones, floods, volcanoes, droughts, wildfires) into
-`dmg.events` with their HIP, alert, severity and the DIX regions they touched, and sends each event's
-footprint to Geography as the `<REG>_haz` layer (OGC). In the dashboard, the **Hazardous events** icon
-(the triangle left of the Reference one, `api/dash/ui/js/hazevents.js`) lists them: one or more selected are
-drawn on the map (which zooms to them) and set the query's places (the units their footprints touch at the
-totalization's Geographic level, matched again when it changes, POST `/geo/v1/geography/intersecting`, checked in the Geography tree) and period (the
-first start to the last end, read from the event name, extended by "Period after the event": 3 months by
-default, or none, 1, 6 or 12). An event without a footprint selects no unit (only its period counts). Clear, or unselecting all, gives back the whole
-period and no place filter; Reset unselects them.
+Hazardous events have their own service and schema `haz`: `haz.events` (the attributes) and
+`haz.footprints` (the spatial footprints, one geometry per event), written only by Hazards (migrations 026 and 028, which moved
+the GDACS events out of `dmg.events` and their footprints out of Geography's `<REG>_haz` layers). An event has:
+
+- **HIP** (required): a hazard type, cluster or specific hazard of the HIPs catalogue - at least the type;
+  lists filtered by a HIP include everything under it.
+- **Start** (the year at least; month and day optional) and **end** (optional). `date_from` / `date_to`
+  are the first and last day they cover: "2024" is 2024-01-01 to 2024-12-31, no end is the start's period.
+- **Source** (required), **description**, **severity** (yellow, orange, red; optional), **affected
+  countries** (ISO3; those that are DIX regions become its `regions`), an optional name and an optional
+  **footprint** (any GeoJSON geometry, Feature or FeatureCollection, WGS84).
+
+**Repositories** (`api/haz/src/repos.rs`): GDACS, USGS earthquakes (ComCat) and NASA EONET, searched live
+and imported on demand. `GET /haz/v1/repositories` lists them; with `haz:write`, `GET
+/haz/v1/repositories/{gdacs|usgs|eonet}/events?reg_id=&date_from=&date_to=&types=&severity=&min_magnitude=&limit=`
+returns their records as candidate events (nothing stored; each marked `stored`: new, imported, edited) and
+`POST /haz/v1/repositories/{repo}/import {"event_ids": [...]}` (1-100) reads each again with its footprint and
+stores it: refreshed when imported before, kept when edited here. Ids are `<repository>:<type>:<source id>`
+(the same as `dix-haz-gdacs`). Records without countries (USGS, EONET) get the DIX regions their footprint
+touches (within 0.25 degrees). Mapping: GDACS alert and USGS PAGER alert -> severity (green -> yellow); EONET
+categories -> HIPs (severe storms: tropical cyclone when the name says so, else the convective cluster).
+
+REST `/haz/v1`: `GET /events` (filters `reg_id`, `country`, `hip_id`, `date_from`, `date_to` (overlap),
+`severity`, `source`, `q`, `footprint=with|without`, `footprint_or_manual`, `lang`), `GET /events.geojson`
+(the same with footprints, `simplify` in degrees), `GET /events/{id}` (footprint, its area in km², source
+record), `GET /sources`, and with `haz:write` `POST /events`, `PUT /events/{id}` (replaces the fields;
+`footprint` absent keeps it, null removes it), `DELETE /events/{id}`. OGC API Features: collection
+`hazevents` at `/haz/v1/ogc` (events with a footprint). MCP: `list_hazard_events`, `get_hazard_event`.
+Reading is open like any service; analysts and administrators edit (role scopes: analysts got `haz:write`).
+
+In the dashboard, the **Hazardous events** icon (the triangle left of the Reference one,
+`api/dash/ui/js/hazevents.js`) lists the region's events that have a footprint or were entered by hand.
+One or more selected are drawn on the map (which zooms to them), over the user's own query. With **Use in
+the query** checked (off by default) they also set the query's places (the units their footprints touch at
+the totalization's Geographic level, matched again when it changes, POST `/geo/v1/geography/intersecting`,
+checked in the Geography tree) and period (the first start to the last end, extended by "Period after the
+event": 3 months by default, or none, 1, 6 or 12). An event without a footprint selects no unit (only its
+period counts). Clear, unselecting all or unchecking "Use in the query" gives back the whole period and no
+place filter (only when the events had set them); Reset unselects them. The button beside each event opens
+it (read-only when signed out); editors edit or delete it there (delete asks a second click) and add
+events with **+ New event**: hazard type / cluster / specific hazard, name, start and end, severity,
+countries (the region by default), source (suggested from those in use), description and the footprint,
+drawn on the map (one or more polygons; Done / Undo last / Cancel) or loaded from a GeoJSON file.
+
+In **Reports**, the **Hazardous events** button (beside References and Functions,
+`api/dash/ui/js/reports-hazards.js`) lists the region's events (search, severity, source, years), shows one
+with its footprint (or its centre) on a map and its fields, and lets editors add, edit and delete them, and
+**Import from repositories**: choose GDACS, USGS earthquakes or NASA EONET, the region (or worldwide), dates,
+types, severities (USGS: minimum magnitude); the records found are drawn on a map and listed with whether
+they are new, imported or edited in DIX; the ones checked (new ones by default) are imported.
+
+GDACS events are imported by `dix-haz-gdacs` (Python, writes `haz` directly): each type mapped to
+its HIP, the alert level as the severity (Green -> yellow, Orange -> orange, Red -> red), the magnitude as
+`intensity`, the affected countries, and the footprint (GDACS alert / intensity polygons, else the centre)
+for events that touched a DIX region. An event edited in the dashboard is never overwritten by an import.
 
 ```
-uv run dix-dmg-gdacs                               # every type, every year, then footprints
-uv run dix-dmg-gdacs --footprints no               # event list only
-uv run dix-dmg-gdacs --footprints only --alerts Orange,Red   # resume footprints, these alerts
-uv run dix-dmg-gdacs -t TC,FL --from 2020 --limit 200
+uv run dix-haz-gdacs                               # every type, every year, then footprints
+uv run dix-haz-gdacs --footprints no               # event list only
+uv run dix-haz-gdacs --footprints only --alerts Orange,Red   # resume footprints, these alerts
+uv run dix-haz-gdacs -t TC,FL --from 2020 --limit 200
 ```
-
-Read them with `GET /dmg/v1/events?reg_id=&event_type=&alert_level=&date_from=&date_to=&hip_id=` or the MCP tool `list_events`.
 
 ## Built-in tokens
 
@@ -876,7 +930,19 @@ Read them with `GET /dmg/v1/events?reg_id=&event_type=&alert_level=&date_from=&d
 REST and MCP call needs `Authorization: Bearer <token>` or `X-API-Key: <key>` with the
 service's read scope; writes need `<service>:write`. `AUTH_MODE=public` lets anyone read without a
 token, except Reports (reports, functions, the AI prompt, its MCP): always a token
-(`auth::PRIVATE_SERVICES`). Scopes: `geo:read`, `ref:write`,
+(`auth::PRIVATE_SERVICES`). In every mode, a service's `<prefix>/public/...` paths need no token:
+Reports serves there its **published** reports: `GET /rpt/v1/public/reports?reg_id=COL` and
+`GET /rpt/v1/public/reports/{rep_id}`, the web page stored when the report was published (any other report
+answers 404). Every report with status Published is listed and readable without signing in: until its
+web page is stored, the page is built on the fly (texts, figures and tables, results recomputed), and an
+editor opening the report in the dashboard stores the page with images. A stored page older than the
+report's last change is never shown (the page built now is, instead), and the dashboard stores it again a
+few seconds after each edit of a published report. Publishing (report options: Status Published, or Export > Publish as a web page, which also
+updates it) makes the dashboard draw the report as readers see it, with every graph and map as an image,
+and store that page (`PUT /rpt/v1/reports/{rep_id}/published`, `rpt.rp_published`, migration 025); Draft
+removes it. The page is served sandboxed (no scripts, no access to the dashboard's sign-in). Signed out,
+the dashboard's **Reports** button lists the current country's published reports and opens one as that
+web page. Scopes: `geo:read`, `ref:write`,
 `dmg:*`, `*`.
 
 ```
@@ -888,21 +954,28 @@ uv run dix-token revoke <key_id>
 
 ### Users
 
-People sign in on the dashboard (Settings > **Login**, one option: signing in, then the account, Sign out and, for administrators, users and API keys; **Reports** open only when signed in) with a **Google** or **Microsoft** account
-(`dix-dash` `/auth`, `api/dash/src/users.rs`; settings in `.env.example`: `GOOGLE_CLIENT_*`,
-`MICROSOFT_CLIENT_*`, `DIX_PUBLIC_URL`, `DIX_ADMIN_EMAILS`). The account is kept in `sys.users`
-(migration 023), disabled until an administrator enables it. Roles:
+People sign in on the dashboard (Settings > **Login**, one option: signing in, then the account, Change password, Sign out and, for administrators, users and API keys; **Reports** open only when signed in) with
+**e-mail and password**: Create an account, Sign in, Change password (`dix-dash` `/auth`,
+`api/dash/src/users.rs`; settings in `.env.example`: `DIX_PUBLIC_URL`, `DIX_ADMIN_EMAILS`). No
+e-mail is sent: for a forgotten password an administrator makes a one-use reset link (Settings >
+Users > Reset link, valid one hour) and hands it over; on the server,
+`target\release\dix-dash reset-link <e-mail>` prints one (for a locked-out last administrator). The account is kept in
+`sys.users` (migrations 023, 024: Argon2id password hash), disabled until an administrator enables
+it. Roles:
 
 - **administrator**: everything, plus Settings > **Users**: enable / disable users, set their role,
   and create / revoke API keys for MCP clients (the key is shown once; only its hash is stored).
 - **analyst**: reads every service and manages reports, functions (`rpt:write`) and references
   (`ref:write`).
 
-A sign-in gives the browser a token naming the user (`user:<id>`, `USER_TOKEN_HOURS`, default 12);
-each service reads the user's role and enabled flag on every request (cached one minute), so
-disabling a user or a role change applies within a minute. `DIX_ADMIN_EMAILS` only trusts addresses
-the provider marks verified (Google); a Microsoft administrator is enabled by another
-administrator. The last enabled administrator cannot be disabled or demoted.
+A sign-in gives the browser a token naming the user and session (`user:<id>:<gen>`,
+`USER_TOKEN_HOURS`, default 12); each service reads the user's role, enabled flag and session
+generation on every request (cached one minute), so disabling a user, a role change or a password
+change / reset (which signs out the other sessions) applies within a minute. The first
+`DIX_ADMIN_EMAILS` address to register while no enabled administrator exists starts as an enabled
+administrator (register it right after installing); later registrations wait like any other. Five
+wrong passwords in a row lock the account for 15 minutes. The last enabled administrator cannot be
+disabled or demoted.
 
 ## MCP
 
@@ -912,9 +985,10 @@ Every service serves MCP (Streamable HTTP) at `http://localhost:<port>/mcp`.
 | --- | --- |
 | Geography | `list_regions`, `get_region_levels`, `search_geography`, `get_geography`, `get_children`, `get_ancestors`, `locate_point`, `units_intersecting` |
 | Reference | `list_references`, `references_with_data`, `describe_reference`, `get_reference_value`, `get_reference_values`, `aggregate_reference`, `get_reference_periods`, `top_reference_values` |
-| Damages | `search_hips`, `get_hip`, `list_events`, `get_event`, `list_records`, `get_record`, `summarize_impacts`, `analysis_options`, `analyze` |
+| Damages | `search_hips`, `get_hip`, `list_records`, `get_record`, `summarize_impacts`, `analysis_options`, `analyze` |
 | Reports | `list_reports`, `get_report`, `report_markdown`, `result_data`, `run_scenario` (its table), `search_reports`, `list_functions`, `evaluate_function`, `list_calculators`, `run_calculator`, `list_analysis_methods`, `run_analysis` |
 | Dasymetric | `list_dasymetric_layers`, `distribute_values`, `distribute_values_auto`, `dasymetric_cell`, `dasymetric_presets` |
+| Hazards | `list_hazard_events`, `get_hazard_event` |
 
 How the tools answer (`dix_common/mcp_tools.py`, the `@tool()` decorator of every `mcp_server.py`):
 
@@ -936,7 +1010,7 @@ Windows: `localhost` tries IPv6 first and every new connection waits about 0.2 s
 Check one: `uv run python scripts/mcp_smoke.py http://127.0.0.1:9004/mcp search_geography "{\"query\": \"Antioquia\"}"`
 
 The servers are named `<instance>-dix-<service>` (`DIX_INSTANCE`, default `my`): `my-dix-geography`,
-`my-dix-references`, `my-dix-damages`, `my-dix-reports` and `my-dix-dasymetric`
+`my-dix-references`, `my-dix-damages`, `my-dix-reports`, `my-dix-dasymetric` and `my-dix-hazards`
 (`ServiceInfo.mcp_service`). The public OSSO installation runs with `DIX_INSTANCE=osso`
 (`osso-dix-damages`, ...); there (`deploy/nginx/dix-mcp.conf`) they are at
 `https://dix.osso.org.co/mcp/geography`, `/mcp/references`, `/mcp/damages` and `/mcp/reports`

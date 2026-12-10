@@ -458,6 +458,14 @@ async function renderResultPreviewNow(container, result, query, myToken, section
   // follows.
   const isScenario = kind.startsWith("scenario_");
 
+  // the map or graph as the analytics window showed it when it was added (reports.js captureResult)
+  if (!isScenario && typeof style.image === "string" && /^data:image\/(png|jpeg);base64,/.test(style.image)) {
+    const img = Object.assign(document.createElement("img"), { src: style.image, alt: result.name || "", className: "rp-result-img" });
+    box.appendChild(img);
+    await img.decode().catch(() => null);
+    return;
+  }
+
   let rows, scenarioRun = null;
   try {
     if (isScenario) {

@@ -40,8 +40,21 @@ const CALLOUT_TONES = [
 ];
 
 let reportReading = false;          // Preview: the document without its editing tools
+let reportLocked = false;           // a published report: only its header changes (back to Draft first)
 let inspectorClosed = true;       // no form open: the inspector column is closed
 let selectedBlockId = null;       // the block whose form the inspector shows
+
+function reportIsPublished(r) {
+  return !!r && String(r.status || "").toLowerCase() === "published";
+}
+
+// The publication date at the top of a published report: "Published 9 December 2026".
+function publicationLine(r) {
+  if (!reportIsPublished(r) || !r.published_at) return "";
+  const d = new Date(r.published_at);
+  const day = isNaN(d) ? String(r.published_at).slice(0, 10) : d.toLocaleDateString(undefined, { year: "numeric", month: "long", day: "numeric" });
+  return `<div class="rp-pubdate">Published ${esc(day)}</div>`;
+}
 
 function reportDesign() {
   return (currentReport && currentReport.options && currentReport.options.design) || {};
@@ -124,7 +137,9 @@ function showSaveStatus(text, isError) {
 // ---- markup helpers
 
 function editable(field, id, text, placeholder, { single = false, tag = "div", cls = "" } = {}) {
-  return `<${tag} class="rp-editable ${cls}" contenteditable="${reportReading ? "false" : "plaintext-only"}" spellcheck="true"`
+  const header = field.startsWith("report.") || field.startsWith("design.");
+  const off = reportReading || (reportLocked && !header);
+  return `<${tag} class="rp-editable ${cls}" contenteditable="${off ? "false" : "plaintext-only"}" spellcheck="true"`
     + ` data-edit="${field}" data-id="${esc(id || "")}" data-placeholder="${esc(placeholder)}"${single ? ' data-single="1"' : ""}>`
     + `${esc(text || "")}</${tag}>`;
 }
@@ -180,7 +195,17 @@ function formatFigure(v) {
 
 // ---- the document
 
+let previewRendering = false;
 async function renderReportPreview() {
+  previewRendering = true;
+  try {
+    await drawReportPreview();
+  } finally {
+    previewRendering = false;
+  }
+}
+
+async function drawReportPreview() {
   const myToken = ++previewRenderToken;
   const body = document.getElementById("reportPreviewBody");
   const scroller = document.getElementById("reportPreview");
@@ -203,8 +228,9 @@ async function renderReportPreview() {
 
   const infographic = r.report_type === "infographic";
   const design = reportDesign();
+  reportLocked = reportIsPublished(r);
   const doc = document.createElement("article");
-  doc.className = `rp-doc ${infographic ? "rp-doc-infographic" : "rp-doc-plain"}`;
+  doc.className = `rp-doc ${infographic ? "rp-doc-infographic" : "rp-doc-plain"}${reportLocked ? " rp-locked" : ""}`;
   applyReportTheme(doc, design.theme);
 
   doc.innerHTML = `
@@ -213,6 +239,8 @@ async function renderReportPreview() {
         ...(r.options && r.options.operation_mode === "automatic" ? [["sync", "Sync the sections from the automatic spec", "&#8635;"]] : []),
         ["edit", "Options: status, presentation, theme, update mode", "&#9881;"],
       ])}
+      ${publicationLine(r)}
+      ${reportLocked ? `<p class="hint rp-locked-note rp-edit-only">Published: only this header can be changed. Set the status back to Draft (&#9881;) to change the rest.</p>` : ""}
       ${infographic ? editable("design.kicker", "", design.kicker, "Kicker - e.g. the place and the period", { single: true, cls: "rp-kicker" }) : ""}
       ${editable("report.title", "", r.title, "Report title", { single: true, tag: "h2", cls: "rp-title" })}
       ${infographic ? editable("design.headline", "", design.headline, "Headline - the one message to take away", { cls: "rp-headline" }) : ""}
@@ -238,8 +266,7 @@ async function renderReportPreview() {
       ${editable("section.observation", sct.sct_id, sct.observation, "Add text…", { cls: "rp-observation" })}
       <div class="rp-blocks"></div>
       <div class="rp-insert">
-        <button type="button" class="rp-insert-btn" data-insert="view" data-sct="${esc(sct.sct_id)}" title="Add the dashboard's current view to this section: its filters as a query (or the query that has them), the view as its result">+ Current view</button>
-        <button type="button" class="rp-insert-btn" data-insert="figure" data-sct="${esc(sct.sct_id)}" title="Add the current filters' total as a big number">+ Headline figure</button>
+        <button type="button" class="rp-insert-btn" data-insert="view" data-sct="${esc(sct.sct_id)}" title="Add what the analytics window shows to this section - the map, a graph, the table or the headline figure (its total): its filters as a query (or the query that has them), the view as its result">+ Current view</button>
         <button type="button" class="rp-insert-btn" data-insert="text" data-sct="${esc(sct.sct_id)}" title="Add a text callout">+ Text</button>
         <button type="button" class="rp-insert-btn" data-insert="scenario" data-sct="${esc(sct.sct_id)}" title="Apply a function and reference datasets to this section's queries">+ Scenario</button>
       </div>`;
@@ -303,7 +330,7 @@ async function renderReportPreview() {
     if (!queries.length && !blocks.length) {
       sec.insertBefore(Object.assign(document.createElement("p"), {
         className: "hint rp-empty",
-        textContent: "Add the dashboard's current view (a query and its result), a headline figure, a text or a scenario below.",
+        textContent: "Add the dashboard's current view (a query and its result: the map, a graph, the table or the headline figure), a text or a scenario below.",
       }), sec.querySelector(".rp-insert"));
     }
 
@@ -496,6 +523,7 @@ function clearBlockSelection() {
 }
 
 function selectBlock(el) {
+  if (reportLocked && el.dataset.block !== "report") return;
   clearBlockSelection();
   el.classList.add("rp-selected");
   const kind = el.dataset.block;
@@ -514,6 +542,7 @@ function selectBlock(el) {
 async function blockAction(act, el, tool) {
   const kind = el.dataset.block;
   const id = el.dataset.id;
+  if (reportLocked && kind !== "report") return;
   try {
     if (act === "edit") return selectBlock(el);
     if (kind === "report") return act === "sync" ? await syncReportFromSpec() : undefined;
@@ -613,6 +642,7 @@ async function deleteCallout(sct, id) {
 }
 
 async function insertAction(what, sctId) {
+  if (reportLocked) return;
   try {
     if (what === "section") {
       const sct = await Api.createSection(currentReport.rep_id, { subtitle: "New section" });
@@ -681,7 +711,7 @@ function suggestBlockName(kind, snapshot) {
 }
 
 function showAddViewForm(sctId, kind) {
-  if (!currentReport) return;
+  if (!currentReport || reportIsPublished(currentReport)) return;
   const snapshot = captureCurrentQuery();
   const sections = currentReport.sections || [];
   const target = resolveQueryTarget(snapshot);
@@ -690,7 +720,7 @@ function showAddViewForm(sctId, kind) {
   container.className = "rv-form";
   container.innerHTML = `
     <strong>Add the current view</strong>
-    <p class="hint">The dashboard's filters and totalizations become this block's query: its data is computed again whenever the report is shown.</p>
+    <p class="hint">The dashboard's filters and totalizations become this block's query. The map (with its legend) and the graphs are stored as images of what the analytics window shows now; the table and the headline figure are computed from the query.</p>
     <p class="rq-def">${esc(describeQuery(snapshot))}</p>
     <label>Show it as</label>
     <div class="av-kinds">${RESULT_KINDS.map(k => {
@@ -720,15 +750,18 @@ function showAddViewForm(sctId, kind) {
     const name = suggestBlockName(kindNow(), snapshot);
     saveBtn.disabled = true;
     try {
+      // the image first: a capture that fails leaves the report as it was
+      const style = await captureResult(kindNow());
       const choice = container.querySelector("#avSection").value;
       const sct = choice === "__new"
         ? await Api.createSection(currentReport.rep_id, { subtitle: "New section" })
         : findSection(choice);
       // a view of the same filters joins the section's query that already has them
-      const canon = stableJson(snapshot);
-      let qry = (sct.queries || []).find(q => stableJson(q.query) === canon);
+      const canon = stableJson(queryFilters(snapshot));
+      let qry = (sct.queries || []).find(q => stableJson(queryFilters(q.query)) === canon);
+      if (qry) await storeQueryView(qry, snapshot);
       if (!qry) qry = await Api.createQuery(sct.sct_id, { name, query: snapshot });
-      const res = await Api.createResult(qry.qry_id, { name, style: captureResultStyle(kindNow()) });
+      const res = await Api.createResult(qry.qry_id, { name, style });
       await reloadCurrentReport();
       flashBlock(res.res_id);
     } catch (err) {
@@ -814,7 +847,7 @@ function setReportReading(on) {
 
 function initReportDocumentControls() {
   document.querySelectorAll("#reportTypeSwitch button").forEach(b => b.addEventListener("click", async () => {
-    if (!currentReport || currentReport.report_type === b.dataset.type) return;
+    if (!currentReport || currentReport.report_type === b.dataset.type || !canEditReport(currentReport)) return;
     try {
       await saveReport({ report_type: b.dataset.type });
       renderReportPreview();
@@ -823,6 +856,7 @@ function initReportDocumentControls() {
     }
   }));
   document.getElementById("reportReadBtn").addEventListener("click", () => setReportReading(!reportReading));
+  document.getElementById("reportDeleteBtn").addEventListener("click", deleteCurrentReport);
   document.getElementById("reportAddViewBtn").addEventListener("click", () => {
     const sections = (currentReport && currentReport.sections) || [];
     formAnchor = sections.length ? { sct: sections[sections.length - 1].sct_id } : { top: true };
@@ -841,7 +875,8 @@ function loadScriptOnce(src) {
   return loadScriptOnce.cache[src];
 }
 
-function mapImageOverlay(m) {
+// An OpenLayers map as one PNG data URL (its layer canvases composed, OpenLayers' export recipe).
+function mapImageData(m) {
   const size = m.getSize();
   if (!size) return null;
   const out = Object.assign(document.createElement("canvas"), { width: size[0], height: size[1] });
@@ -854,8 +889,13 @@ function mapImageOverlay(m) {
     ctx.setTransform(...(t ? t[1].split(",").map(Number) : [1, 0, 0, 1, 0, 0]));
     ctx.drawImage(c, 0, 0);
   });
-  ctx.setTransform(1, 0, 0, 1, 0, 0);
-  const img = Object.assign(document.createElement("img"), { src: out.toDataURL("image/png") });
+  return out.toDataURL("image/png");
+}
+
+function mapImageOverlay(m) {
+  const src = mapImageData(m);
+  if (!src) return null;
+  const img = Object.assign(document.createElement("img"), { src });
   img.style.cssText = "position:absolute;inset:0;width:100%;height:100%;z-index:10";
   const target = m.getTargetElement();
   if (getComputedStyle(target).position === "static") target.style.position = "relative";
@@ -891,6 +931,133 @@ async function exportReportImage() {
     preview.classList.remove("rp-exporting");
   }
 }
+
+// ---------------- Publish as a web page ----------------
+//
+// Publishing stores the document as its readers see it (Reports PUT /reports/{id}/published): a
+// standalone page, the dashboard's styles inlined, every graph and map as an image of how it looks
+// now. Anyone opens it from the Reports button without signing in (Reports /public); it stays as it
+// was published until published again.
+// rerender: draw the report again first (when publishing on request); a refresh after an edit takes
+// the document as it is on screen, so the editor's place and focus stay.
+async function buildPublishedPage({ rerender = true } = {}) {
+  // published now: the date at the top of the page
+  currentReport.published_at = new Date().toISOString();
+  if (rerender) {
+    // drawn as readers will see it: the byline says Published
+    const status = currentReport.status;
+    currentReport.status = "Published";
+    try {
+      await renderReportPreview();
+    } finally {
+      currentReport.status = status;
+    }
+  }
+  const doc = document.querySelector("#reportPreviewBody .rp-doc, #reportPreviewBody .rp-json-block");
+  if (!doc) throw new Error("Nothing to publish yet.");
+  // the page's date: today's (an update of the page drawn before keeps its place at the top)
+  const header = doc.querySelector(".rp-doc-header");
+  if (header) {
+    const line = publicationLine({ status: "Published", published_at: currentReport.published_at });
+    const old = header.querySelector(".rp-pubdate");
+    if (old) old.outerHTML = line;
+    else (header.querySelector(".rp-tools") || header.firstChild).insertAdjacentHTML(header.querySelector(".rp-tools") ? "afterend" : "beforebegin", line);
+  }
+  // every map fully drawn (its tiles and shapes) before it becomes an image; 10 s at most each
+  await Promise.all(previewMapInstances.filter(m => doc.contains(m.getTargetElement())).map(m => new Promise(resolve => {
+    const done = setTimeout(resolve, 10000);
+    m.once("rendercomplete", () => { clearTimeout(done); resolve(); });
+    m.render();
+  })));
+  // graphs drawn at once (no animation half way)
+  Object.values(previewChartInstances).forEach(c => { try { c.options.animation = false; c.update("none"); } catch (e) { /* gone */ } });
+  // each map and graph marked, to find its copy in the clone
+  const images = new Map();
+  let n = 0;
+  previewMapInstances.filter(m => doc.contains(m.getTargetElement())).forEach(m => {
+    const src = mapImageData(m);
+    if (!src) return;
+    const id = `snap${n++}`;
+    m.getTargetElement().dataset.snap = id;
+    images.set(id, { src, map: true });
+  });
+  doc.querySelectorAll("canvas").forEach(c => {
+    if (c.closest("[data-snap]") || !c.width) return;
+    const id = `snap${n++}`;
+    c.dataset.snap = id;
+    images.set(id, { src: c.toDataURL("image/png") });
+  });
+  const clone = doc.cloneNode(true);
+  doc.querySelectorAll("[data-snap]").forEach(el => delete el.dataset.snap);
+  clone.querySelectorAll("[data-snap]").forEach(el => {
+    const { src, map } = images.get(el.dataset.snap);
+    const img = Object.assign(document.createElement("img"), { src, alt: "" });
+    img.className = map ? "rp-pub-map" : "rp-pub-chart";
+    if (map) {
+      // the map's own legend and labels (siblings of its viewport) stay
+      const vp = el.querySelector(".ol-viewport");
+      if (vp) vp.replaceWith(img); else el.replaceChildren(img);
+    } else {
+      el.replaceWith(img);
+    }
+    el.removeAttribute("data-snap");
+  });
+  // what readers do not see: editing tools, placeholders, controls
+  clone.querySelectorAll(".rp-tools, .rp-insert, .rp-edit-only, .rp-empty, .rp-form-panel, .ol-control, .rp-auto-tag").forEach(el => el.remove());
+  clone.querySelectorAll(".rp-editable").forEach(el => { if (!el.textContent.trim()) el.remove(); });
+  clone.querySelectorAll("[contenteditable]").forEach(el => el.removeAttribute("contenteditable"));
+  clone.querySelectorAll(".rp-selected").forEach(el => el.classList.remove("rp-selected"));
+  clone.querySelectorAll("a[href]").forEach(a => { a.target = "_blank"; a.rel = "noopener"; });
+  const css = await fetch("/css/style.css").then(r => (r.ok ? r.text() : ""));
+  const title = esc(currentReport.title || "Report");
+  return `<!DOCTYPE html>
+<html lang="${esc(document.documentElement.lang || "en")}" data-theme="light">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${title}</title>
+<style>${css.replace(/<\/style/gi, "<\\/style")}</style>
+<style>
+  html, body { height: auto; overflow: auto; }
+  body { margin: 0; background: var(--bg, #f5f6f8); }
+  .rp-pub { max-width: 1100px; margin: 0 auto; padding: 24px 16px 40px; }
+  .rp-pub #reportPreview { display: block; overflow: visible; height: auto; border: 0; }
+  .rp-pub-map, .rp-pub-chart { display: block; width: 100%; height: auto; }
+  .rp-pub-map { position: relative; }
+  .rp-pub-foot { margin-top: 24px; font-size: 12px; color: var(--text-muted, #666); }
+</style></head>
+<body><main class="rp-pub"><div id="reportPreview" class="rp-reading"><div id="reportPreviewBody">${clone.outerHTML}</div></div></main></body></html>`;
+}
+
+async function publishCurrentReport(opts) {
+  const repId = currentReport.rep_id;
+  const html = await buildPublishedPage(opts);
+  if (!currentReport || currentReport.rep_id !== repId) return;
+  await Api.publishReport(repId, html);
+  currentReport.status = "Published";
+  currentReport.has_page = true;
+  updateCurrentReportInfo();
+}
+
+// A published report's page follows its edits: some seconds after the last change (and once no text
+// is being typed and the report is drawn) the page is made again from the document on screen. If
+// this never runs (the tab closed first), readers get the page built by the server meanwhile.
+let republishTimer = null;
+function scheduleRepublish() {
+  clearTimeout(republishTimer);
+  if (!currentReport || currentReport.status !== "Published") return;
+  republishTimer = setTimeout(async () => {
+    const typing = document.activeElement && document.activeElement.isContentEditable;
+    if (typing || previewRendering) return scheduleRepublish();
+    if (!currentReport || currentReport.status !== "Published") return;
+    try {
+      await publishCurrentReport({ rerender: false });
+      showSaveStatus("Saved · web page updated");
+    } catch (e) {
+      console.warn("republish", e);
+      showSaveStatus(`Web page not updated: ${e.message}`, true);
+    }
+  }, 4000);
+}
+window.addEventListener("dix-report-changed", scheduleRepublish);
 
 // ---------------- Share ----------------
 //

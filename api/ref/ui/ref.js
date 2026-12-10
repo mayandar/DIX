@@ -108,8 +108,23 @@ window.addEventListener("message", (e) => {
 
 // ------------------------------------------------------------------- list
 
+// Inside the dashboard (same origin) its /auth/me says whether the user may edit references
+// (ref:write: administrators); without it the edit buttons stay hidden. Standalone they show, and
+// the service refuses what the token may not do.
+async function canEdit() {
+  if (!EMBED) return true;
+  try {
+    const res = await fetch("/auth/me", { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+    const scopes = (await res.json()).scopes || [];
+    return ["*", "ref:write", "ref:*", "*:write"].some((s) => scopes.includes(s));
+  } catch (e) {
+    return false;
+  }
+}
+
 async function init() {
   if (EMBED) document.body.classList.add("embed");
+  canEdit().then((ok) => document.body.classList.toggle("readonly", !ok));
   try {
     state.meta = await api("meta");
   } catch (e) {

@@ -138,7 +138,7 @@ pub async fn region_references(db: &Db, reg_id: &str, geo_ids: Option<Vec<String
                                    WHEN %(y0)s::int - before_p <= after_p - %(y1)s::int THEN before_p
                                    ELSE after_p END AS nearest
                 FROM cov)
-            SELECT r.ref_id, r.name, r.description, r.reftype, r.metric, r.aggre_function, r.disagg_function,
+            SELECT r.ref_id, r.name, r.description, r.reftype, r.metric, r.aggre_function, r.disagg_function, r.citation,
                    r.parent_id, near.items_p > 0 AS in_period,
                    CASE WHEN near.items_p > 0 THEN near.items_p ELSE near.items_all END AS items,
                    CASE WHEN near.items_p > 0 THEN GREATEST(near.min_p, %(y0)s::int) ELSE near.nearest END AS min_year,
@@ -178,7 +178,7 @@ async fn region_series_references(
     let mut out = vec![];
     let (sql, p) = named(
         &format!(
-            "SELECT r.ref_id, r.name, r.description, r.reftype, r.metric, r.aggre_function, r.disagg_function,
+            "SELECT r.ref_id, r.name, r.description, r.reftype, r.metric, r.aggre_function, r.disagg_function, r.citation,
                    r.parent_id, r.options->>'time_aggregation' AS time_aggregation
             FROM ref.reference r
             WHERE EXISTS (SELECT 1 FROM ref.ref_series s WHERE s.ref_id = r.ref_id)

@@ -2,8 +2,8 @@
 // Description: Geography service (dix-geo, port 9004): REST API /geo/v1 - regions, admin levels,
 // layers, geography units (children, ancestors, search, point lookup), GeoJSON features, units
 // meeting a shape and the admin tree; writes (geo:write) for regions, admin units by level, their
-// geometries and hazard footprints - and its MCP server at /mcp (`dix-geo --stdio` for stdio).
-// OGC API Features at /geo/v1/ogc (hazard event footprints).
+// geometries - and its MCP server at /mcp (`dix-geo --stdio` for stdio). Hazard event footprints
+// moved to the Hazards service (schema haz, migrations 026 and 028).
 
 mod queries;
 
@@ -18,7 +18,6 @@ use dix_common::app::{AppParts, Core, Peers, ServiceInfo, mcp_server, run};
 use dix_common::auth::Caller;
 use dix_common::jsonx::without;
 use dix_common::mcp::{Args, ToolResult, Tools, template_var};
-use dix_common::ogc::{self, Collection, Ogc};
 use dix_common::web::{ApiError, ApiResult, Q, body, invalid_input, ok, path_int};
 use futures::future::BoxFuture;
 use serde::Deserialize;
@@ -229,37 +228,6 @@ async fn put_level_units(State(c): S, caller: Caller, Path((reg_id, level)): Pat
 }
 
 #[derive(Deserialize)]
-struct HazEventsIn {
-    #[serde(default = "gdacs")]
-    source: String,
-    features: Vec<Map<String, Value>>,
-}
-
-fn gdacs() -> String {
-    "GDACS".into()
-}
-
-/// Hazard event footprints of a region (its <REG>_haz layer), upserted by event.
-async fn put_hazevents(State(c): S, caller: Caller, Path(reg_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
-    caller.require("geo:write")?;
-    let b: HazEventsIn = body(&raw)?;
-    for (i, f) in b.features.iter().enumerate() {
-        for field in ["event_id", "geometry"] {
-            if f.get(field).is_none() {
-                return Err(ApiError::unprocessable(vec![json!({
-                    "type": "missing", "loc": ["body", "features", i, field], "msg": "Field required", "input": f
-                })]));
-            }
-        }
-    }
-    if q::get_region(&c.db, &reg_id).await?.is_none() {
-        return Err(ApiError::not_found(format!("Region '{reg_id}' not found")));
-    }
-    let features: Vec<Value> = b.features.into_iter().map(Value::Object).collect();
-    q::put_hazevents(&c.db, &reg_id, &b.source, &features).await.map_err(|e| invalid_input("invalid geometry", e)).and_then(ok)
-}
-
-#[derive(Deserialize)]
 struct GeometriesIn {
     geometries: Map<String, Value>,
 }
@@ -281,7 +249,6 @@ fn api(core: Arc<Core>) -> Router {
         .route(&format!("{p}/regions/{{reg_id}}/layers"), get(region_layers))
         .route(&format!("{p}/regions/{{reg_id}}/levels/{{level}}/units"), get(level_units).put(put_level_units))
         .route(&format!("{p}/regions/{{reg_id}}/levels/{{level}}/geometries"), put(put_level_geometries))
-        .route(&format!("{p}/regions/{{reg_id}}/hazevents"), put(put_hazevents))
         .route(&format!("{p}/regions/{{reg_id}}/tree"), get(region_tree))
         .route(&format!("{p}/geography/search"), get(search))
         .route(&format!("{p}/geography/locate"), get(locate))
@@ -291,47 +258,6 @@ fn api(core: Arc<Core>) -> Router {
         .route(&format!("{p}/geography/{{geo_id}}/children"), get(children))
         .route(&format!("{p}/geography/{{geo_id}}/ancestors"), get(ancestors))
         .with_state(core)
-}
-
-/// The DIX_4 `hazevents` collection: hazard event footprints (Copernicus/GDACS earthquake,
-/// cyclone and flood polygons) of the region's hazevents layers.
-fn ogc_api(core: &Core) -> Router {
-    let fields = [
-        ("guuid", "gg.guuid"),
-        ("code", "gg.code"),
-        ("name", "gg.name"),
-        ("label", "gg.label"),
-        ("fullname", "gg.fullname"),
-        ("extid", "gg.extid"),
-        ("iso_code", "gg.iso_code"),
-    ];
-    let hazevents = Collection {
-        id: "hazevents".into(),
-        title: "Hazardous Events".into(),
-        description: "Hazard event footprints (earthquakes, cyclones, floods, ...) sourced from Copernicus/GDACS".into(),
-        from_sql: "FROM geo.layer_data gg JOIN geo.layers l ON l.lay_id = gg.lay_id".into(),
-        where_sql: "l.laytype_id = 'hazevents'".into(),
-        select_sql: "gg.guuid, gg.lay_id, gg.code, gg.name, gg.label AS alert_level, gg.fullname,
-                      gg.extid, gg.iso_code"
-            .into(),
-        id_columns: vec!["gg.guuid".into()],
-        region_sql: "l.reg_id = %s".into(),
-        fields: fields.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect(),
-        order_by: "gg.guuid".into(),
-        filters: vec![],
-        date_expr: None,
-        year_range: None,
-    };
-    ogc::router(
-        INFO.prefix,
-        Arc::new(Ogc {
-            collections: vec![hazevents],
-            title: "dix Geography - OGC API Features".into(),
-            description: "Hazard event footprints by region. Disaster impacts are in Damages (/dmg/v1/ogc).".into(),
-            default_reg_id: core.settings.default_reg_id.clone(),
-            db: core.db.clone(),
-        }),
-    )
 }
 
 // ----------------------------------------------------------------- MCP
@@ -390,7 +316,7 @@ async fn main() -> anyhow::Result<()> {
     run(INFO, |core| {
         let mcp = mcp_server(&core, include_str!("../mcp.json"), Arc::new(GeoTools(core.clone())));
         Ok(AppParts {
-            api: api(core.clone()).merge(ogc_api(&core)),
+            api: api(core.clone()),
             core,
             openapi: include_str!("../openapi.json"),
             mcp,

@@ -53,11 +53,12 @@ Server (as postgres):
 
 ```sql
 CREATE ROLE dix LOGIN PASSWORD '<DB_PASS>';
--- the group roles the migrations grant to (001, 008, 019, 023); `dix` cannot create roles, so a
+-- the group roles the migrations grant to (001, 008, 019, 023, 026); `dix` cannot create roles, so a
 -- database already in production needs `CREATE ROLE dix_dash NOLOGIN;` before migration 023
 CREATE ROLE dix_service NOLOGIN; CREATE ROLE dix_geo NOLOGIN; CREATE ROLE dix_ref NOLOGIN;
 CREATE ROLE dix_dmg NOLOGIN; CREATE ROLE dix_rpt NOLOGIN; CREATE ROLE rpt_reader NOLOGIN;
 CREATE ROLE dix_etl NOLOGIN; CREATE ROLE dix_dsm NOLOGIN; CREATE ROLE dix_dash NOLOGIN;
+CREATE ROLE dix_haz NOLOGIN;
 CREATE DATABASE "osso-dix" OWNER dix;   -- DB_NAME in .env
 \c osso-dix
 CREATE EXTENSION postgis;
@@ -71,7 +72,9 @@ cd /opt/dix && sudo -u dix /usr/local/bin/uv run --no-sync dix-migrate --status 
 `--no-owner --role=dix`: every table and materialized view belongs to `dix`, so the services
 can migrate and refresh (`REFRESH MATERIALIZED VIEW` needs the owner) without a superuser.
 Later migrations: `uv run --no-sync dix-migrate` after a `git pull` (019, the Dasymetric schema, needs
-`CREATE ROLE dix_dsm NOLOGIN;` run as postgres first on a server set up before it).
+`CREATE ROLE dix_dsm NOLOGIN;` run as postgres first on a server set up before it; likewise 026, the
+Hazards schemas, needs `CREATE ROLE dix_haz NOLOGIN;`, and takes about a minute: it moves the GDACS
+events out of `dmg` and deletes the old `<REG>_haz` footprint layers).
 
 ## 4. Services
 
@@ -79,7 +82,7 @@ Later migrations: `uv run --no-sync dix-migrate` after a `git pull` (019, the Da
 sudo cp /opt/dix/deploy/systemd/dix@.service /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now dix@dix-geo
-sudo systemctl enable --now dix@dix-ref dix@dix-dmg dix@dix-rpt dix@dix-dsm dix@dix-dash
+sudo systemctl enable --now dix@dix-ref dix@dix-dmg dix@dix-rpt dix@dix-dsm dix@dix-haz dix@dix-dash
 curl -s localhost:9000/health
 journalctl -u dix@dix-dmg -f
 ```
@@ -94,10 +97,21 @@ sudo cp /opt/dix/deploy/nginx/dix.osso.org.co.conf /etc/nginx/sites-available/
 sudo ln -s /etc/nginx/sites-available/dix.osso.org.co.conf /etc/nginx/sites-enabled/
 sudo nginx -t && sudo systemctl reload nginx
 sudo certbot --nginx -d dix.osso.org.co
-sudo ufw allow 'Nginx Full'   # if ufw is on; 9000-9005 stay closed (loopback only)
+sudo ufw allow 'Nginx Full'   # if ufw is on; 9000-9006 stay closed (loopback only)
 ```
 
-## 6. Tokens for writing
+## 6. Users, roles and tokens
+
+People register in the dashboard (Settings > Login > Create an account); the first address in
+`DIX_ADMIN_EMAILS` to register starts as an enabled administrator, and every other account waits
+disabled until an administrator enables it in Settings > Users. Roles:
+
+- **administrator**: everything (users, API keys, imports, references, hazardous events, functions),
+  and changes or deletes any report.
+- **analyst**: reads every service (references, functions, hazardous events included) and creates
+  reports; changes only the reports it created (their owner), and cannot delete reports.
+
+Published reports are read by anyone, without signing in. Tokens for scripts and MCP clients:
 
 ```bash
 cd /opt/dix && sudo -u dix /usr/local/bin/uv run --no-sync dix-token issue-jwt --sub <name> --scopes "*" --days 90
@@ -113,3 +127,7 @@ sudo -u dix /opt/dix/.cargo/bin/cargo build --release
 sudo -u dix /usr/local/bin/uv run --no-sync dix-migrate
 sudo systemctl restart 'dix@*'
 ```
+
+Migration 030 gives reports an owner (who created them). Reports made before it have none, so only
+administrators can change them; to hand them to a user:
+`UPDATE rpt.reports SET owner = '<user e-mail>' WHERE owner IS NULL;` (as `dix`).

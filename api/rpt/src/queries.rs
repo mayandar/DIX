@@ -32,7 +32,7 @@ fn sv(v: &Value, k: &str) -> String {
 pub async fn list_reports(db: &Db, reg_id: &str) -> DbResult<Vec<Row>> {
     db.all(
         &format!(
-            "SELECT r.rep_id, r.title, r.author, r.summary, r.status, r.report_type, r.updated,
+            "SELECT r.rep_id, r.title, r.author, r.owner, r.summary, r.status, r.report_type, r.updated,
                    COALESCE((SELECT array_agg(x.region_id) FROM rpt.rp_report_regions x WHERE x.rep_id = r.rep_id), '{{}}') AS regions,
                    (SELECT count(*) FROM rpt.rpsections s WHERE s.rep_id = r.rep_id) AS sections
             FROM rpt.reports r WHERE {REPORT_REGION_FILTER}
@@ -41,6 +41,61 @@ pub async fn list_reports(db: &Db, reg_id: &str) -> DbResult<Vec<Row>> {
         &params![reg_id],
     )
     .await
+}
+
+/// Published reports (status "Published", case ignored) for any of the regions, newest first: the
+/// list anyone sees without signing in. has_page: its web page (graphs and maps as images) is stored
+/// and current (made after the report's last change).
+pub async fn list_published(db: &Db, regions: &[String]) -> DbResult<Vec<Row>> {
+    db.all(
+        "SELECT r.rep_id, r.title, r.author, r.summary, coalesce(p.published_at, r.updated) AS published_at,
+                (p.rep_id IS NOT NULL AND r.updated <= p.published_at) AS has_page,
+                COALESCE((SELECT array_agg(x.region_id) FROM rpt.rp_report_regions x WHERE x.rep_id = r.rep_id), '{}') AS regions
+         FROM rpt.reports r LEFT JOIN rpt.rp_published p USING (rep_id)
+         WHERE lower(r.status) = 'published'
+           AND (NOT EXISTS (SELECT 1 FROM rpt.rp_report_regions x WHERE x.rep_id = r.rep_id)
+                OR EXISTS (SELECT 1 FROM rpt.rp_report_regions x WHERE x.rep_id = r.rep_id AND x.region_id = ANY(%s)))
+         ORDER BY coalesce(p.published_at, r.updated) DESC NULLS LAST, r.title",
+        &[P::from(regions.to_vec())],
+    )
+    .await
+}
+
+/// A published report's stored page: None when the report is not published, Some(None) when it is
+/// but has no page, or only one older than its last change (sections, queries, results, texts: every
+/// edit updates reports.updated), so that readers never get an outdated version.
+pub async fn published_page(db: &Db, rep_id: &str) -> DbResult<Option<Option<String>>> {
+    Ok(db
+        .one(
+            "SELECT CASE WHEN r.updated <= p.published_at THEN p.html END AS html
+             FROM rpt.reports r LEFT JOIN rpt.rp_published p USING (rep_id) WHERE r.rep_id = %s AND lower(r.status) = 'published'",
+            &params![rep_id],
+        )
+        .await?
+        .map(|r| r.get("html").and_then(Value::as_str).map(str::to_string)))
+}
+
+/// Publishes the report: its page stored (replacing an earlier one) and status Published.
+pub async fn publish(db: &Db, rep_id: &str, html: &str, by: &str) -> DbResult<()> {
+    let mut client = db.client().await?;
+    let tx = client.transaction().await?;
+    execute_on(
+        &tx,
+        "INSERT INTO rpt.rp_published (rep_id, html, published_by) VALUES (%s, %s, %s)
+         ON CONFLICT (rep_id) DO UPDATE SET html = EXCLUDED.html, published_at = now(), published_by = EXCLUDED.published_by",
+        &params![rep_id, html, by],
+    )
+    .await?;
+    execute_on(&tx, "UPDATE rpt.reports SET status = 'Published', updated = now() WHERE rep_id = %s", &params![rep_id]).await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Back to a draft: the page removed, status Draft.
+pub async fn unpublish(db: &Db, rep_id: &str) -> DbResult<()> {
+    db.execute("DELETE FROM rpt.rp_published WHERE rep_id = %s", &params![rep_id]).await?;
+    db.execute("UPDATE rpt.reports SET status = 'Draft', updated = now() WHERE rep_id = %s", &params![rep_id]).await?;
+    Ok(())
 }
 
 /// The report tree: sections (by order) -> queries -> results, and scenarios with their detail.
@@ -53,6 +108,16 @@ pub async fn get_report(db: &Db, rep_id: &str) -> DbResult<Option<Value>> {
         .map(|r| r.get("region_id").cloned().unwrap_or(Value::Null))
         .collect();
     rep.insert("regions".into(), Value::Array(regions));
+    // its public web page is stored (Published reports without one are shown built on the fly), and when
+    let page = db
+        .one(
+            "SELECT p.published_at, r.updated <= p.published_at AS current FROM rpt.rp_published p JOIN rpt.reports r USING (rep_id) WHERE p.rep_id = %s",
+            &params![rep_id],
+        )
+        .await?;
+    let has_page = page.as_ref().and_then(|p| p.get("current")).and_then(Value::as_bool).unwrap_or(false);
+    rep.insert("has_page".into(), Value::Bool(has_page));
+    rep.insert("published_at".into(), page.as_ref().and_then(|p| p.get("published_at")).cloned().unwrap_or(Value::Null));
     let mut sections = db.all("SELECT * FROM rpt.rpsections WHERE rep_id = %s ORDER BY \"order\" NULLS LAST, sct_id", &params![rep_id]).await?;
     let sct_ids: Vec<String> = sections.iter().filter_map(|x| s(x, "sct_id")).collect();
     let mut queries = db.all("SELECT * FROM rpt.rpqueries WHERE sct_id = ANY(%s) ORDER BY qry_id", &params![sct_ids.clone()]).await?;
@@ -210,6 +275,24 @@ pub async fn report_of(db: &Db, table: &str, value: &str) -> DbResult<Option<Str
     Ok(db.one(sql, &params![value]).await?.and_then(|r| s(&r, "rep_id")))
 }
 
+/// A report's owner: None when there is no such report, Some(None) for one made before owners.
+pub async fn report_owner(db: &Db, rep_id: &str) -> DbResult<Option<Option<String>>> {
+    Ok(db.one("SELECT owner FROM rpt.reports WHERE rep_id = %s", &params![rep_id]).await?.map(|r| s(&r, "owner")))
+}
+
+pub async fn set_owner(db: &Db, rep_id: &str, owner: &str) -> DbResult<()> {
+    db.execute("UPDATE rpt.reports SET owner = %s WHERE rep_id = %s", &params![owner, rep_id]).await?;
+    Ok(())
+}
+
+/// Whether the report an item belongs to (`reports` itself or any of its tables) is published:
+/// then only its header (PUT /reports/{id}) changes, until it is set back to Draft.
+pub async fn is_published(db: &Db, table: &str, value: &str) -> DbResult<bool> {
+    let rep_id = if table == "reports" { Some(value.to_string()) } else { report_of(db, table, value).await? };
+    let Some(rep_id) = rep_id else { return Ok(false) };
+    Ok(db.one("SELECT 1 FROM rpt.reports WHERE rep_id = %s AND lower(status) = 'published'", &params![rep_id]).await?.is_some())
+}
+
 async fn touch<C: deadpool_postgres::GenericClient>(c: &C, rep_id: Option<&str>) -> DbResult<()> {
     if let Some(r) = rep_id {
         execute_on(c, "UPDATE rpt.reports SET updated = now() WHERE rep_id = %s", &params![r]).await?;
@@ -238,9 +321,10 @@ pub async fn save_report(db: &Db, rep_id: &str, body: &Map<String, Value>, creat
     if create {
         let mut p = params![rep_id];
         p.extend(values);
+        p.push(P::Json(body.get("owner").cloned().unwrap_or(Value::Null)));
         execute_on(
             &tx,
-            &format!("INSERT INTO rpt.reports (rep_id, {}, updated) VALUES (%s, {}, now())", cols.join(", "), vec!["%s"; cols.len()].join(", ")),
+            &format!("INSERT INTO rpt.reports (rep_id, {}, owner, updated) VALUES (%s, {}, %s, now())", cols.join(", "), vec!["%s"; cols.len()].join(", ")),
             &p,
         )
         .await?;

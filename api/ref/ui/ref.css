@@ -190,3 +190,6 @@ dialog h2 { margin: 0 0 4px; font-size: 18px; }
   .map { height: 340px; }
   .topbar { flex-wrap: wrap; }
 }
+
+/* readers (analysts): no create, import, edit or delete */
+body.readonly #newRefBtn, body.readonly #importBtn, body.readonly #editBtn, body.readonly #deleteBtn { display: none; }

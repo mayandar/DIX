@@ -76,6 +76,26 @@ fn write(caller: &Caller) -> ApiResult<()> {
     caller.require("rpt:write")
 }
 
+/// Administrators ("*" or rpt:admin): any report, and the functions and calculators.
+fn admin(caller: &Caller) -> ApiResult<()> {
+    caller.require("rpt:admin")
+}
+
+/// Only its owner (or an administrator) changes a report or anything in it.
+async fn owned(c: &Core, caller: &Caller, table: &str, value: &str) -> ApiResult<()> {
+    write(caller)?;
+    if caller.allows("rpt:admin") {
+        return Ok(());
+    }
+    let rep_id = if table == "reports" { Some(value.to_string()) } else { q::report_of(&c.db, table, value).await? };
+    let Some(rep_id) = rep_id else { return Ok(()) }; // not found: the handler answers 404
+    match q::report_owner(&c.db, &rep_id).await? {
+        Some(Some(o)) if o == caller.subject => Ok(()),
+        Some(_) => Err(ApiError::forbidden("Only the report's owner or an administrator can change it".to_string())),
+        None => Ok(()),
+    }
+}
+
 // ------------------------------------------------------------ error mapping (_call)
 
 fn scen_err(e: scenarios::ScenarioError) -> ApiError {
@@ -106,6 +126,15 @@ fn ai_err(e: ai::AiError) -> ApiError {
         }
         ai::AiError::Db(e) => e.into(),
     }
+}
+
+/// A published report is read-only but for its header: 409 until it is set back to Draft.
+async fn unlocked(c: &Core, caller: &Caller, table: &str, value: &str) -> ApiResult<()> {
+    owned(c, caller, table, value).await?;
+    if q::is_published(&c.db, table, value).await? {
+        return Err(ApiError::conflict("The report is published: set its status back to Draft to change it"));
+    }
+    Ok(())
 }
 
 async fn need(c: &Core, table: &str, key: &str, value: &str, label: &str) -> ApiResult<()> {
@@ -145,6 +174,66 @@ async fn list_reports(State(c): S, mut qs: Q) -> ApiResult<Response> {
     let reg = qs.opt_str("reg_id").filter(|r| !r.is_empty()).unwrap_or_else(|| c.settings.default_reg_id.clone());
     qs.finish()?;
     ok(q::list_reports(&c.db, &reg).await?)
+}
+
+/// Public (no token, `<prefix>/public`): the published reports of the region(s), "COL" or "ETH,KEN".
+async fn public_reports(State(c): S, mut qs: Q) -> ApiResult<Response> {
+    let reg = qs.opt_str("reg_id").filter(|r| !r.is_empty()).unwrap_or_else(|| c.settings.default_reg_id.clone());
+    qs.finish()?;
+    let regions: Vec<String> = reg.split(',').map(|r| r.trim().to_string()).filter(|r| !r.is_empty()).collect();
+    ok(q::list_published(&c.db, &regions).await?)
+}
+
+/// The stored page may hold anything an editor's browser sent: it is shown sandboxed (its own
+/// origin: no access to the dashboard's storage or token), with no script or outside request
+/// except images.
+const PUBLISHED_CSP: &str = "sandbox allow-popups allow-popups-to-escape-sandbox; default-src 'none'; img-src data: https:; style-src 'unsafe-inline'; font-src data:";
+
+/// Public: a published report's page, as stored when it was published (graphs and maps as images);
+/// a published report with no stored page yet is built now (texts, figures and tables, results
+/// recomputed). Any other report is "not found", as if it did not exist.
+async fn public_report_page(State(c): S, h: HeaderMap, Path(id): Path<String>) -> ApiResult<Response> {
+    let missing = || ApiError::not_found(format!("Report '{id}' not found"));
+    let html = match q::published_page(&c.db, &id).await? {
+        None => return Err(missing()),
+        Some(Some(html)) => html,
+        Some(None) => match exports::collect(&c, &peers_of(&c, &h), &id).await? {
+            Some(rep) => exports::to_html(&rep),
+            None => return Err(missing()),
+        },
+    };
+    Ok((
+        [
+            (header::CONTENT_TYPE, "text/html; charset=utf-8"),
+            (header::CONTENT_SECURITY_POLICY, PUBLISHED_CSP),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+            (header::CACHE_CONTROL, "no-cache"),
+        ],
+        html,
+    )
+        .into_response())
+}
+
+/// {"html": "<!DOCTYPE html>..."}: the report as its readers see it, graphs and maps as images (made
+/// by the dashboard), stored and shown to anyone; status becomes Published.
+async fn publish_report(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
+    owned(&c, &caller, "reports", &id).await?;
+    need(&c, "reports", "rep_id", &id, "Report").await?;
+    let b: Value = body(&raw)?;
+    let html = b.get("html").and_then(Value::as_str).unwrap_or("");
+    if !html.trim_start().to_ascii_lowercase().starts_with("<!doctype html") {
+        return Err(ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "html must be a whole page (<!DOCTYPE html>...)".to_string()));
+    }
+    q::publish(&c.db, &id, html, &caller.subject).await?;
+    ok(json!({"published": id, "bytes": html.len()}))
+}
+
+/// Back to a draft: the public page is removed.
+async fn unpublish_report(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
+    owned(&c, &caller, "reports", &id).await?;
+    need(&c, "reports", "rep_id", &id, "Report").await?;
+    q::unpublish(&c.db, &id).await?;
+    ok(json!({"unpublished": id}))
 }
 
 async fn get_report(State(c): S, Path(id): Path<String>) -> ApiResult<Response> {
@@ -201,6 +290,7 @@ async fn create_report(State(c): S, caller: Caller, raw: Bytes) -> ApiResult<Res
     let rep_id = new_id(&c, "reports", "rep_id", b["rep_id"].as_str(), "rep_").await?;
     let mut data = obj(&b);
     data.remove("rep_id");
+    data.insert("owner".into(), json!(caller.subject));
     if b["regions"].is_null() {
         data.insert("regions".into(), json!([c.settings.default_reg_id])); // tagged to the default region unless told otherwise
     }
@@ -208,14 +298,14 @@ async fn create_report(State(c): S, caller: Caller, raw: Bytes) -> ApiResult<Res
 }
 
 async fn update_report(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
-    write(&caller)?;
+    owned(&c, &caller, "reports", &id).await?;
     let b = report_body("ReportIn", &raw)?;
     need(&c, "reports", "rep_id", &id, "Report").await?;
     ok(q::save_report(&c.db, &id, &obj(&b), false).await?)
 }
 
 async fn delete_report(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
-    write(&caller)?;
+    admin(&caller)?; // administrators delete reports, theirs or anyone's
     need(&c, "reports", "rep_id", &id, "Report").await?;
     q::delete_row(&c.db, "reports", "rep_id", &id).await?;
     ok(json!({"deleted": id}))
@@ -224,6 +314,7 @@ async fn delete_report(State(c): S, caller: Caller, Path(id): Path<String>) -> A
 /// Automatic mode: create/update the spec's sections and queries; with a periodicity add the next period.
 async fn sync_report(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "reports", &id).await?;
     let Some(rep) = q::get_report(&c.db, &id).await? else { return Err(ApiError::not_found(format!("Report '{id}' not found"))) };
     let options = if truthy(&rep["options"]) { rep["options"].clone() } else { json!({}) };
     let checked = match SCHEMAS.value("ReportOptions", options.clone()) {
@@ -244,6 +335,7 @@ async fn sync_report(State(c): S, caller: Caller, Path(id): Path<String>) -> Api
 
 async fn create_section(State(c): S, caller: Caller, Path(rep_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "reports", &rep_id).await?;
     let b = SCHEMAS.body("NewSectionIn", &raw)?;
     need(&c, "reports", "rep_id", &rep_id, "Report").await?;
     let sct_id = new_id(&c, "rpsections", "sct_id", b["sct_id"].as_str(), &format!("{rep_id}_sct_")).await?;
@@ -253,6 +345,7 @@ async fn create_section(State(c): S, caller: Caller, Path(rep_id): Path<String>,
 /// Only the fields sent are changed.
 async fn update_section(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpsections", &id).await?;
     let b = SCHEMAS.body("SectionIn", &raw)?;
     let sent: Map<String, Value> = body(&raw)?;
     need(&c, "rpsections", "sct_id", &id, "Section").await?;
@@ -267,11 +360,13 @@ async fn delete_by(c: &Core, table: &str, key: &str, id: &str, label: &str) -> A
 
 async fn delete_section(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpsections", &id).await?;
     delete_by(&c, "rpsections", "sct_id", &id, "Section").await
 }
 
 async fn move_section(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpsections", &id).await?;
     let b = SCHEMAS.body("MoveIn", &raw)?;
     need(&c, "rpsections", "sct_id", &id, "Section").await?;
     ok(json!({"moved": q::move_section(&c.db, &id, b["direction"].as_str().unwrap_or("up")).await?}))
@@ -281,6 +376,7 @@ async fn move_section(State(c): S, caller: Caller, Path(id): Path<String>, raw: 
 
 async fn create_query(State(c): S, caller: Caller, Path(sct_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpsections", &sct_id).await?;
     let b = checked("NewQueryIn", &raw, query_checks)?;
     need(&c, "rpsections", "sct_id", &sct_id, "Section").await?;
     let qry_id = new_id(&c, "rpqueries", "qry_id", b["qry_id"].as_str(), &format!("{sct_id}_q_")).await?;
@@ -291,6 +387,7 @@ async fn create_query(State(c): S, caller: Caller, Path(sct_id): Path<String>, r
 
 async fn update_query(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpqueries", &id).await?;
     let b = checked("QueryIn", &raw, query_checks)?;
     need(&c, "rpqueries", "qry_id", &id, "Query").await?;
     let mut data = obj(&b);
@@ -302,6 +399,7 @@ async fn update_query(State(c): S, caller: Caller, Path(id): Path<String>, raw: 
 
 async fn delete_query(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpqueries", &id).await?;
     delete_by(&c, "rpqueries", "qry_id", &id, "Query").await
 }
 
@@ -327,6 +425,7 @@ async fn query_data(State(c): S, h: HeaderMap, Path(id): Path<String>, mut qs: Q
 
 async fn create_result(State(c): S, caller: Caller, Path(qry_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpqueries", &qry_id).await?;
     let b = checked("NewResultIn", &raw, style_checks)?;
     need(&c, "rpqueries", "qry_id", &qry_id, "Query").await?;
     let res_id = new_id(&c, "rpresults", "res_id", b["res_id"].as_str(), &format!("{qry_id}_r_")).await?;
@@ -337,6 +436,7 @@ async fn create_result(State(c): S, caller: Caller, Path(qry_id): Path<String>, 
 
 async fn update_result(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpresults", &id).await?;
     let b = checked("ResultIn", &raw, style_checks)?;
     need(&c, "rpresults", "res_id", &id, "Result").await?;
     ok(q::save_result(&c.db, &id, &obj(&b), None).await?)
@@ -344,6 +444,7 @@ async fn update_result(State(c): S, caller: Caller, Path(id): Path<String>, raw:
 
 async fn delete_result(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpresults", &id).await?;
     delete_by(&c, "rpresults", "res_id", &id, "Result").await
 }
 
@@ -370,6 +471,7 @@ async fn result_data(State(c): S, h: HeaderMap, Path(id): Path<String>) -> ApiRe
 
 async fn create_scenario(State(c): S, caller: Caller, Path(sct_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpsections", &sct_id).await?;
     let b = SCHEMAS.body("NewScenarioIn", &raw)?;
     need(&c, "rpsections", "sct_id", &sct_id, "Section").await?;
     let sce_id = new_id(&c, "rpscenarios", "sce_id", b["sce_id"].as_str(), &format!("{sct_id}_sc_")).await?;
@@ -385,6 +487,7 @@ async fn get_scenario(State(c): S, Path(id): Path<String>) -> ApiResult<Response
 
 async fn update_scenario(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpscenarios", &id).await?;
     let b = SCHEMAS.body("ScenarioIn", &raw)?;
     need(&c, "rpscenarios", "sce_id", &id, "Scenario").await?;
     ok(q::save_scenario(&c.db, &id, &obj(&b), None).await?)
@@ -392,11 +495,13 @@ async fn update_scenario(State(c): S, caller: Caller, Path(id): Path<String>, ra
 
 async fn delete_scenario(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpscenarios", &id).await?;
     delete_by(&c, "rpscenarios", "sce_id", &id, "Scenario").await
 }
 
 async fn set_scenario_detail(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpscenarios", &id).await?;
     let b = SCHEMAS.body("ScenarioDetailIn", &raw)?;
     let Some(sce) = q::get_scenario(&c.db, &id).await? else { return Err(ApiError::not_found(format!("Scenario '{id}' not found"))) };
     let detail = scenarios::check_detail(&c.db, &sce, &models::exclude_none(&b)).await.map_err(scen_err)?;
@@ -423,6 +528,7 @@ fn optional_body(name: &str, raw: &[u8]) -> ApiResult<Value> {
 /// Adds (or updates) a result that replays this scenario under the section's first query.
 async fn integrate_scenario(State(c): S, caller: Caller, h: HeaderMap, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpscenarios", &id).await?;
     let b = optional_body("IntegrateIn", &raw)?;
     ok(scenarios::integrate(&c, &peers_of(&c, &h), &id, b["res_id"].as_str(), b["description"].as_str()).await.map_err(scen_err)?)
 }
@@ -431,6 +537,7 @@ async fn integrate_scenario(State(c): S, caller: Caller, h: HeaderMap, Path(id):
 
 async fn create_citation(State(c): S, caller: Caller, Path(rep_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "reports", &rep_id).await?;
     let b = SCHEMAS.body("CitationIn", &raw)?;
     q::check_citation_url(&obj(&b)).map_err(ApiError::bad_request)?;
     need(&c, "reports", "rep_id", &rep_id, "Report").await?;
@@ -439,6 +546,7 @@ async fn create_citation(State(c): S, caller: Caller, Path(rep_id): Path<String>
 
 async fn update_citation(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpcitations", &id).await?;
     let b = SCHEMAS.body("CitationIn", &raw)?;
     q::check_citation_url(&obj(&b)).map_err(ApiError::bad_request)?;
     need(&c, "rpcitations", "cit_id", &id, "Citation").await?;
@@ -447,6 +555,7 @@ async fn update_citation(State(c): S, caller: Caller, Path(id): Path<String>, ra
 
 async fn delete_citation(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
     write(&caller)?;
+    unlocked(&c, &caller, "rpcitations", &id).await?;
     delete_by(&c, "rpcitations", "cit_id", &id, "Citation").await
 }
 
@@ -490,7 +599,12 @@ async fn import_report(State(c): S, caller: Caller, mut qs: Q, raw: Bytes) -> Ap
         return Err(ApiError::unprocessable(vec![json!({"type": "dict_type", "loc": ["body"], "msg": "Input should be a valid dictionary", "input": spec})]));
     }
     match exports::import_spec(&c.db, &spec, title.as_deref()).await {
-        Ok(v) => Ok((StatusCode::CREATED, axum::Json(v)).into_response()),
+        Ok(v) => {
+            if let Some(id) = v["rep_id"].as_str() {
+                q::set_owner(&c.db, id, &caller.subject).await?;
+            }
+            Ok((StatusCode::CREATED, axum::Json(v)).into_response())
+        }
         Err(Ok(m)) => Err(ApiError::bad_request(m)),
         Err(Err(e)) => Err(e.into()),
     }
@@ -510,14 +624,14 @@ async fn get_function(State(c): S, Path(id): Path<String>) -> ApiResult<Response
 }
 
 async fn put_function(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
-    write(&caller)?;
+    admin(&caller)?;
     let b = SCHEMAS.body("FunctionIn", &raw)?;
     ok(q::upsert_function(&c.db, &id, &obj(&b)).await?)
 }
 
 /// 409 while a scenario still uses the function.
 async fn delete_function(State(c): S, caller: Caller, Path(id): Path<String>) -> ApiResult<Response> {
-    write(&caller)?;
+    admin(&caller)?;
     if q::get_function(&c.db, &id).await?.is_none() {
         return Err(ApiError::not_found(format!("Function '{id}' not found")));
     }
@@ -558,7 +672,7 @@ async fn get_calculator(State(c): S, Path(id): Path<String>) -> ApiResult<Respon
 }
 
 async fn put_calculator(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
-    write(&caller)?;
+    admin(&caller)?;
     let b = SCHEMAS.body("CalculatorIn", &raw)?;
     ok(q::upsert_calculator(&c.db, &id, &obj(&b)).await?)
 }
@@ -649,6 +763,12 @@ async fn get_ai_run(State(c): S, Path(id): Path<String>) -> ApiResult<Response> 
 async fn ai_review(State(c): S, caller: Caller, Path(id): Path<String>, raw: Bytes) -> ApiResult<Response> {
     write(&caller)?;
     let b = SCHEMAS.body("ReviewIn", &raw)?;
+    // applying a draft writes its section: the report's owner, and not while it is published
+    if b["apply"].as_bool() == Some(true)
+        && let Some(sct) = ai::get_run(&c.db, &id).await?.and_then(|r| r.get("sct_id").and_then(Value::as_str).map(str::to_string))
+    {
+        unlocked(&c, &caller, "rpsections", &sct).await?;
+    }
     match ai::review(&c.db, &id, b["status"].as_str().unwrap_or(""), &caller.subject, b["apply"].as_bool().unwrap_or(false), b["text"].as_str()).await.map_err(ai_err)? {
         Some(v) => ok(v),
         None => Err(ApiError::not_found("Run not found")),
@@ -692,6 +812,8 @@ fn api(core: Arc<Core>) -> Router {
     let p = INFO.prefix;
     let r = |x: &str| format!("{p}{x}");
     Router::new()
+        .route(&r("/public/reports"), get(public_reports))
+        .route(&r("/public/reports/{rep_id}"), get(public_report_page))
         .route(&r("/reports"), get(list_reports).post(create_report))
         .route(&r("/reports/import"), post(import_report))
         .route(&r("/reports/{rep_id}"), get(get_report).put(update_report).delete(delete_report))
@@ -699,6 +821,7 @@ fn api(core: Arc<Core>) -> Router {
         .route(&r("/reports/{rep_id}/sections"), post(create_section))
         .route(&r("/reports/{rep_id}/citations"), post(create_citation))
         .route(&r("/reports/{rep_id}/export"), get(export_report))
+        .route(&r("/reports/{rep_id}/published"), put(publish_report).delete(unpublish_report))
         .route(&r("/sections/{sct_id}"), put(update_section).delete(delete_section))
         .route(&r("/sections/{sct_id}/move"), post(move_section))
         .route(&r("/sections/{sct_id}/queries"), post(create_query))

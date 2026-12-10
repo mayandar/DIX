@@ -436,7 +436,7 @@ def test_several_regions():
 
 
 def test_gdacs_events():
-    from dix_dmg import gdacs
+    from dix_haz import gdacs
 
     feature = {"geometry": {"type": "Point", "coordinates": [-77.1, 18.2]}, "properties": {
         "eventtype": "TC", "eventid": 1001067, "episodeid": 43, "name": "Tropical Cyclone BERYL-24", "alertlevel": "Red",
@@ -447,7 +447,8 @@ def test_gdacs_events():
     row = gdacs.to_row(feature, {"JAM", "HTI"})
     assert row["event_id"] == "gdacs:TC:1001067" and row["hip_id"] == "hips210_78622"
     assert row["countries"] == ["HTI", "JAM", "USA"] and row["regions"] == ["HTI", "JAM"]
-    assert row["date_from"] == "2024-06-28T00:00:00Z" and row["glide"] is None and row["severity_text"] == "max wind 269 km/h"
+    assert (row["start_year"], row["start_month"], row["start_day"], row["end_month"], row["end_day"]) == (2024, 6, 28, 7, 9)
+    assert row["severity"] == "red" and row["glide"] is None and row["intensity_text"] == "max wind 269 km/h"
     assert (row["lon"], row["lat"], row["episode"]) == (-77.1, 18.2, "43")
     assert gdacs.to_row({"properties": {"eventtype": "XX", "eventid": 1}}, set()) is None
 

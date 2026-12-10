@@ -14,12 +14,15 @@ flowchart TB
         facts[human / damages / disruptions]
         georecord[georecord]
         groups[groups = HIPs]
-        events[events]
         mv[[record_impacts / record_dsi]]
     end
     subgraph DSM[dsm - Dasymetric]
         grids[grids] --- grid_cells[grid_cells<br/>H3 x unit x class ha]
         dlayers[layers]
+    end
+    subgraph HAZ[haz - Hazards]
+        events[haz.events<br/>HIP, period, severity, countries]
+        footprints[haz.footprints<br/>one geometry per event]
     end
     subgraph RPT[rpt - Reports]
         reports[reports > sections > queries / scenarios]
@@ -35,6 +38,8 @@ flowchart TB
     records --> facts & georecord
     records --> groups
     groups --> events
+    events --> footprints
+    events -. event_records .-> records
     records --> mv
     region --> records
     region --> grids

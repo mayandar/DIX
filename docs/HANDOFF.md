@@ -1536,6 +1536,11 @@ DesInventar records, delete the 30 old prefectures), CRI district geometries, an
   and replaces the Geography selection with the units the footprints intersect at the top bar's level
   (`GeoPick._layIds()`, one lay_id per region) and the period with first start..last end (parsed from
   the GDACS fullname "(YYYY-MM-DD - YYYY-MM-DD)"). An event outside the records' period is marked.
+- Hazardous events on the map only by default (user request 2026-12-09): the selection is drawn over the
+  user's query; the panel's "Use in the query" checkbox (`hazEvQueryChk`, off) makes it set places and
+  period as before. `HazEvents.applied` remembers that the events set the query, so leaving that mode
+  (unchecking, Clear, unselecting all) gives back the whole period and no place filter, and a map-only
+  selection never touches the query. "Period after the event" is disabled while unchecked.
   `map.loadHazEvents` now also returns `lay_id`, `code` and the GeoJSON geometry.
 - Hazardous events match the units of the totalization's Geographic level and match again when it
   changes (the panel shows "N units (Zone)"). ETH: 5 of 16 regions, 80 of 160 zones and 977 of 1,545
@@ -1611,6 +1616,20 @@ Second audit, items 1-3 (same day):
   refused on write, key revoke, login redirect + state cookie, forged callback -> `#login=error`. Not
   tested against real Google / Microsoft (needs registered clients). Production: grant `dix_dash`
   to the dashboard's login role, set the provider settings in `.env`.
+- **E-mail and password instead of Google / Microsoft** (user request 2026-12-09, replaces the OAuth
+  sign-in above): migration 024 (`sys.users` keyed by lower-case e-mail, Argon2id `password_hash`,
+  `failed_logins` / `locked_until`, `session_gen`; provider / subject dropped; `sys.user_tokens`
+  one-use reset links, SHA-256 hashed). dix-dash `/auth/register`, `/login`, `/reset`, `/password`,
+  `/users/{id}/reset-link` (`api/dash/src/users.rs`). Token `sub` = `user:<id>:<gen>`:
+  `Auth::verify_user` checks the generation, a password change / reset raises it (other sessions out
+  within the 60 s cache). 5 wrong passwords lock 15 min. Links use `DIX_PUBLIC_URL`, never the Host
+  header. UI: one dialog with panels (users.js `authPanel`), pasted token kept under "API token".
+- **No e-mail** (user request 2026-12-09, same day): SMTP / `lettre`, `/auth/forgot` and `/auth/confirm`
+  removed. Forgotten password: an administrator makes a reset link (Settings > Users > Reset link)
+  and hands it over; `dix-dash reset-link <e-mail>` prints one on the server (last administrator).
+  The first `DIX_ADMIN_EMAILS` address to register while no enabled administrator exists starts as
+  an enabled administrator (risk: register it right after deploying, before the site is public).
+  `sys.user_tokens.purpose = 'confirm'` (migration 024 check) is no longer used.
 - **Login and Users are one option; Reports behind the login** (user request 2026-12-08): Settings >
   Login opens the sign-in dialog when signed out, else the account dialog (Sign out; users and API
   keys for administrators). `enterReportsMode` waits for `dixMeReady` (users.js) and asks to sign in
@@ -1621,3 +1640,111 @@ Second audit, items 1-3 (same day):
   ["rpt"]`: with AUTH_MODE=public, Reports (REST, MCP, the AI prompt) needs a token; /health and the
   API docs stay open. Tested on spare ports: rpt anonymous 401, with token 200, /mcp 401, geo
   anonymous 200. AUTH_MODE=off still opens everything (development).
+- **Published reports for everyone** (user request 2026-12-09): `dix-common app::build` opens
+  `<prefix>/public` in every AUTH_MODE (only Reports has such routes). Reports `GET /public/reports`
+  (status `published`, case ignored; region filter as `list_reports`, comma list allowed) and
+  `GET /public/reports/{rep_id}/export` (HTML only, 404 unless published; results recomputed through
+  `RPT_PEER_TOKEN` for an anonymous caller). Report options: Status is a select, Draft / Published.
+  Dashboard: signed out, the Reports button opens `#publicReportsDialog` (reports.js
+  `openPublicReports`); `?report=` links still ask to sign in. Tested: anonymous COL list shows only
+  the published one, draft 404, private API 401, other services' /public 404.
+- **Published reports as web pages** (user request 2026-12-09, replaces the printable export above):
+  migration 025 `rpt.rp_published` (rep_id, html, published_at, published_by). Publishing
+  (`reports-document.js buildPublishedPage`): the preview drawn again with status Published, each
+  OpenLayers map awaited (`rendercomplete`, 10 s cap) and turned into a PNG (`mapImageData`), each
+  Chart.js canvas into a PNG, editing tools / placeholders stripped, `/css/style.css` inlined, sent
+  to `PUT /rpt/v1/reports/{id}/published` (rpt:write; must start `<!DOCTYPE html`), which also sets
+  status Published; `DELETE` removes it and sets Draft. Triggered by the options form's Status
+  (Draft <-> Published) and Export > "Publish as a web page" (re-publishes). Public
+  `GET /rpt/v1/public/reports/{id}` serves the stored page with CSP `sandbox` (opaque origin: no
+  access to the dashboard's localStorage token), `default-src 'none'`, images data:/https: and inline
+  styles only; dix-dash now forwards `content-security-policy` and `x-content-type-options`. The list
+  needs status published AND a stored page. Tested on a copy of the Madagascar report (2 maps, 3
+  graphs): page 473 KB, images shown, maps drawn after the rendercomplete fix (first try caught an
+  empty map), anonymous PUT 401, unpublish 404.
+- **Status Published is enough to be public** (user correction 2026-12-09): the public list no longer
+  needs a stored page (`has_page` in the list and in `get_report`); `GET /public/reports/{id}` without
+  one serves `exports::to_html` built now (results through `RPT_PEER_TOKEN`; 7-13 s for COL Housing /
+  Cultivos), same sandbox CSP. `openReport` (reports.js): an editor (rpt:write) opening a Published
+  report without a page publishes it in the background.
+- **Published pages follow edits** (user report 2026-12-09: rep_619d4e51bb was published empty, its
+  section added after): a stored page counts only while `reports.updated <= published_at` (every
+  edit touches `updated`; publish sets both in one transaction); otherwise the server serves the
+  built-now page and `has_page` is false. api.js fires `dix-report-changed` after any non-GET to
+  /rpt/v1/(reports|sections|queries|results|scenarios|citations) except `/published`;
+  `scheduleRepublish` (reports-document.js) re-publishes 4 s after the last one, from the document on
+  screen (`buildPublishedPage({rerender: false})`, waits while typing or drawing). The options form
+  saves the status before publishing. Tested on a Madagascar copy: stale right after adding a
+  section, current again 12 s later with the section and 5 images.
+- **Maps in the server-built page** (user request 2026-12-09): `exports::collect` turns each map
+  result into an inline SVG choropleth (`map_areas`: first series only, as the dashboard;
+  geometries from Geography `/geography/features` simplify 0.0005 in batches of 250; quantile
+  classes as `computeBreaksFor`; the result's legend colours; a `<title>` per place; legend below)
+  in place of the table, so the public page and the HTML export show a map without scripts or
+  tiles. No shapes -> the table as before. Test `exports::tests::map_draws_...`. Deaths in Colombia:
+  101 of 112 places drawn, 159 KB, 2 s.
+
+## 68. Hazards service: hazardous events (2026-12-09)
+
+User decisions: a new service owns all hazardous events (GDACS moved in, not left in Damages); anyone
+views, signed-in editors (`haz:write`: analysts and administrators) create, edit and delete; the affected
+countries are kept; footprints are in the same schema as the events (`haz`).
+
+- **`dix-haz`** (`api/haz`, port 9006, `/haz/v1`, MCP `my-dix-hazards`: `list_hazard_events`,
+  `get_hazard_event`; OGC collection `hazevents` at `/haz/v1/ogc`, moved from Geography). Fields: HIP
+  (type, cluster or specific hazard; at least the type), start (year required, month, day), end
+  (optional), source (required), description, severity (yellow / orange / red), countries, name,
+  footprint (optional, any GeoJSON geometry, made valid, lon/lat checked). Validation lists every
+  problem in one 422. `PUT` without `footprint` keeps it, `footprint: null` removes it.
+- **Schemas** (migration 026): `haz.events` (attributes; generated `date_from` / `date_to`),
+  `haz.event_records`, `haz.footprints` (one geometry per event, GiST). Role `dix_haz` (027 adds it to
+  `dix_service`). 026 first put the footprints in a schema `hfp`; 028 moved the table to `haz` and dropped
+  `hfp` (user: one schema). 026 moved 159,505 events and 1,526 footprints and dropped `dmg.events`,
+  `dmg.event_records` and the 148 `<REG>_haz` layers (temporary `geogra_id` indexes on `ref.ref_items` /
+  `ref_series` make the delete take ~40 s instead of >10 min). `rpt_reader` reads both.
+- **GDACS importer** `dix-haz-gdacs` (`services/hazards`, replaces `dix-dmg-gdacs`): alert -> severity
+  (Green -> yellow), magnitude -> `intensity`; never overwrites an event with `updated_by` (edited by hand).
+- **Dashboard** (`hazevents.js`, `#hazEventDialog`): + New event, ✎ edit / ⓘ view, delete with a second
+  click, HIP cascade from `/dmg/v1/hips/tree`, footprint drawn on the map (`ol.interaction.Draw`, Done /
+  Undo / Cancel) or loaded from a GeoJSON file; the list shows events with a footprint or entered by hand.
+  `api.js` `hazEvents` reads `/haz/v1/events.geojson`.
+- Damages lost `/events`, `list_events`, `get_event`; Geography lost `PUT .../hazevents` and its OGC API.
+- Verified: API through the proxy (create / update / footprint removal / 422s / 403 anonymous / delete),
+  signed-out view, and create-draw-edit-delete in the browser with a `*:read haz:write` token.
+  `cargo test --workspace` and `pytest` pass. Diagram sources updated (overview, roles, geo,
+  dmg_catalogues); the PNGs and the Word file need `node docs/database/make_docs.js --render` (NODE_PATH
+  with docx and mermaid-cli was not set in this session).
+
+## 69. Hazardous events in Reports; import from repositories (2026-12-09)
+
+User decisions: one schema `haz` (migration 028 moved `hfp.footprints` to `haz.footprints`, dropped `hfp`);
+hazardous events beside References and Functions, to list, visualize and import from repositories.
+
+- **Reports > Hazardous events** (`api/dash/ui/js/reports-hazards.js`, `HazView`): the list in the right
+  column (search, severity, source, years; 100 per page), the event in the middle (fields, footprint or
+  centre on a map), Edit / Delete and + New event through the `HazEditor` dialog. A `dix-haz-changed` window
+  event keeps this view and the dashboard's Hazardous events panel in step after edits and imports.
+- **Repositories** (`api/haz/src/repos.rs`): GDACS (list `geteventlist/SEARCH` with `country=<region name>`,
+  filtered by ISO3; import `geteventdata` + `polygons/getgeometry`, same footprint rule as `dix-haz-gdacs`),
+  USGS ComCat (`fdsnws/event/1/query`, region bounding box, minimum magnitude; epicentre as footprint) and
+  NASA EONET v3 (`events`, box west,north,east,south; positions as point / storm track LineString / MultiPoint
+  / polygons). `GET /repositories`, `GET /repositories/{repo}/events` (haz:write: it calls the repository),
+  `POST /repositories/{repo}/import` (1-100 ids; re-read with footprint; `import_event` upserts with
+  `WHERE updated_by IS NULL`, keeps an earlier footprint when none is read). Migration 029 grants
+  `geo.layer_data` (region box, countries of a footprint within 0.25 degrees).
+- Verified live: COL 2025 gives GDACS 55, USGS 8 (M5+), EONET 19 records; imports from each (GDACS FL got its
+  polygons, 32,176 km²), kept-on-reimport for an edited event, 403 signed out, the browser flow (search, map,
+  pick, import, list, details, delete) and the signed-out read-only view. Test imports deleted; no MCP tool
+  for repositories (writes).
+- Reports top bar: the open report's title ("Open: ...") follows the Open Report button. Functions and
+  Hazardous events open in the central section like References (CSS `functions-mode`: their list in column 2,
+  the content in column 3, the report's header bar hidden; nothing in the far right column).
+
+- 2026-12-09: the main map legend lists the shown hazardous events (their colour and name) with a Transparency slider for the hazard-events layer (0-90%, `map.js _renderHazLegend`, `#mapHazLegend` in the legend box).
+- 2026-12-09: Reference menu: a map icon (🗺️) starts the options of references that can be drawn on the map (values below the country level, not per period), and the chosen reference shows its source (its citation, the URL as a link; `region_references` now returns `citation`; dix-ref rebuilt).
+- 2026-12-09: the Reference map icon and the Multivariate option follow the Totalization geographic level: a reference counts only when the Reference aggregate gives that level values (stored there, rolled up from deeper units by aggre_function, or copied down from a subnational parent by disagg_function equal/copy/same); country level never; with no level, any value below the country. Checked on COL: Department 24 (all 33 units), Municipality 23 (acaps_access_events is level 1 only), Country and Neighbourhood 0.
+- 2026-12-09 (supersedes the note above): a reference is drawn on the map at every geographic level it can be: at the map level itself (stored there or rolled up by its aggre_function), else per the deepest coarser subnational level that has values (refvar.js referenceLevelFor; the circles stand on those coarser units, `coarse` in referenceValuesFor(ids, true), named in the legend and the tooltips; the charts keep values of their places' own level). Country level: any reference with a country value. COL: Department/Municipality/Locality/UPZ/Neighbourhood 24 mappable, Country 110 of 111 (the per-period CHIRPS series stays Time Series only).
+- 2026-12-09 Reports: one "+ Current view" (the separate "+ Headline figure" removed: the figure is one of its kinds). Map and graph results are stored as images of the analytics window (style.image, PNG / JPEG data URL, max 8 MB, checked by rpt models::check_style; reports.js captureResult): the map at its analytics size with its legend (html2canvas), graphs resized to their analytics size; a result is added or recaptured only while the dashboard has its query's filters. Older results without an image are still drawn from their query. Base maps other than OSM now load with crossOrigin (all answer CORS *), else the image cannot be exported. A Published report is read-only but for its header: the dashboard locks the document (rp-locked) and Reports answers 409 to every section/query/result/scenario/citation change and sync (main.rs unlocked()); back to Draft to edit. get_report returns published_at; the date is at the top of the document, the published page and the HTML export.
+- 2026-12-09: a stored query keeps how the dashboard showed it (query.view: reference {ref_id, name, year, map_mode}, map {classification, classes, color, transparency, base_map, concentration, dsm_layer, center, zoom}, charts {geo_cross, ts_cross}, hazard_events {ids, transparency, in_query}; QueryDefinition.view in rpt openapi.json). Loading a query (↺) sets them again (reports.js applyViewOptions / applyViewAfterDraw) and says what could not be set. Whether the dashboard shows a query compares its filters only (queryFilters); a result added or recaptured updates the query's view. In Reports the top-bar menus (Reference, Settings, Hazardous events) open rightward (they were cut off on the left). The account name reads "Welcome, <name>".
+- 2026-12-09: reports have an owner (migration 030, rpt.reports.owner = the creator's subject, set by POST /reports and import). Only the owner or an administrator (rpt:admin, included in "*") changes a report or anything in it (403 otherwise); deleting a report and saving or deleting functions and calculators is for administrators only. Reports made before 030 have no owner: administrators only. The analyst role is now *:read + rpt:write (no ref:write, haz:write): it reads references, functions and hazardous events. Dashboard: someone else's report opens read only (Preview, no Edit), administrators see a Delete button; the Functions view and the embedded Reference module (/auth/me scopes) hide their editing buttons for analysts.
+- 2026-12-09: production check. cargo test (workspace) and uv run pytest (40) pass; clippy has style warnings only; release build of all 7 services OK. deploy/README: dix-haz in the enable step, ports 9000-9006, a Users/roles section, the migration 030 owner note. .gitignore keeps local .env.* copies out (not .env.example). No secrets in the pending changes.

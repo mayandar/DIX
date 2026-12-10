@@ -29,7 +29,7 @@ function renderFunctionDetail(fn) {
   document.getElementById("reportPreviewBody").innerHTML = `
     <div class="rv-item-row">
       <h3>${esc(fn.name)}</h3>
-      <span class="fn-ops">
+      <span class="fn-ops"${isRptAdmin() ? "" : " hidden"}>
         <button type="button" class="rv-add-btn" id="editFunctionBtn">Edit</button>
         <button type="button" class="rv-add-btn" id="copyFunctionBtn" title="A new function starting from this one's formula">Duplicate as new</button>
         <button type="button" class="rv-add-btn" id="deleteFunctionBtn">Delete</button>
@@ -77,8 +77,10 @@ function selectListItem(el) {
 async function showFunctionsView() {
   setActiveMenuBtn("newFunctionBtn");
   const fns = await Api.listFunctions();
+  // administrators create, edit and delete functions; analysts read them
+  const admin = isRptAdmin();
   let html = `<div class="rv-item-row"><h3>Functions</h3>
-    <button type="button" class="rv-add-btn" id="fnNewBtn">+ New Function</button></div>`;
+    <button type="button" class="rv-add-btn" id="fnNewBtn"${admin ? "" : " hidden"}>+ New Function</button></div>`;
   html += fns.length
     ? fns.map(f => `<div class="rv-list-item" data-fnc-id="${esc(f.fnc_id)}"><div class="rv-list-title">${esc(f.name)}</div><div class="rv-list-sub">${esc(f.author || "")}</div></div>`).join("")
     : `<p class="hint">No functions yet.</p>`;
@@ -105,7 +107,7 @@ async function showFunctionsView() {
     showNewFunctionForm();
   });
 
-  showNewFunctionForm();
+  if (admin) showNewFunctionForm();
 }
 
 // ---------------- New Function + formula builder wizard ----------------

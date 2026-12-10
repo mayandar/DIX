@@ -1,7 +1,7 @@
 // Copyright OSSO Foundation 2026. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 // Description: Geography SQL (schema geo). The admin hierarchy is read with the guuid prefix rule
 // (ancestor = LEFT(guuid, N*5)), never by recursion; shared by the REST routes and the MCP tools.
-// Writes (regions, admin units by level, geometries, hazard footprints) generate guuids here, so
+// Writes (regions, admin units by level, geometries) generate guuids here, so
 // the rule is kept in one place. DIX_ETL's dix.py mirrors these writes: change both together.
 
 use std::collections::HashMap;
@@ -415,47 +415,4 @@ pub async fn put_level_geometries(db: &Db, reg_id: &str, level: i64, geometries:
     }
     tx.commit().await.map_err(DbError::from)?;
     Ok(json!({"lay_id": lay_id, "updated": done, "unknown_codes": unknown}))
-}
-
-/// Hazard event footprints of a region (layer <REG>_haz, laytype hazevents, created when missing),
-/// upserted by event. The unit id is 'hz:<event_id>:<REG>' - never a numeric admin prefix.
-pub async fn put_hazevents(db: &Db, reg_id: &str, source: &str, features: &[Value]) -> DbResult<Value> {
-    let lay_id = format!("{reg_id}_haz");
-    let mut client = db.client().await?;
-    let tx = client.transaction().await?;
-    execute_on(
-        &tx,
-        "INSERT INTO geo.layers (reg_id, lay_id, label, name, description, source, laytype_id)
-           VALUES (%s, %s, 'Hazardous Events', 'Hazardous Events', 'Hazard event footprints', %s, 'hazevents')
-           ON CONFLICT (lay_id) DO NOTHING",
-        &params![reg_id, lay_id.clone(), source],
-    )
-    .await?;
-    let mut done = 0;
-    for f in features {
-        let event_id = s(f, "event_id").unwrap_or_default();
-        execute_on(
-            &tx,
-            "INSERT INTO geo.layer_data (guuid, lay_id, code, name, label, fullname, extid, iso_code, geom)
-               VALUES (%s, %s, %s, %s, %s, %s, %s, %s,
-                       ST_MakeValid(ST_SetSRID(ST_Force2D(ST_GeomFromGeoJSON(%s)), 4326)))
-               ON CONFLICT (guuid) DO UPDATE SET code = EXCLUDED.code, name = EXCLUDED.name, label = EXCLUDED.label,
-                   fullname = EXCLUDED.fullname, extid = EXCLUDED.extid, iso_code = EXCLUDED.iso_code, geom = EXCLUDED.geom",
-            &params![
-                format!("hz:{event_id}:{reg_id}"),
-                lay_id.clone(),
-                s(f, "type"),
-                s(f, "name"),
-                s(f, "alert"),
-                s(f, "description"),
-                event_id,
-                s(f, "iso3"),
-                f.get("geometry").cloned().unwrap_or(Value::Null).to_string()
-            ],
-        )
-        .await?;
-        done += 1;
-    }
-    tx.commit().await.map_err(DbError::from)?;
-    Ok(json!({"lay_id": lay_id, "upserted": done}))
 }
