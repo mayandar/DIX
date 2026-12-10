@@ -121,6 +121,10 @@ Paste it in the dashboard (Settings > Login). Reading needs nothing.
 
 ## Updating
 
+dix.osso.org.co has no git checkout (the workstation repository has no remote): the committed code
+is sent from the workstation with `git archive HEAD | ssh root@dix.osso.org.co 'tar -x -C /opt/dix &&
+chown -R dix:dix /opt/dix'`, then the build, migrate and restart below. With a clone, `git pull` instead:
+
 ```bash
 cd /opt/dix && sudo -u dix git pull && sudo -u dix /usr/local/bin/uv sync --frozen --no-dev
 sudo -u dix /opt/dix/.cargo/bin/cargo build --release

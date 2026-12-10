@@ -1013,8 +1013,8 @@ The servers are named `<instance>-dix-<service>` (`DIX_INSTANCE`, default `my`):
 `my-dix-references`, `my-dix-damages`, `my-dix-reports`, `my-dix-dasymetric` and `my-dix-hazards`
 (`ServiceInfo.mcp_service`). The public OSSO installation runs with `DIX_INSTANCE=osso`
 (`osso-dix-damages`, ...); there (`deploy/nginx/dix-mcp.conf`) they are at
-`https://dix.osso.org.co/mcp/geography`, `/mcp/references`, `/mcp/damages` and `/mcp/reports`
-(read-only, no token needed), e.g. for Claude Code:
+`https://dix.osso.org.co/mcp/geography`, `/mcp/references`, `/mcp/damages`, `/mcp/reports`, `/mcp/dasymetric` and `/mcp/hazards`
+(read-only; no token needed but for `/mcp/reports`, which takes `Authorization: Bearer <token>`), e.g. for Claude Code:
 `claude mcp add --transport http osso-dix-damages https://dix.osso.org.co/mcp/damages`.
 The skill `skills/my-dix` (`SKILL.md` + `references/ids.md`) teaches AI clients how to use them
 (for another installation, copy it as `skills/<instance>-dix` and replace `my-dix` with `<instance>-dix`):
