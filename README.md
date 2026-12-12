@@ -197,18 +197,33 @@ uv run dix-etl -c COL -d effects          # region effects (names translated wit
 uv run dix-etl -c COL -d hazards          # HIPs join rules for the region's hazard codes
 uv run dix-etl -c COL -d datacards        # records, once: cards already in DIX are never sent again
 uv run dix-etl -c COL -d reclassify [--dry-run]   # re-match records after HIPs rules change
+uv run dix-etl -c COL -u geofiles [--dry-run]   # DTS geography files, zipped and uploaded (--dry-run or no DELTA URL: zip only)
 uv run dix-etl -c COL -u setup            # assets to DELTA, DELTA asset and division ids
-uv run dix-etl -c COL -u disrecords       # upload published records not in DELTA yet (--limit N)
-uv run dix-etl -c COL -u deleteDR | syncDR | geofiles
+uv run dix-etl -c COL -u disrecords       # upload published records not in DELTA yet, or incomplete (--limit N)
+uv run dix-etl -c COL -u resendDR         # upsert the uploaded records again (place, date, status), no sub-items
+uv run dix-etl -c COL -u deleteDR | syncDR
 ```
+
+A new region goes, in order: `--register`, `-d geography`, `effects`, `hazards`, `datacards`; then
+`--setup URL=...,KEY=...`, `-u geofiles`, `-u setup` (always after geofiles: it reads the DELTA division
+ids), `-u disrecords`. Settings (`.env`): `ETL_DI_URL` (DesInventar API), `ETL_MAPS_DIR` (DesInventar
+maps zips), `ETL_REPORTS_DIR`, `ETL_WORKERS`, `LIBRETRANSLATE_URL`.
 
 - A region must be registered first; region ids are ISO3 codes. Without `-c` every registered
   region runs. Two runs never work on the same region at once (PostgreSQL advisory lock); a run
   killed mid-way is closed as interrupted by the next one.
+- **Shared DesInventar databases**: when DesInventar's level 0 lists the region's own ISO3 code (the
+  Pacific database: 23 countries, 1,320 cards, served for any Pacific code), the database is split by
+  country: `geography` adds only the country unit (the other countries are not admin units) and
+  `datacards` takes only the cards whose `geo_cod0` is the region (the rest count as
+  `other_countries`). The 21 Pacific countries with cards were imported this way on 2026-12-11 (1,311
+  records; the 9 East Timor cards, coded ETM, were left out: TLS has its own database).
 - `datacards` learns the hazard rules first. A card whose hazard has no HIPs rule gets the
   **Societal** type; new rules come from the English hazard name (LibreTranslate) found in the
   HIP names or keywords (best score, not the first hit); a code found only in descriptions gets
-  no rule and is left for a person to map. Matching: an exact own-region rule (`REG=CODE`) beats
+  no rule and is left for a person to map. A name with a DesInventar code prefix (Pacific
+  `FL - Flood`) first takes the HIP of the exact global rule of the bare name (`=FLOOD`), then is
+  scored without the prefix; the rule stored is still `REG=FL - FLOOD`. Matching: an exact own-region rule (`REG=CODE`) beats
   an exact global one (`=CODE`); a cause rule (`?EVENT>cause1,cause2`, never for a blank cause)
   classifies a card no event rule matches and refines an event matched at a more general HIP of
   the same type (an epidemic whose cause names the disease). Records keep the DesInventar code in

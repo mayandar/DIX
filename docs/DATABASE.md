@@ -3,7 +3,7 @@
 Diagrams and data dictionary of the dix database (`<DIX_INSTANCE>-dix`, default `my-dix`):
 PostgreSQL 16 + PostGIS 3.5, one schema per service. Built from the live `my-dix` and from
 `packages/dix_common/src/dix_common/migrations/` (001-022, all applied) on **2026-12-03**. Row counts
-are the planner's estimates on that day and are only there to show the order of magnitude
+are the planner's estimates on that day (`dmg.records` and the `etl` tables recounted on 2026-12-12, after the Pacific import) and are only there to show the order of magnitude
 (the whole database is about 16 GB).
 
 Contents
@@ -35,7 +35,7 @@ unless stated).
 | `haz` | Hazards (9006), role `dix_haz` | Hazardous events: HIP, period, source, severity, affected countries, spatial footprints; links to records | 3 | `events` 160 k, `footprints` 1.5 k (55 MB) |
 | `rpt` | Reports (9003), role `dix_rpt` | Reports, sections, queries, scenarios, formulas, calculators, analysis and AI runs, retrieval index | 16 | all small |
 | `dsm` | Dasymetric (9005), role `dix_dsm` | Land cover / population / disturbance rasters summarised on H3 hexagons, and layers that weight them | 4 | `grid_cells` 33 M, 10 GB |
-| `etl` | DIX_ETL (`dix-etl` CLI), role `dix_etl` | ETL state: DesInventar regions, DELTA ids, runs, transfer log, translation cache, place-code aliases | 6 | `delta_ids` 2.3 M, `transfer_log` 690 k |
+| `etl` | DIX_ETL (`dix-etl` CLI), role `dix_etl` | ETL state: DesInventar regions, DELTA ids, runs, transfer log, translation cache, place-code aliases | 6 | `delta_ids` 2.8 M, `transfer_log` 800 k |
 | `sys` | shared (migrations, `dix-token`) | Applied migrations, built-in API keys | 2 + 1 view | - |
 | `public` | PostGIS | `spatial_ref_sys`, `geometry_columns`, `geography_columns` only (the DIX_4 compatibility views are gone) | - | - |
 
@@ -284,7 +284,7 @@ No rows for a reference = available in every region.
 
 ### 4.3 dmg - Damages
 
-#### `dmg.records` - disaster records (1.1 M rows: 1,112,910 published, 595 revision, 369 draft)
+#### `dmg.records` - disaster records (1.1 M rows: 1,114,221 published, 595 revision, 369 draft; 110 regions)
 
 One row per disaster datacard: an occurrence of a hazard in one place and date, with its effects.
 
@@ -761,19 +761,19 @@ a grid plus a weight per class, used to spread a value known per admin unit over
 
 ### 4.6 etl - DIX_ETL
 
-#### `etl.regions` - regions imported from DesInventar (112 rows)
+#### `etl.regions` - regions imported from DesInventar (117 rows)
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
 | region_id | varchar | NN | PK, FK → geo.region | |
 | source | varchar | NN | | `DI.net` (default) |
-| di_country | varchar | | | DesInventar country code when not the region id |
+| di_country | varchar | | | DesInventar country code when not the region id (the Pacific countries need none: DesInventar serves its shared Pacific database for each code, split by `geo_cod0`) |
 | delta_url | varchar | | | DTS / DELTA endpoint |
 | delta_key | varchar | | | DELTA API key |
 | enabled | boolean | NN | | Included in batch runs |
 | created_at, updated_at | timestamptz | NN | | |
 
-#### `etl.delta_ids` - DELTA ids of uploaded objects (2.3 M rows)
+#### `etl.delta_ids` - DELTA ids of uploaded objects (2.8 M rows)
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
@@ -783,7 +783,7 @@ a grid plus a weight per class, used to spread a value known per admin unit over
 | delta_id | varchar | NN | | Id in DELTA (indexed with region and kind) |
 | updated_at | timestamptz | NN | | |
 
-#### `etl.runs` - one row per CLI run (1,318 rows)
+#### `etl.runs` - one row per CLI run (1,551 rows)
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
@@ -797,7 +797,7 @@ a grid plus a weight per class, used to spread a value known per admin unit over
 | started_at | timestamptz | NN | | |
 | finished_at | timestamptz | | | |
 
-#### `etl.transfer_log` - per-record upload log (690 k rows)
+#### `etl.transfer_log` - per-record upload log (800 k rows)
 
 | Column | Type | Null | Key | Description |
 |---|---|---|---|---|
@@ -821,7 +821,7 @@ Each text is translated once, ever.
 | service | varchar | | | Translation service used |
 | created_at | timestamptz | NN | | |
 
-#### `etl.geo_aliases` - merged DesInventar place codes (51 rows)
+#### `etl.geo_aliases` - merged DesInventar place codes (68 rows)
 
 A DesInventar code merged into another unit in a geography review keeps resolving: datacards with it
 go to `geo_id`, and geography imports do not add it back.

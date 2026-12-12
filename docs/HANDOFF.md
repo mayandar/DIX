@@ -1751,3 +1751,33 @@ hazardous events beside References and Functions, to list, visualize and import 
 - 2026-12-09: deployed to dix.osso.org.co (droplet resized to 2 vCPU / 4 GB / 80 GB): instance osso-dix, title OSSO DIX, database osso-dix restored from my-dix (row counts identical, migrations 001-030 applied), binaries built on the server (17 min), dix@ units for the 7 services, nginx site from deploy/nginx with the certbot lines kept (backup /root/dix5-site.conf.bak). DIX_5 services stopped and disabled, still installed (DIX5 database, /opt/dix5). Code went by git archive over ssh (no .git on the server).
 - 2026-12-09: DIX_5 removed from dix.osso.org.co (dix5@ units and unit file, /opt/dix5, user dix5, DIX5 database, role dix5, dix5-mcp nginx snippets). The restore dump stays at /var/tmp/dix.dump (2 GB) until deleted.
 - 2026-12-09: /mcp/hazards added to deploy/nginx/dix-mcp.conf and installed on dix.osso.org.co (backup /root/dix-mcp.conf.bak); all six MCP endpoints answer (reports needs a token).
+
+## 70. Pacific countries from the shared DesInventar database; DELTA pending (2026-12-11)
+
+User request: import the Pacific countries that had no records, splitting the Pacific database by country.
+
+- DesInventar (8081) serves one shared Pacific database (`/data/desinventar/databases/Pacific`, level 0 =
+  23 countries by ISO3, no lower levels, 1,320 cards) for any Pacific code (`vut`, `fji`, `pac`...).
+  `geography.shared_database` (level 0 lists the region's ISO3) now makes `geography` add only the country
+  unit and `datacards` keep only the cards whose `geo_cod0` is the region (`other_countries` in the stats).
+  Test `test_etl_shared_database`.
+- Hazard names there carry a code prefix (`FL - Flood`): `learn_rules` first takes the HIP of the exact
+  global rule of the bare name (`=FLOOD`), then scores the bare English name (`hazards.CODE_PREFIX`).
+  User decision: `REG=TS - TSUNAMI` -> Coastal Flooding, `REG=ST - SEVERE LOCAL STORM` -> Thunderstorm,
+  `REG=VO - VOLCANO` -> Volcanic (as other regions map them), 63 rules, then `reclassify` (354 records moved).
+  OT - Other, CE - Complex Emergency, TD - Technical Disaster stay Societal (19 records).
+- Imported (register / geography / effects / hazards / datacards): ASM 15, COK 59, FJI 200, FSM 32,
+  GUM 21, KIR 14, MHL 31, MNP 5, NCL 31, NIU 15, NRU 2, PLW 16, PNG 330, PYF 15, SLB 163, TKL 6, TON 105,
+  TUV 23, VUT 159, WLF 6, WSM 63 = 1,311 records, all at the country unit, none failed. Left out: ETM (9
+  East Timor cards; TLS has its own database), PCN (no cards). No boundaries (no Pacific maps zip); the
+  Pacific region names in `geo.region` end with a space (as DesInventar has them).
+- Also committed with it (work in progress before this section): `-u geofiles` zips and uploads the DTS
+  files (`--dry-run` or no DELTA URL: zip only), `-u resendDR` upserts uploaded records again.
+- DELTA, never uploaded (2026-12-12): with URL and key COL 292,345, KEN 13,098, ALB 10,476 (geofiles
+  done), SYR 7,326, KGZ 3,504, SRB 2,697, MDG 2,392, TZA 1,270, ARM 37; without URL/key XKX 1,508, LCA
+  223 and the 21 Pacific countries. Uploaded with gaps: ARG 2,167 failed (DELTA 500/502, run of
+  2026-11-21), one refused record each in MEX, HND, PER, SLV, VNM (500 on Displaced), and 18,377
+  incomplete records in 53 regions (NER 6,189, IDN 5,030, SEN 2,902...); 14 uploaded regions (VNM, MDV,
+  MNG, GMB...) no longer have a DELTA URL/key. Nothing was sent.
+- Git: the repo has no remote and `https://github.com/mayandar/my-dix` (section 25, deploy/README) no
+  longer exists; the push target is the user's decision.
