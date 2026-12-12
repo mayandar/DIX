@@ -174,6 +174,9 @@ def best_hip(rows: list[dict], text: str, min_score: int = 60) -> dict | None:
     return min(scored, key=lambda s: s[:5])[5] if scored else None
 
 
+CODE_PREFIX = re.compile(r"^[A-Za-z]{2,3} - ")  # DesInventar Pacific names: "<code> - <name>"
+
+
 def learn_rules(region: dict, di_hazards: dict, translator: Translator) -> dict:
     """
     For each DesInventar hazard code without a rule, find its HIP from the
@@ -191,7 +194,10 @@ def learn_rules(region: dict, di_hazards: dict, translator: Translator) -> dict:
             continue
         name = val.get("name") or ""
         english = translator.to_english(name) if name and (region.get("lang") or "en") != "en" else name
-        hit = best_hip(hips.rows, english) or best_hip(hips.rows, label.replace("_", " "))
+        bare = CODE_PREFIX.sub("", label)  # Pacific: "FL - FLOOD" takes the global rule "=FLOOD"
+        hit = (bare != label and next((h for h in hips.rows if f"={bare}" in
+                                       [t.strip() for t in (h["join_rules"] or "").split("|")]), None)) \
+            or best_hip(hips.rows, CODE_PREFIX.sub("", english)) or best_hip(hips.rows, label.replace("_", " "))
         if hit:
             dix.add_join_rule(hit["id"], f"{reg}={label}")
             log.info("DI code %s (%s) -> HIPs %s %s", label, english, hit["id"], hit.get("name"))

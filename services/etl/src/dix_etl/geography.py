@@ -9,8 +9,9 @@
 # one is accepted only when its coordinates are longitude/latitude; --source-crs
 # overrides a wrong .prj (AGO: a WGS84 .prj on UTM 33S coordinates).
 # Datacard place codes resolve to geo_ids; the DTS geography files (CSV +
-# one RFC 7946 GeoJSON FeatureCollection per unit) are written from schema geo,
-# without a level-1 unit that copies the country (same code: DesInventar's level 0
+# one RFC 7946 GeoJSON FeatureCollection per unit) are written from schema geo, and zipped for DELTA,
+# without the units that have no boundary (DELTA rejects them; their records point to the
+# nearest ancestor DELTA has) and without a level-1 unit that copies the country (same code: DesInventar's level 0
 # is the country for ATG, DMA, GRD, LCA, URY, VCT), whose national_id DELTA rejects.
 
 import csv
@@ -38,6 +39,12 @@ def strip_accents(text: str) -> str:
 
 def level_units(region_id: str, level: int) -> list[dict]:
     return dix.level_units(region_id, level)
+
+
+def shared_database(region_id: str, di_geo: dict) -> bool:
+    """True when the DesInventar database holds several countries (Pacific: level 0 lists ISO3 codes, the
+    region's among them): the region takes only its own cards and none of the other countries as units."""
+    return region_id in ((di_geo.get("0") or {}).get("items") or {})
 
 
 class Places:
@@ -70,6 +77,9 @@ def import_geography(region: dict, di_geo: dict, force: bool = False, only_missi
         name = region.get("name") or reg
         dix.put_level_units(reg, 0, [{"code": reg, "name": name, "label": strip_accents(name).upper(), "gid": reg}],
                             label="Country")
+    if shared_database(reg, di_geo):
+        log.info("GEO: [%s] DesInventar database shared by several countries - only the country unit", reg)
+        return {"levels": {}, "geometries": {}, "shared_database": True}
     shapefiles = []
     for index in sorted(di_geo, key=int):
         val = di_geo[index]
@@ -262,6 +272,8 @@ def export_geofiles(region: dict, path: Path | None = None) -> Path:
     reg, lang = region["region_id"], region.get("lang") or "en"
     path = Path(path or Path(settings.etl_reports_dir) / "dts" / reg)
     (path / "geojson").mkdir(parents=True, exist_ok=True)
+    for old in (path / "geojson").glob("*.geojson"):
+        old.unlink()  # files of an earlier export would otherwise go into the zip
     units, code_of, country_copy = [], {}, {}
     for level in range(7):
         rows = level_units(reg, level)
@@ -290,10 +302,11 @@ def export_geofiles(region: dict, path: Path | None = None) -> Path:
             uid = f"{uid}_L{u['level']}"
         used.add(uid)
         uid_of[u["geo_id"]] = uid
-    out_rows, has_iso = [], False
+    out_rows, has_iso, left_out = [], False, set()
     for u, geom in units:
-        if english and geom is None:
-            continue  # DIX_4 exported only units with geometry for English regions
+        if geom is None or u.get("parent_id") in left_out:
+            left_out.add(u["geo_id"])  # DELTA rejects a division without geodata, then its children (no parent)
+            continue
         uid = uid_of[u["geo_id"]]
         row = [uid, uid_of.get(u["parent_id"]), f"{uid}.geojson", str(u["code"]).strip(), u.get("iso_code")]
         row += [u["name"]] if english else [u.get("label"), u["name"]]
@@ -310,3 +323,14 @@ def export_geofiles(region: dict, path: Path | None = None) -> Path:
         w.writerow(header)
         w.writerows(out_rows)
     return path
+
+
+def zip_geofiles(path: Path) -> Path:
+    """<folder>.zip next to the folder export_geofiles wrote: <REG>.csv and geojson/<id>.geojson, as laid out there."""
+    path = Path(path)
+    out = path.with_suffix(".zip")
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+        for f in sorted(path.rglob("*")):
+            if f.is_file():
+                z.write(f, f.relative_to(path).as_posix())
+    return out

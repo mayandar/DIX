@@ -1,9 +1,11 @@
 # Copyright UNDRR 2026. Delta importation middleware. Designed by Mario Yandar. Licensed GPL-3.0-or-later
 # Description: DTS/DELTA upload (DIX_4 ETL load.py), reading DIX from the
 # database (schemas dmg and geo) and keeping DELTA ids in etl.delta_ids:
-#   setup      - new region assets to DELTA, then DELTA's asset and division ids
+#   geofiles   - (cli) the zipped geography files to DELTA's division/upload
+#   setup      - new region assets to DELTA, then DELTA's asset and division ids (divisions mirrored)
 #   disrecords - published records not uploaded yet: the record, its sector
 #                relations, damages, disruptions and human-effect tables
+#   resendDR   - upsert again the records already in DELTA (place, date, status; no sub-items)
 #   deleteDR   - delete in DELTA the records DIX_ETL uploaded (and forget their ids)
 #   syncDR     - compare what DELTA has with the ids kept here
 # Nothing is sent twice: every object DELTA accepts is recorded at once, a
@@ -40,6 +42,18 @@ def _ok(r: httpx.Response) -> bool:
         return False
 
 
+def upload_geofiles(region: dict, zip_path, client: httpx.Client | None = None) -> dict:
+    """The zipped DTS geography files to DELTA (POST division/upload); DELTA's answer is returned as it is."""
+    r = _delta(region, client).upload("division/upload", zip_path)
+    try:
+        answer = r.json()
+    except ValueError:
+        answer = r.text[:2000]
+    if r.status_code not in (200, 201):
+        raise RuntimeError(f"division/upload: HTTP {r.status_code} {str(answer)[:500]}")
+    return {"status": r.status_code, "answer": answer}
+
+
 # ------------------------------------------------------------------ setup
 
 def setup(region: dict, client: httpx.Client | None = None) -> dict:
@@ -48,12 +62,23 @@ def setup(region: dict, client: httpx.Client | None = None) -> dict:
     catalog = dix.effects_catalog(reg)
     assets = {a["id"]: a for a in catalog["assets"]}
     sectors = {s["id"]: s for s in catalog["sectors"]}
-    known = store.delta_ids(reg, "asset")
     linked = [lk["asset_id"] for lk in catalog["links"] if lk["asset_id"] in assets]
+    linked_set = set(linked)
+
+    def listed() -> dict[str, str]:
+        return {i["nationalId"]: str(i["id"]) for i in api.pages("asset/list?page=") if i.get("nationalId") in linked_set}
+
+    # an asset id kept here that DELTA does not list for the region (e.g. copied from DIX_4) is dropped and the
+    # asset added again: DELTA refuses damages on it ("Asset does not belong to the selected sector")
+    remote = listed()
+    known = store.delta_ids(reg, "asset")
+    stale = [aid for aid in linked if aid in known and aid not in remote and not assets[aid]["extid"]]
+    for aid in stale:
+        store.forget_delta_id(reg, "asset", aid)
     added = 0
     for aid in linked:
         a = assets[aid]
-        if a["extid"] or aid in known or a["sector_id"] not in sectors:
+        if a["extid"] or aid in remote or a["sector_id"] not in sectors:
             continue
         body = [{"sectorIds": sectors[a["sector_id"]]["extid"], "name": a["name"], "category": "", "nationalId": aid,
                  "notes": "", "apiImportId": aid}]
@@ -63,18 +88,19 @@ def setup(region: dict, client: httpx.Client | None = None) -> dict:
             log.info("Asset %s added to DELTA (%s)", aid, r.json()["res"][0]["id"])
         else:
             log.warning("Asset %s not added: HTTP %s %s", aid, r.status_code, r.text[:200])
-    linked_set = set(linked)
-    assets_synced = 0
-    for item in api.pages("asset/list?page="):
-        if item.get("nationalId") in linked_set:
-            store.set_delta_id(reg, "asset", item["nationalId"], item["id"])
-            assets_synced += 1
-    divisions = 0
-    for item in api.pages("division/list?page="):
-        if item.get("nationalId"):
-            store.set_delta_id(reg, "division", str(item["nationalId"]), item["id"], overwrite=False)
-            divisions += 1
-    return {"assets_added": added, "asset_ids": assets_synced, "division_ids": divisions}
+    remote = listed() if added else remote
+    for aid, did in remote.items():
+        store.set_delta_id(reg, "asset", aid, did)
+    assets_synced = len(remote)
+    # division ids mirror DELTA's list: a geography upload (geofiles) replaces every division and its id
+    divisions = {str(i["nationalId"]): str(i["id"]) for i in api.pages("division/list?page=") if i.get("nationalId")}
+    dropped = [n for n in store.delta_ids(reg, "division") if n not in divisions]
+    for n in dropped:
+        store.forget_delta_id(reg, "division", n)
+    for n, did in divisions.items():
+        store.set_delta_id(reg, "division", n, did)
+    return {"assets_added": added, "asset_ids": assets_synced, "asset_ids_dropped": len(stale), "division_ids": len(divisions),
+            "division_ids_dropped": len(dropped)}
 
 
 # -------------------------------------------------------------- records
@@ -216,10 +242,9 @@ def upload_records(region: dict, run_id: str | None = None, client: httpx.Client
 def _record_payload(reg, rec, hazard, place, hips: Hips, places: dict, division_delta: dict):
     rec_hips = hips.ancestors(hazard["grp_id"])
     date, original = start_date(rec["year"], rec["month"], rec["day"])
-    gid = place["geogra_id"]
-    if gid not in places:
-        places[gid] = dix.get_unit(gid) or {}
-    unit = places[gid]
+    unit = _unit(place["geogra_id"], places)
+    while unit and str(unit.get("code")).strip() not in division_delta and unit.get("parent_id"):
+        unit = _unit(unit["parent_id"], places)  # a unit DELTA lacks (no boundary): its nearest ancestor DELTA has
     body = {
         "approvalStatus": rec["status"],
         "hipTypeId": rec_hips.get(1, {}).get("extid"),
@@ -241,6 +266,12 @@ def _record_payload(reg, rec, hazard, place, hips: Hips, places: dict, division_
     if original:
         body["legacyData"]["ORIGINAL_DATE"] = original
     return body, original
+
+
+def _unit(geo_id: str, places: dict) -> dict:
+    if geo_id not in places:
+        places[geo_id] = dix.get_unit(geo_id) or {}
+    return places[geo_id]
 
 
 class Rejected(Exception):
@@ -348,6 +379,36 @@ def _send_children(api, reg, rec, dtsid, ctx, report, log_lines) -> int:
 
 
 # ----------------------------------------------------------- delete / sync
+
+def resend_records(region: dict, client: httpx.Client | None = None) -> dict:
+    """
+    Upserts again the records DIX_ETL uploaded (DELTA matches apiImportId, so each is updated in place): their
+    place, footprint, date and status follow DIX after a geography upload or a move. Sub-items are not sent.
+    """
+    reg, api = region["region_id"], _delta(region, client)
+    hips, places, division_delta = Hips(), {}, store.delta_ids(reg, "division")
+    updated, failed = 0, []
+    for diid, dtsid in store.delta_ids(reg, "record").items():
+        rec = dix.get_record(diid)
+        hazard = next((g for g in rec["groupsrecord"] if g["grp_id"] in hips.by_id), None) if rec else None
+        place = rec["georecord"][0] if rec and rec["georecord"] else None
+        if not hazard or not place:
+            failed.append((diid, "deleted in DIX, no HIPs hazard or no place"))
+            continue
+        body, _ = _record_payload(reg, rec, hazard, place, hips, places, division_delta)
+        r = api.post("disaster-record/upsert", [body], timeout=10)
+        try:
+            res = r.json()["res"][0]
+            ok = r.status_code in (200, 201) and res.get("ok") and str(res["id"]) == dtsid
+        except (ValueError, KeyError, IndexError, TypeError):
+            ok, res = False, r.text[:200]
+        if ok:
+            updated += 1
+        else:
+            failed.append((diid, str(res)[:200]))
+            log.warning("[%s] record %s (DELTA %s) not updated: HTTP %s %s", reg, diid, dtsid, r.status_code, str(res)[:200])
+    return {"updated": updated, "failed": len(failed), "failures": failed[:20]}
+
 
 def delete_records(region: dict, client: httpx.Client | None = None) -> dict:
     """

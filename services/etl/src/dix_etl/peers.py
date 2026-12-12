@@ -3,6 +3,7 @@
 # DesInventar source API and a region's DTS/DELTA API. DIX itself is read
 # and written in its database (dix.py), not through its services.
 
+import os
 import time
 from typing import Any
 
@@ -70,6 +71,12 @@ class Delta:
     def post(self, action: str, body: Any, timeout: float | None = None) -> httpx.Response:
         kwargs = {"timeout": timeout} if timeout else {}
         return self._request("POST", action, json=body, **kwargs)
+
+    def upload(self, action: str, path, timeout: float | None = 600) -> httpx.Response:
+        """POST a file as multipart/form-data (field "file"); the bytes are read once, so a retry resends them."""
+        data = open(path, "rb").read()
+        return self._request("POST", action, files={"file": (os.path.basename(path), data, "application/zip")},
+                             timeout=timeout)
 
     def delete(self, action: str) -> httpx.Response:
         return self._request("DELETE", action)

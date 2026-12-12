@@ -4,7 +4,8 @@
 #   dix-etl -c COL --setup URL=https://delta.example/api/,KEY=abc   DELTA endpoint of a region
 #   dix-etl -c COL -d geography | effects | hazards | datacards     DesInventar -> DIX (datacards: once)
 #   dix-etl -c COL -d reclassify [--dry-run]                      re-match records after HIPs rules change
-#   dix-etl -c COL -u geofiles | setup | disrecords | deleteDR | syncDR   DIX -> DTS/DELTA
+#   dix-etl -c COL -u geofiles | setup | disrecords | resendDR | deleteDR | syncDR   DIX -> DTS/DELTA
+#   dix-etl -c COL -u geofiles [--dry-run]   geography files, zipped and sent to DELTA division/upload
 # Without -c every registered region runs. A region must be registered
 # before anything runs on it; two runs never work on the same region at
 # once (advisory lock). Each command is recorded in etl.runs. DIX is read
@@ -27,7 +28,7 @@ from dix_etl.translate import Translator
 log = logging.getLogger("dix_etl")
 
 DOWNLOADS = ("geography", "effects", "hazards", "datacards", "reclassify")
-UPLOADS = ("geofiles", "setup", "disrecords", "deleteDR", "syncDR")
+UPLOADS = ("geofiles", "setup", "disrecords", "resendDR", "deleteDR", "syncDR")
 REGION_ID = re.compile(r"^[A-Z]{3}$")
 
 
@@ -76,7 +77,13 @@ def run_command(region: dict, command: str, args) -> dict:
                                 Translator(region.get("lang")))
         return records.import_datacards(region, max_pages=args.max_pages, completed=completed)
     if command == "geofiles":
-        return {"path": str(geography.export_geofiles(region))}
+        path = geography.export_geofiles(region)
+        zipped = geography.zip_geofiles(path)
+        out = {"path": str(path), "zip": str(zipped)}
+        if args.dry_run or not region.get("delta_url"):
+            out["uploaded"] = False  # files only: --dry-run, or no DELTA URL (--setup URL=...)
+            return out
+        return {**out, "uploaded": True, **delta.upload_geofiles(region, zipped)}
     if command == "setup":
         return delta.setup(region)
     if command == "disrecords":
@@ -85,6 +92,8 @@ def run_command(region: dict, command: str, args) -> dict:
         log.info("[%s] upload: %s/%s succeeded, %s failed, %s with a safe date, %s skipped. Report: %s", reg,
                  rep["succeeded"], rep["total"], rep["failed"], rep["safe_date"], len(rep["skipped"]), out["path"])
         return out
+    if command == "resendDR":
+        return delta.resend_records(region)
     if command == "deleteDR":
         return delta.delete_records(region)
     if command == "syncDR":
@@ -98,7 +107,7 @@ def main(argv=None) -> int:
     parser.add_argument("--version", action="version", version=f"{NAME} {__version__}")
     parser.add_argument("-c", "--country", help="Region id (ISO3); default: every registered region")
     parser.add_argument("-d", "--download", choices=DOWNLOADS, help="DesInventar -> DIX")
-    parser.add_argument("-u", "--upload", choices=UPLOADS, help="DIX -> DTS/DELTA (geofiles: DTS geography files)")
+    parser.add_argument("-u", "--upload", choices=UPLOADS, help="DIX -> DTS/DELTA (geofiles: DTS geography files, zipped and uploaded)")
     parser.add_argument("--register", action="store_true", help="Add the region (-c) after checking DesInventar has it")
     parser.add_argument("--di-country", help="--register: DesInventar country code when it differs from the region id")
     parser.add_argument("--setup", help="Region's DTS/DELTA API: URL=myurl,KEY=mykey (either may be left out)")
@@ -107,7 +116,7 @@ def main(argv=None) -> int:
     parser.add_argument("--only-missing", action="store_true", help="geography: add boundaries only to units without one")
     parser.add_argument("--source-crs", help="geography: projection of the shapefiles (e.g. EPSG:32733) when their .prj is wrong")
     parser.add_argument("--limit", type=int, help="disrecords: upload at most N records")
-    parser.add_argument("--dry-run", action="store_true", help="reclassify: report the moves, change nothing")
+    parser.add_argument("--dry-run", action="store_true", help="reclassify: report the moves, change nothing; geofiles: write the zip, do not upload")
     args = parser.parse_args(argv)
     logging.basicConfig(format="[%(levelname)s] %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)

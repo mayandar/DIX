@@ -317,6 +317,49 @@ def test_etl_geography_and_cli():
     assert geography._signed_area(ext) > 0 and geography._signed_area(hole) < 0
     assert fc["features"][0]["properties"] == {"id": "05", "national_id": "05", "name": "Antioquia"}
 
+    # geofiles: the folder zipped as laid out (csv at the root, geojson/), sent as multipart field "file"
+    import tempfile, zipfile
+    from pathlib import Path
+    import httpx
+    from dix_etl import delta
+    with tempfile.TemporaryDirectory() as tmp:
+        folder = Path(tmp) / "TGO"
+        (folder / "geojson").mkdir(parents=True)
+        (folder / "TGO.csv").write_text("id,parent,geodata,national_id,en\n", encoding="utf-8")
+        (folder / "geojson" / "615.geojson").write_text("{}", encoding="utf-8")
+        zipped = geography.zip_geofiles(folder)
+        assert zipped == Path(tmp) / "TGO.zip"
+        assert sorted(zipfile.ZipFile(zipped).namelist()) == ["TGO.csv", "geojson/615.geojson"]
+        seen = {}
+
+        def answer(request):
+            seen.update(url=str(request.url), key=request.headers["X-Auth"], body=request.read())
+            return httpx.Response(200, json={"ok": True})
+        client = httpx.Client(transport=httpx.MockTransport(answer))
+        out = delta.upload_geofiles({"delta_url": "https://delta.test/api", "delta_key": "k"}, zipped, client)
+        assert out == {"status": 200, "answer": {"ok": True}}
+        assert seen["url"] == "https://delta.test/api/division/upload" and seen["key"] == "k"
+        assert b'name="file"; filename="TGO.zip"' in seen["body"] and zipped.read_bytes() in seen["body"]
+        refuse = httpx.Client(transport=httpx.MockTransport(lambda r: httpx.Response(400, json={"error": "bad"})))
+        with pytest.raises(RuntimeError, match="HTTP 400"):
+            delta.upload_geofiles({"delta_url": "https://delta.test/api/", "delta_key": "k"}, zipped, refuse)
+        client.close(); refuse.close()
+
+    # a record whose unit DELTA lacks (no boundary) points to its nearest ancestor DELTA has
+    class NoHips:
+        def ancestors(self, _):
+            return {}
+    places = {"g1": {"geo_id": "g1", "code": "01", "label": "Asyut", "parent_id": "g0"},
+              "g11": {"geo_id": "g11", "code": "010101", "label": "Asyut city", "parent_id": "g1"}}
+    rec = {"status": "published", "year": 2020, "month": 1, "day": 2, "sources": "s", "card_userdate": None,
+           "serial": "1", "rec_uuid": "r1"}
+    body, _ = delta._record_payload("EGY", rec, {"grp_id": "h"}, {"geogra_id": "g11", "location": "x"}, NoHips(),
+                                    places, {"01": "D1"})
+    assert body["spatialFootprint"][0]["division_id"] == "D1" and body["spatialFootprint"][0]["title"] == "Asyut"
+    body, _ = delta._record_payload("EGY", rec, {"grp_id": "h"}, {"geogra_id": "g11", "location": "x"}, NoHips(),
+                                    places, {"01": "D1", "010101": "D11"})
+    assert body["spatialFootprint"][0]["division_id"] == "D11"
+
     # the CLI refuses a malformed region id before touching anything
     with pytest.raises(SystemExit):
         cli.main(["-c", "C0", "-d", "effects"])
@@ -767,3 +810,11 @@ def test_auth_public_mode():
     n = len(seen)
     asyncio.run(mw({"type": "http", "path": "/dmg/v1/regions", "headers": [(b"authorization", b"Bearer wrong")]}, None, send))
     assert len(seen) == n and sent[0]["status"] == 401  # a wrong token is refused, not taken as anonymous
+
+
+def test_etl_shared_database():
+    from dix_etl.geography import shared_database
+    pacific = {"0": {"items": {"VUT": {"name": "Vanuatu"}, "FJI": {"name": "Fiji"}}}}
+    assert shared_database("VUT", pacific)
+    assert not shared_database("COL", {"0": {"items": {"05": {"name": "Antioquia"}}}})
+    assert not shared_database("COL", {})

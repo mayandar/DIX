@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dix_etl import dix, peers
 from dix_etl.config import settings
 from dix_etl.effects import region_links
-from dix_etl.geography import Places
+from dix_etl.geography import Places, shared_database
 from dix_etl.hazards import Hips, grp_info
 
 log = logging.getLogger("dix_etl")
@@ -117,6 +117,7 @@ def import_datacards(region: dict, max_pages: int | None = None, completed: dict
     country = (region.get("di_country") or reg).lower()
     links = region_links(reg)
     hips, places = Hips(), Places(reg)
+    own = shared_database(reg, peers.di_get(f"geographylist?country={country}").get("geo") or {})
     existing = dix.record_ids(reg)
     stats = Counter()
     errors: dict[str, list[str]] = {}
@@ -142,6 +143,10 @@ def import_datacards(region: dict, max_pages: int | None = None, completed: dict
                 break
             total = data.get("records", total)
             stats["pages"] += 1
+            if own:  # shared database (Pacific): only this country's cards
+                stats["other_countries"] += len(cards)
+                cards = {k: c for k, c in cards.items() if str(c.get("geo_cod0")) == reg}
+                stats["other_countries"] -= len(cards)
             for status, reason, body in pool.map(send, cards.items()):
                 stats[status] += 1
                 stats["cards"] += 1
