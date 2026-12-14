@@ -5,7 +5,7 @@
 # dix session handoff (2026-10-28)
 
 Start here when continuing in Claude Code: read this file, then `CLAUDE.md` and `README.md`.
-Source code: private GitHub repo https://github.com/mayandar/my-dix (branch `main`, see section 25).
+Source code: public GitHub repo https://github.com/mayandar/DIX (branch `main`, see section 25).
 Architecture proposal (living doc, with diagrams and the team-questions table):
 https://claude.ai/artifact/QuLcH5KNPPeXxwy8DJr5p8
 
@@ -560,8 +560,9 @@ and `authors` (OSSO Foundation or UNDRR, plus Mario Yandar). Applied migrations 
 
 ## 25. GitHub repository (2026-11-05)
 
-Private repo **https://github.com/mayandar/my-dix** (owner `mayandar`, default branch `main`), created
-with `gh repo create`; `C:\Users\mayan\DEVEL\DIX_6` is its working copy (remote `origin`, HTTPS,
+Public repo **https://github.com/mayandar/DIX** (owner `mayandar`, default branch `main`; until 2026-12-14
+the private `mayandar/my-dix`, now gone). `DIX` kept its older proof-of-concept history, merged under ours
+on 2026-12-14 (`-s ours`, so the tree is dix 6 only). `C:\Users\mayan\DEVEL\DIX_6` is its working copy (remote `origin`, HTTPS,
 gh keyring login). No hooks or automatic sync: commit and `git push` by hand.
 
 - **In the repo**: source code (packages, services, dashboard, DIX_ETL), tests, scripts, docs,
@@ -575,7 +576,7 @@ gh keyring login). No hooks or automatic sync: commit and `git push` by hand.
   (CSV exports), `db/fixes/*_restore.sql` (data restores), the CSV/JSON/HTML extracts under
   `docs/reviews/` (its scripts and `.md` docs are in), `examples/**/data/` and the generated
   example reports `examples/claude_mcp_demo/*.html`.
-- New clone: `git clone https://github.com/mayandar/my-dix.git`, `uv sync`, copy `.env.example` to
+- New clone: `git clone https://github.com/mayandar/DIX.git`, `uv sync`, copy `.env.example` to
   `.env`, then `scripts\create_dix_db.ps1` for an empty database.
 
 ## 26. Matching records as an Excel workbook (2026-11-05)
@@ -1779,5 +1780,4 @@ User request: import the Pacific countries that had no records, splitting the Pa
   2026-11-21), one refused record each in MEX, HND, PER, SLV, VNM (500 on Displaced), and 18,377
   incomplete records in 53 regions (NER 6,189, IDN 5,030, SEN 2,902...); 14 uploaded regions (VNM, MDV,
   MNG, GMB...) no longer have a DELTA URL/key. Nothing was sent.
-- Git: the repo has no remote and `https://github.com/mayandar/my-dix` (section 25, deploy/README) no
-  longer exists; the push target is the user's decision.
+- Git: pushed on 2026-12-14 to the public `https://github.com/mayandar/DIX` (section 25).

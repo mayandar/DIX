@@ -34,7 +34,7 @@ database is ~6.3 GB, plus its dump while copying.
 ## 2. Code
 
 ```bash
-sudo -u dix git clone https://github.com/mayandar/my-dix.git /opt/dix   # or rsync from a workstation
+sudo -u dix git clone https://github.com/mayandar/DIX.git /opt/dix   # or rsync from a workstation
 cd /opt/dix && sudo -u dix /usr/local/bin/uv sync --frozen --no-dev   # ETL, loaders, migrations, dix-token
 sudo -u dix /opt/dix/.cargo/bin/cargo build --release                                   # the six services (target/release)
 sudo -u dix cp deploy/env.production.example .env && sudo chmod 600 .env   # then fill DB_PASS, JWT_SECRET
