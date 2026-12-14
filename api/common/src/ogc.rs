@@ -88,11 +88,13 @@ fn feature(mut row: Row) -> Value {
     })
 }
 
+// Geometries simplified to ~100 m (0.001 degree): every feature repeats its unit's boundary, and a page of
+// 100 country-level reference values with Colombia's full outline was 342 MB (it killed the service on 4 GB).
 fn select(c: &Collection) -> String {
     let fid = c.id_columns.iter().map(|col| format!("COALESCE(({col})::text, '')")).collect::<Vec<_>>().join(" || ':' || ");
     format!(
         "SELECT {fid} AS feature_id, {},
-                ST_AsGeoJSON(gg.geom, 6)::json AS geom_json,
+                ST_AsGeoJSON(ST_SimplifyPreserveTopology(gg.geom, 0.001), 6)::json AS geom_json,
                 ST_XMin(gg.geom) AS xmin, ST_YMin(gg.geom) AS ymin,
                 ST_XMax(gg.geom) AS xmax, ST_YMax(gg.geom) AS ymax
          {}",
