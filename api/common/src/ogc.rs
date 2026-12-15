@@ -54,6 +54,8 @@ pub struct Collection {
     /// Computed rows instead of the SQL above: `id_columns` then name row fields, `filters` and `fields`
     /// only document the parameters and properties (no CQL filter).
     pub rows: Option<RowsFn>,
+    /// SQL giving the feature's JSON-FG `time` member: {"date": ...} or {"interval": [start, end]}.
+    pub time_sql: Option<String>,
 }
 
 pub struct Ogc {
@@ -86,13 +88,19 @@ fn feature(mut row: Row) -> Value {
     let geom = row.shift_remove("geom_json").unwrap_or(Value::Null);
     let bx: Vec<Value> = ["xmin", "ymin", "xmax", "ymax"].iter().map(|k| row.shift_remove(*k).unwrap_or(Value::Null)).collect();
     let id = row.shift_remove("feature_id").unwrap_or(Value::Null);
-    json!({
+    // a row's `time` (JSON-FG: {"date": ...} or {"interval": [start, end]}) is the feature's own member
+    let time = row.shift_remove("time");
+    let mut f = json!({
         "type": "Feature",
         "id": id,
         "geometry": geom,
         "bbox": if bx[0].is_null() { Value::Null } else { Value::Array(bx) },
         "properties": row,
-    })
+    });
+    if let Some(t) = time {
+        f["time"] = t;
+    }
+    f
 }
 
 // Geometries simplified to ~100 m (0.001 degree): every feature repeats its unit's boundary, and a page of
@@ -100,12 +108,14 @@ fn feature(mut row: Row) -> Value {
 fn select(c: &Collection) -> String {
     let fid = c.id_columns.iter().map(|col| format!("COALESCE(({col})::text, '')")).collect::<Vec<_>>().join(" || ':' || ");
     format!(
-        "SELECT {fid} AS feature_id, {},
+        "SELECT {fid} AS feature_id, {}{},
                 ST_AsGeoJSON(ST_SimplifyPreserveTopology(gg.geom, 0.001), 6)::json AS geom_json,
                 ST_XMin(gg.geom) AS xmin, ST_YMin(gg.geom) AS ymin,
                 ST_XMax(gg.geom) AS xmax, ST_YMax(gg.geom) AS ymax
          {}",
-        c.select_sql, c.from_sql
+        c.select_sql,
+        c.time_sql.as_ref().map(|t| format!(", {t} AS time")).unwrap_or_default(),
+        c.from_sql
     )
 }
 

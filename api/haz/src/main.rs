@@ -489,6 +489,13 @@ fn ogc_api(core: &Core) -> Router {
         date_expr: Some("e.date_from".into()),
         year_range: None,
         rows: None,
+        // events entered by hand may give only their years
+        time_sql: Some(
+            "json_build_object('interval', json_build_array(
+                COALESCE(e.date_from::text, e.start_year || '-01-01'),
+                COALESCE(e.date_to::text, e.end_year || '-12-31', e.date_from::text, e.start_year || '-12-31')))"
+                .into(),
+        ),
     };
     ogc::router(
         INFO.prefix,

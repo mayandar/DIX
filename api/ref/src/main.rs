@@ -10,7 +10,6 @@ mod csvimp;
 mod queries;
 
 use std::path::PathBuf;
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -728,6 +727,7 @@ fn ogc_api(core: &Core) -> Router {
         date_expr: None,
         year_range: Some(("i.year_ini".into(), "i.year_end".into())),
         rows: None,
+        time_sql: Some("json_build_object('interval', json_build_array(i.year_ini || '-01-01', COALESCE(i.year_end, i.year_ini) || '-12-31'))".into()),
     };
     ogc::router(
         INFO.prefix,
@@ -780,64 +780,55 @@ fn map_reference(core: &Core) -> Collection {
                 .filter_map(|r| r.get("y").and_then(Value::as_i64))
                 .filter(|y| from.is_none_or(|f| *y >= f) && to.is_none_or(|t| *y <= t))
                 .collect();
-            let Some(year) = year.or(to).or_else(|| years.last().copied()) else {
-                return Err(ApiError::not_found(format!("Reference '{ref_id}' has no values for {reg_id} in that period")));
+            // `year` keeps one year; else every year it has in the region (within datetime)
+            let wanted: Vec<i64> = match year {
+                Some(y) => vec![y],
+                None => years,
             };
-            // the series, always by year: each year totalled as the map's value is (one aggregate per year)
-            let mut wanted = years.clone();
-            if !wanted.contains(&year) {
-                wanted.push(year);
+            if wanted.is_empty() {
+                return Err(ApiError::not_found(format!("Reference '{ref_id}' has no values for {reg_id} in that period")));
             }
+            // one feature per unit and year (the time dimension: `time`, time_start, time_end), each year
+            // totalled as the map's value is (one aggregate per year, run together)
             let aggs = futures::future::join_all(wanted.iter().map(|y| q::aggregate(&db, &ref_id, &reg_id, level, *y))).await;
-            let mut series: HashMap<String, std::collections::BTreeMap<i64, Value>> = HashMap::new();
-            let mut agg = Map::new();
+            let mut out = Vec::new();
             for (y, a) in wanted.iter().zip(aggs) {
                 let a = a?;
+                let rule = a.get("aggre_function").cloned().unwrap_or(Value::Null);
                 for u in a.get("units").and_then(Value::as_array).into_iter().flatten() {
-                    let g = u.get("geo_id").and_then(Value::as_str).unwrap_or_default().to_string();
-                    series.entry(g).or_default().insert(*y, u.get("value").cloned().unwrap_or(Value::Null));
-                }
-                if *y == year {
-                    agg = a;
-                }
-            }
-            let rule = agg.get("aggre_function").cloned().unwrap_or(Value::Null);
-            let units = agg.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
-            Ok(units
-                .into_iter()
-                .filter_map(|u| {
-                    let mut r = u.as_object()?.clone();
-                    let g = r.get("geo_id").and_then(Value::as_str).unwrap_or_default().to_string();
-                    // a unit without a value in `year` stays when the series has some
-                    if r.get("value").is_none_or(Value::is_null) && series.get(&g).is_none_or(|m| m.values().all(Value::is_null)) {
-                        return None;
+                    let Some(mut r) = u.as_object().cloned() else { continue };
+                    if r.get("value").is_none_or(Value::is_null) {
+                        continue;
                     }
+                    let (t0, t1) = (format!("{y}-01-01"), format!("{y}-12-31"));
                     r.insert("ref_id".into(), json!(ref_id));
                     r.insert("variable".into(), json!(name));
-                    r.insert("year".into(), json!(year));
-                    for y in &years {
-                        r.insert(format!("y{y}"), series.get(&g).and_then(|m| m.get(y)).cloned().unwrap_or(Value::Null));
-                    }
+                    r.insert("year".into(), json!(y));
+                    r.insert("time_start".into(), json!(t0));
+                    r.insert("time_end".into(), json!(t1));
+                    r.insert("time".into(), json!({"interval": [t0, t1]}));
                     r.insert("geo_level".into(), json!(level));
                     r.insert("aggre_function".into(), rule.clone());
-                    Some(r.into_iter().collect())
-                })
-                .collect())
+                    out.push(r.into_iter().collect());
+                }
+            }
+            Ok(out)
         })
     });
     let doc = |k: &str, d: &str| (k.to_string(), ListFilter { column: String::new(), description: d.into(), prefix: false, expand: None });
     Collection {
         id: "map-reference".into(),
         title: "Map: reference by admin unit".into(),
-        description: "A reference dataset as the dashboard map draws it: one value per admin unit at a level and year, \
-                      totalled with the dataset's own rule (aggre_function), as /references/{ref_id}/aggregate"
+        description: "A reference dataset as the dashboard map draws it, through time: one feature per admin unit and year \
+                      (`time`, time_start, time_end) totalled with the dataset's own rule (aggre_function), as \
+                      /references/{ref_id}/aggregate"
             .into(),
         from_sql: String::new(),
         where_sql: String::new(),
         select_sql: String::new(),
         id_columns: vec!["ref_id".into(), "geo_id".into(), "year".into()],
         region_sql: String::new(),
-        fields: ["ref_id", "variable", "geo_id", "geo_name", "value", "source", "n_items", "year", "yYYYY (one per year)", "geo_level", "aggre_function"]
+        fields: ["ref_id", "variable", "geo_id", "geo_name", "year", "time_start", "time_end", "value", "source", "n_items", "geo_level", "aggre_function"]
             .iter()
             .map(|f| (f.to_string(), String::new()))
             .collect(),
@@ -846,12 +837,13 @@ fn map_reference(core: &Core) -> Collection {
             doc("ref_id", "reference dataset id (required)"),
             doc("reg_id", "region"),
             doc("geo_level", "admin level (default 1)"),
-            doc("year", "year of `value` (default: the period's last year, else the latest)"),
-            doc("datetime", "YYYY[/YYYY]: the years of the series (y<YYYY> properties, always by year)"),
+            doc("year", "one year only (default: every year with values)"),
+            doc("datetime", "YYYY[/YYYY]: the years wanted"),
         ],
         date_expr: None,
         year_range: None,
         rows: Some(rows),
+        time_sql: None,
     }
 }
 

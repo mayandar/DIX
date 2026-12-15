@@ -657,6 +657,7 @@ fn ogc_api(core: &Arc<Core>) -> Router {
             date_expr: Some(ed.clone()),
             year_range: None,
             rows: None,
+            time_sql: Some(format!("json_build_object('date', ({ed})::text)")),
         }
     };
     let collections = vec![
@@ -799,21 +800,12 @@ fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
                 let s = |k: &str| r.get(k).map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
                 (s("geo_id"), s(item))
             };
-            let mut series: std::collections::HashMap<(String, String), std::collections::BTreeMap<i64, Value>> = Default::default();
-            for y in &yearly {
+            let mut series: std::collections::HashMap<(String, String), std::collections::BTreeMap<i64, dix_common::Row>> = Default::default();
+            for y in yearly {
                 if let Some(yr) = y.get("bucket").and_then(|b| b.as_str().map(str::to_string).or_else(|| b.as_i64().map(|n| n.to_string()))).and_then(|b| b.get(..4)?.parse::<i64>().ok()) {
-                    series.entry(key(y)).or_default().insert(yr, y.get("value").cloned().unwrap_or(Value::Null));
+                    series.entry(key(&y)).or_default().insert(yr, y);
                 }
             }
-            // every feature gets the same year columns (GIS attribute tables): the period's years, else the
-            // data's; a year without records is 0 when values add up, null for max / avg
-            let year_of = |d: &Option<String>| d.as_deref().and_then(|d| d.get(..4)?.parse::<i64>().ok());
-            let seen: Vec<i64> = series.values().flat_map(|m| m.keys().copied()).collect();
-            let (y0, y1) = (
-                year_of(&aq.filters.date_from).or_else(|| seen.iter().min().copied()),
-                year_of(&aq.filters.date_to).or_else(|| seen.iter().max().copied()),
-            );
-            let empty = if aq.filters.agg.as_deref().unwrap_or("sum") == "sum" { json!(0) } else { Value::Null };
             // items added into one value (combine) come back without a name: theirs, joined
             let combined = match (target, aq.filters.combine) {
                 ("human", true) => Some(("dmg.humaneff", aq.filters.humaneff_ids.clone())),
@@ -837,19 +829,40 @@ fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
                     _ => name,
                 }
             };
-            for r in rows.iter_mut() {
-                r.insert("target".into(), json!(target));
-                r.insert("variable".into(), json!(variable(r)));
-                if let (Some(y0), Some(y1)) = (y0, y1) {
-                    let s = series.get(&key(r));
-                    for y in y0..=y1 {
-                        r.insert(format!("y{y}"), s.and_then(|m| m.get(&y)).cloned().unwrap_or_else(|| empty.clone()));
+            // one feature per unit, item and year with records (the time dimension of GIS tools: `time`, and
+            // time_start / time_end within the period); the whole period's totals come along as period_*
+            let clip = |d: String, bound: &Option<String>, later: bool| match bound {
+                Some(b) if (later && *b > d) || (!later && *b < d) => b.clone(),
+                _ => d,
+            };
+            let mut out = Vec::new();
+            for r in &rows {
+                let Some(years) = series.get(&key(r)) else { continue };
+                for (yr, y) in years {
+                    let mut f = r.clone();
+                    f.insert("target".into(), json!(target));
+                    f.insert("variable".into(), json!(variable(r)));
+                    f.insert("period_value".into(), r.get("value").cloned().unwrap_or(Value::Null));
+                    if let Some(n) = r.get("records_count") {
+                        f.insert("period_records_count".into(), n.clone());
                     }
+                    for k in ["value", "records_count", "total", "damaged", "destroyed", "damaged_destroyed", "economic"] {
+                        if f.contains_key(k) {
+                            f.insert(k.into(), y.get(k).cloned().unwrap_or(Value::Null));
+                        }
+                    }
+                    let (t0, t1) = (clip(format!("{yr}-01-01"), &aq.filters.date_from, true), clip(format!("{yr}-12-31"), &aq.filters.date_to, false));
+                    f.insert("year".into(), json!(yr));
+                    f.insert("time_start".into(), json!(t0));
+                    f.insert("time_end".into(), json!(t1));
+                    f.insert("time".into(), json!({"interval": [t0, t1]}));
+                    f.insert("period_from".into(), json!(aq.filters.date_from));
+                    f.insert("period_to".into(), json!(aq.filters.date_to));
+                    f.insert("geo_level".into(), json!(gl));
+                    out.push(f);
                 }
-                r.insert("period_from".into(), json!(aq.filters.date_from));
-                r.insert("period_to".into(), json!(aq.filters.date_to));
-                r.insert("geo_level".into(), json!(gl));
             }
+            let mut rows = out;
             if let Some(lang) = aq.lang.as_deref() {
                 let v = tr(&c, json!(rows), Some(lang)).await?;
                 rows = serde_json::from_value(v).unwrap_or_default();
@@ -884,15 +897,16 @@ fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
         id: format!("map-{target}"),
         title: format!("Map: {target} by admin unit"),
         description: format!(
-            "The dashboard map of {target}: one feature per admin unit (and item) with its totals, computed with the \
-             same rules and parameters as /analysis/{target}/by-geography (headline values, period, geography level)"
+            "The dashboard map of {target} through time: one feature per admin unit, item and year with records (`time`, \
+             time_start, time_end), totals computed with the same rules and parameters as /analysis/{target}/by-geography \
+             (headline values, period, geography level); period_value is the whole period's"
         ),
         from_sql: String::new(),
         where_sql: String::new(),
         select_sql: String::new(),
-        id_columns: vec!["geo_id".into(), item.into()],
+        id_columns: vec!["geo_id".into(), item.into(), "year".into()],
         region_sql: String::new(),
-        fields: ["geo_id", "geo_name", item, "target", "variable", "value", "records_count", "yYYYY (one per year)", "period_from", "period_to", "geo_level"]
+        fields: ["geo_id", "geo_name", item, "target", "variable", "year", "time_start", "time_end", "value", "records_count", "period_value", "period_records_count", "period_from", "period_to", "geo_level"]
             .iter()
             .map(|f| (f.to_string(), String::new()))
             .collect(),
@@ -901,6 +915,7 @@ fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
         date_expr: None,
         year_range: None,
         rows: Some(rows),
+        time_sql: None,
     }
 }
 

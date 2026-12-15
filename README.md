@@ -1099,14 +1099,18 @@ Done and tested against the DIX_4 COL dump (51,304 records):
   totals: Damages `map-assets`, `map-human`, `map-sectors`, `map-records`, `map-economic`, `map-dsi` take the
   parameters of `/analysis/{target}/by-geography` (headline rules, `geo_level`, item, hazard and place
   filters, `metric`, `currency`, `agg`, `combine`) with the period as `datetime=YYYY-MM-DD/YYYY-MM-DD`
-  (`..` open); with a `geo_level` only that level's units come back, as on the map. Each feature carries
-  `target`, `variable` (the item's name, with the metric or currency; combined items joined with " + "),
-  `period_from`, `period_to`, `geo_level` and the series **always by year**: one `y<YYYY>` property per year
-  of the period (else of the data), the same columns on every feature; a year without records is 0 when
-  values add up, null with `agg=max|avg` (DSI is rescaled over all units and years, so its years do not add
-  up to its value). Reference `map-reference` (`ref_id`, `geo_level`, `year`, `datetime=YYYY[/YYYY]`) is
-  `/references/{ref_id}/aggregate` (the dataset's own sum / average rule) with `variable` (the dataset's
-  name) and `y<YYYY>` for every year it has in the region (within `datetime`). No CQL
+  (`..` open); with a `geo_level` only that level's units come back, as on the map. **Always by year**:
+  one feature per unit, item and year with records, with the JSON-FG `time` member
+  (`{"interval": [start, end]}`) and `year`, `time_start`, `time_end` properties (the year clipped to the
+  period; QGIS's temporal controller reads them), `value` / `records_count` of that year and
+  `period_value` / `period_records_count` of the whole period (the map's value; the years add up to it
+  except for DSI, rescaled over all units and years, and max / avg), `target`, `variable` (the item's
+  name with the metric or currency; combined items joined with " + "), `period_from`, `period_to` and
+  `geo_level`. Reference `map-reference` (`ref_id`, `geo_level`, `year`, `datetime=YYYY[/YYYY]`): one
+  feature per unit and year with values, each year totalled as `/references/{ref_id}/aggregate` (the
+  dataset's own sum / average rule), with `variable` (the dataset's name) and the same time fields.
+  The raw collections carry `time` too: Damages the event date (`{"date": ...}`), Hazards the event's
+  interval (its years when it has no dates), Reference the value's years. No CQL
   `filter` on map collections (400); `bbox`, `limit`, `offset` and `/items/{id}` (same parameters) work.
   The dashboard's OGC link opens `map-<target>` with the map's current parameters.
 - Reports authoring (`/rpt/v1`): reports, sections (order, move), queries, results, scenarios, citations, automatic mode (`POST /reports/{id}/sync`, next yearly/monthly period cloned with recomputed dates). Result data is never stored: `GET /results/{id}/data` replays the query through the Damages analysis API (Reports calls peers over REST, forwarding the caller's token). A scenario starts from one query of its section, applies a function and, for each `$REF` lookup of the function, the reference dataset chosen to fulfil it: `GET /functions/{id}/scenario-options?qry_id=` offers only datasets with values for the query's places (named like the `$REF` first, then data at or below the places before a higher level's value). It shows only as a table - Date, Place, Value: one row per place and year of the query (Damages table by geography and year), titled by the function and the references; arguments other than `geoid` / `year` take the query's value there, another assets metric of it, or a fixed value. A reference with no value at a place or its ancestors falls back to the Reference rollup of its children.
