@@ -488,6 +488,7 @@ fn ogc_api(core: &Core) -> Router {
         filters: vec![],
         date_expr: Some("e.date_from".into()),
         year_range: None,
+        rows: None,
     };
     ogc::router(
         INFO.prefix,

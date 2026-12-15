@@ -23,6 +23,10 @@ pub const GEOJSON: &str = "application/geo+json";
 
 pub type Expander = Arc<dyn Fn(Db, Vec<String>) -> BoxFuture<'static, Vec<String>> + Send + Sync>;
 
+/// Rows a service computes itself from the request's query string (e.g. the dashboard map's totals per
+/// admin unit): each row has a `geo_id`, whose geometry (geo.layer_data) the feature takes.
+pub type RowsFn = Arc<dyn Fn(Db, String) -> BoxFuture<'static, ApiResult<Vec<Row>>> + Send + Sync>;
+
 /// A comma separated query parameter matched against one SQL column.
 #[derive(Clone)]
 pub struct ListFilter {
@@ -47,6 +51,9 @@ pub struct Collection {
     pub filters: Vec<(String, ListFilter)>,
     pub date_expr: Option<String>,            // datetime=YYYY-MM-DD[/YYYY-MM-DD] on this date
     pub year_range: Option<(String, String)>, // datetime=YYYY[/YYYY] overlapping (ini, end)
+    /// Computed rows instead of the SQL above: `id_columns` then name row fields, `filters` and `fields`
+    /// only document the parameters and properties (no CQL filter).
+    pub rows: Option<RowsFn>,
 }
 
 pub struct Ogc {
@@ -208,6 +215,56 @@ fn geojson(v: Value) -> Response {
     ([(header::CONTENT_TYPE, GEOJSON)], serde_json::to_string(&v).unwrap_or_default()).into_response()
 }
 
+fn feature_id(c: &Collection, r: &Row) -> String {
+    c.id_columns.iter().map(|k| match r.get(k) {
+        Some(Value::String(s)) => s.clone(),
+        None | Some(Value::Null) => String::new(),
+        Some(v) => v.to_string(),
+    }).collect::<Vec<_>>().join(":")
+}
+
+/// Geometries (simplified as in `select`) and bboxes of these units, only those touching `bbox` if given.
+async fn unit_geometries(db: &Db, ids: Vec<String>, bbox: Option<Vec<f64>>) -> ApiResult<HashMap<String, Row>> {
+    let mut params = vec![P::TextArr(ids)];
+    let mut cond = String::new();
+    if let Some(b) = bbox {
+        cond = " AND gg.geom && ST_MakeEnvelope(%s, %s, %s, %s, 4326)".into();
+        params.extend(b.into_iter().map(P::Float));
+    }
+    let rows = db.all(&format!(
+        "SELECT gg.guuid AS geo_id, ST_AsGeoJSON(ST_SimplifyPreserveTopology(gg.geom, 0.001), 6)::json AS geom_json,
+                ST_XMin(gg.geom) AS xmin, ST_YMin(gg.geom) AS ymin, ST_XMax(gg.geom) AS xmax, ST_YMax(gg.geom) AS ymax
+         FROM geo.layer_data gg WHERE gg.guuid = ANY(%s){cond}"), &params).await?;
+    Ok(rows.into_iter().map(|r| (r.get("geo_id").and_then(Value::as_str).unwrap_or_default().to_string(), r)).collect())
+}
+
+/// Computed rows with their unit's geometry; with a bbox only the units touching it.
+async fn computed(o: &Ogc, f: &RowsFn, query: String, bbox: Option<Vec<f64>>) -> ApiResult<Vec<(Row, Option<Row>)>> {
+    let rows = f(o.db.clone(), query).await?;
+    let geo = |r: &Row| r.get("geo_id").and_then(Value::as_str).unwrap_or_default().to_string();
+    let ids: Vec<String> = rows.iter().map(geo).collect::<std::collections::BTreeSet<_>>().into_iter().collect();
+    let filtered = bbox.is_some();
+    let g = unit_geometries(&o.db, ids, bbox).await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|r| match g.get(&geo(&r)) {
+            Some(x) => Some((r, Some(x.clone()))),
+            None if filtered => None,
+            None => Some((r, None)),
+        })
+        .collect())
+}
+
+fn computed_feature(c: &Collection, mut r: Row, g: Option<Row>) -> Value {
+    r.insert("feature_id".into(), Value::String(feature_id(c, &r)));
+    if let Some(mut g) = g {
+        for k in ["geom_json", "xmin", "ymin", "xmax", "ymax"] {
+            r.insert(k.into(), g.shift_remove(k).unwrap_or(Value::Null));
+        }
+    }
+    feature(r)
+}
+
 async fn items(State(o): State<Arc<Ogc>>, Path(id): Path<String>, headers: HeaderMap, uri: Uri, mut q: Q) -> ApiResult<Response> {
     let bbox = q.opt_str("bbox");
     let datetime = q.opt_str("datetime");
@@ -217,6 +274,15 @@ async fn items(State(o): State<Arc<Ogc>>, Path(id): Path<String>, headers: Heade
     let offset = q.int("offset", 0, Some(0), None);
     q.finish()?;
     let c = o.get(&id)?;
+    if let Some(f) = &c.rows {
+        if filter.as_deref().is_some_and(|f| !f.is_empty()) {
+            return Err(ApiError::bad_request(format!("Collection '{id}' takes no CQL filter: use its parameters (see /collections/{id})")));
+        }
+        let all = computed(&o, f, uri.query().unwrap_or("").to_string(), parse_bbox(bbox.as_deref())?).await?;
+        let total = all.len() as i64;
+        let feats: Vec<Value> = all.into_iter().skip(offset as usize).take(limit as usize).map(|(r, g)| computed_feature(c, r, g)).collect();
+        return Ok(geojson(collection_page(c, &headers, &uri, &q, total, offset, limit, feats)));
+    }
     let mut regions: Vec<String> =
         reg_id.unwrap_or_default().split(',').map(|r| r.trim().to_uppercase()).filter(|r| !r.is_empty()).collect();
     if regions.is_empty() {
@@ -279,7 +345,13 @@ async fn items(State(o): State<Arc<Ogc>>, Path(id): Path<String>, headers: Heade
     page_params.push(P::Int(limit));
     page_params.push(P::Int(offset));
     let rows = o.db.all(&format!("{} WHERE {where_} ORDER BY {} LIMIT %s OFFSET %s", select(c), c.order_by), &page_params).await?;
-    let here = public_url(&headers, &uri);
+    let feats = rows.into_iter().map(feature).collect::<Vec<_>>();
+    Ok(geojson(collection_page(c, &headers, &uri, &q, total, offset, limit, feats)))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn collection_page(c: &Collection, headers: &HeaderMap, uri: &Uri, q: &Q, total: i64, offset: i64, limit: i64, feats: Vec<Value>) -> Value {
+    let here = public_url(headers, uri);
     let page = |off: i64| {
         let mut pairs: Vec<(String, String)> = q.pairs().iter().filter(|(k, _)| k != "offset").cloned().collect();
         pairs.push(("offset".into(), off.to_string()));
@@ -289,7 +361,7 @@ async fn items(State(o): State<Arc<Ogc>>, Path(id): Path<String>, headers: Heade
     };
     let mut links = vec![
         json!({"rel": "self", "type": GEOJSON, "href": here}),
-        json!({"rel": "collection", "type": "application/json", "href": format!("{}/collections/{}", Ogc::base(&headers, &uri), c.id)}),
+        json!({"rel": "collection", "type": "application/json", "href": format!("{}/collections/{}", Ogc::base(headers, uri), c.id)}),
     ];
     if offset + limit < total {
         links.push(json!({"rel": "next", "type": GEOJSON, "href": page(offset + limit)}));
@@ -297,18 +369,25 @@ async fn items(State(o): State<Arc<Ogc>>, Path(id): Path<String>, headers: Heade
     if offset > 0 {
         links.push(json!({"rel": "prev", "type": GEOJSON, "href": page((offset - limit).max(0))}));
     }
-    let n = rows.len();
-    Ok(geojson(json!({
+    json!({
         "type": "FeatureCollection",
         "numberMatched": total,
-        "numberReturned": n,
-        "features": rows.into_iter().map(feature).collect::<Vec<_>>(),
+        "numberReturned": feats.len(),
+        "features": feats,
         "links": links,
-    })))
+    })
 }
 
-async fn item(State(o): State<Arc<Ogc>>, Path((id, fid)): Path<(String, String)>) -> ApiResult<Response> {
+async fn item(State(o): State<Arc<Ogc>>, Path((id, fid)): Path<(String, String)>, uri: Uri) -> ApiResult<Response> {
     let c = o.get(&id)?;
+    if let Some(f) = &c.rows {
+        // the same parameters as the items request (period, level, filters...) pick the feature's value
+        let all = computed(&o, f, uri.query().unwrap_or("").to_string(), None).await?;
+        return match all.into_iter().find(|(r, _)| feature_id(c, r) == fid) {
+            Some((r, g)) => Ok(geojson(computed_feature(c, r, g))),
+            None => Err(ApiError::not_found("Feature not found")),
+        };
+    }
     let n = c.id_columns.len();
     let parts: Vec<&str> = fid.splitn(n, ':').collect();
     if parts.len() != n {

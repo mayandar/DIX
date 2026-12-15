@@ -1287,70 +1287,22 @@ async function refreshMap() {
   map.render(filteredRows, geoJsonByGeoId, def.mapTitle(filteredRows), reference, dsmNote, multivariateOn());
 }
 
-// ---------------- OGC API Features URL (CQL2) ----------------
+// ---------------- OGC API Features URL ----------------
 
-function cqlQuote(v) {
-  return `'${String(v).replace(/'/g, "''")}'`;
-}
-
-function cqlInClause(field, ids) {
-  return `${field} IN (${ids.map(cqlQuote).join(", ")})`;
-}
-
-// guuids whose ancestor (a prefix) is not in the list too; the tree's own groups are left out
-function topGeoIds(ids) {
-  const set = new Set(ids.filter(id => /^\d+$/.test(id)));
-  return [...set].filter(id => { for (let k = 5; k < id.length; k += 5) if (set.has(id.slice(0, k))) return false; return true; }).sort();
-}
-
-// The OGC API Features (Part 3: Filtering / CQL2-text) URL that would
-// fetch the same features currently shown on the map: the standard
-// `datetime` param for the date range, and a CQL2 `filter` expression
-// for the category filters (this app's CQL2 field whitelist - see
-// ogc.py's per-collection *_CQL_FIELD_MAP). The 4 OGC collections
-// (sectors/assets/human/economic) match the 4 targets that have a
-// real per-item, geometry-bearing entity to expose as a "feature" -
-// "dsi" (Disaster Severity Index) has none, so it has no matching
-// collection - returns null, and updateOgcUrlBox() disables the box.
-// "records" (legacy - see TARGET_DEFS.records) never had one either.
+// The OGC API Features URL of what the map shows: the Damages map-<target> collection, one feature per
+// admin unit with the same totals as the map (same parameters as by-geography: period as the standard
+// `datetime`, geography level, item and hazard filters, metric, max/avg). Absolute, not API_BASE: it is
+// meant to be opened outside the app (a GIS tool, shared with someone else).
 function buildOgcMapUrl() {
-  const collection = state.target;
-  if (collection === "dsi" || collection === "records") return null;
-
-  const clauses = [];
-  if (collection === "human") {
-    if (state.humanEffectIds.length) clauses.push(cqlInClause("humaneff_id", state.humanEffectIds));
-  } else if (collection === "assets") {
-    if (state.sectorIds.length) clauses.push(cqlInClause("sector_id", state.sectorIds));
-    if (state.assetIds.length) clauses.push(cqlInClause("asset_id", state.assetIds));
-  } else if (collection === "sectors") {
-    if (state.sectorIds.length) clauses.push(cqlInClause("sector_id", state.sectorIds));
-  }
-  // "economic" has no sub-item dimension of its own - just hips/geo/date below.
-  if (state.hipsIds.length) clauses.push(cqlInClause("hips_id", state.hipsIds));
-  // Geography: the tree checks a unit with all its descendants (hundreds of ids for a few
-  // departments, too long for a URL); a guuid prefix match on the top-most checked units
-  // gives the same places.
-  const geoTop = topGeoIds(state.geoIds);
-  if (geoTop.length) clauses.push(geoTop.length === 1
-    ? `geo_id LIKE ${cqlQuote(geoTop[0] + "%")}`
-    : `(${geoTop.map(id => `geo_id LIKE ${cqlQuote(id + "%")}`).join(" OR ")})`);
-
+  const def = TARGET_DEFS[state.target];
   const params = new URLSearchParams();
-  // the region(s) analysed; without it the service answers for its default region
-  if (state.reg_id) params.set("reg_id", state.reg_id);
-  if (clauses.length) params.set("filter", clauses.join(" AND "));
-  if (state.dateFrom || state.dateTo) {
-    params.set("datetime", `${state.dateFrom || ".."}/${state.dateTo || ".."}`);
-  }
+  const { date_from, date_to, ...filters } = def.filters();
+  for (const [k, v] of Object.entries(filters)) if (v !== undefined && v !== null && v !== "") params.set(k, v);
+  if (date_from || date_to) params.set("datetime", `${date_from || ".."}/${date_to || ".."}`);
+  const level = geoLevelNumber(state.geoLevel);
+  if (level != null) params.set("geo_level", level);
   params.set("limit", "2000");
-
-  const qs = params.toString();
-  // Absolute, not API_BASE (which is "" for same-origin fetch() calls) -
-  // this URL is meant to be copied/opened outside the app (pasted into a
-  // GIS tool, shared with someone else), so it must be a complete URL
-  // with scheme and host, not a path relative to the current page.
-  return `${window.location.origin}/dmg/v1/ogc/collections/${collection}/items${qs ? "?" + qs : ""}`;
+  return `${window.location.origin}/dmg/v1/ogc/collections/map-${state.target}/items?${params}`;
 }
 
 function updateOgcUrlBox() {

@@ -726,17 +726,88 @@ fn ogc_api(core: &Core) -> Router {
         ],
         date_expr: None,
         year_range: Some(("i.year_ini".into(), "i.year_end".into())),
+        rows: None,
     };
     ogc::router(
         INFO.prefix,
         Arc::new(Ogc {
-            collections: vec![reference],
+            collections: vec![reference, map_reference(core)],
             title: "dix Reference - OGC API Features".into(),
             description: "Reference dataset values by administrative unit and year range.".into(),
             default_reg_id: core.settings.default_reg_id.clone(),
             db: core.db.clone(),
         }),
     )
+}
+
+/// The reference drawn on the dashboard map as OGC features: one value per admin unit at a level and year,
+/// totalled with the dataset's own rule (sum, average...) as /references/{ref_id}/aggregate does.
+fn map_reference(core: &Core) -> Collection {
+    let default_reg = core.settings.default_reg_id.clone();
+    let rows: ogc::RowsFn = Arc::new(move |db, query| {
+        let default_reg = default_reg.clone();
+        Box::pin(async move {
+            let mut qs = Q::parse(&query);
+            let ref_id = qs.str_req("ref_id", 1);
+            let level = qs.int("geo_level", 1, Some(0), Some(6));
+            let year = qs.opt_int("year");
+            let datetime = qs.opt_str("datetime");
+            let reg_id = qs.opt_str("reg_id").filter(|r| !r.is_empty()).unwrap_or(default_reg);
+            qs.finish()?;
+            // datetime=YYYY[-MM-DD] (a reference year): the year of its start
+            let year = match year.or_else(|| datetime.as_deref().and_then(|d| d.get(..4)).and_then(|y| y.parse().ok())) {
+                Some(y) => y,
+                None => return Err(ApiError::bad_request("year (or datetime=YYYY) is required")),
+            };
+            let agg = q::aggregate(&db, &ref_id, &reg_id, level, year).await?;
+            if let Some(e) = agg.get("error").and_then(Value::as_str) {
+                return Err(ApiError::not_found(format!("Reference '{ref_id}': {e}")));
+            }
+            let rule = agg.get("aggre_function").cloned().unwrap_or(Value::Null);
+            let units = agg.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
+            Ok(units
+                .into_iter()
+                .filter_map(|u| {
+                    let mut r = u.as_object()?.clone();
+                    if r.get("value").is_none_or(Value::is_null) {
+                        return None;
+                    }
+                    r.insert("ref_id".into(), json!(ref_id));
+                    r.insert("year".into(), json!(year));
+                    r.insert("geo_level".into(), json!(level));
+                    r.insert("aggre_function".into(), rule.clone());
+                    Some(r.into_iter().collect())
+                })
+                .collect())
+        })
+    });
+    let doc = |k: &str, d: &str| (k.to_string(), ListFilter { column: String::new(), description: d.into(), prefix: false, expand: None });
+    Collection {
+        id: "map-reference".into(),
+        title: "Map: reference by admin unit".into(),
+        description: "A reference dataset as the dashboard map draws it: one value per admin unit at a level and year, \
+                      totalled with the dataset's own rule (aggre_function), as /references/{ref_id}/aggregate"
+            .into(),
+        from_sql: String::new(),
+        where_sql: String::new(),
+        select_sql: String::new(),
+        id_columns: vec!["ref_id".into(), "geo_id".into(), "year".into()],
+        region_sql: String::new(),
+        fields: ["ref_id", "geo_id", "geo_name", "value", "source", "n_items", "year", "geo_level", "aggre_function"]
+            .iter()
+            .map(|f| (f.to_string(), String::new()))
+            .collect(),
+        order_by: String::new(),
+        filters: vec![
+            doc("ref_id", "reference dataset id (required)"),
+            doc("reg_id", "region"),
+            doc("geo_level", "admin level (default 1)"),
+            doc("year", "year (or datetime=YYYY)"),
+        ],
+        date_expr: None,
+        year_range: None,
+        rows: Some(rows),
+    }
 }
 
 // ----------------------------------------------------------------- MCP

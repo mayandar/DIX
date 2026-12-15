@@ -25,7 +25,7 @@ use dix_common::mcp::{Args, ToolResult, Tools, template_var};
 use dix_common::ogc::{self, Collection, Expander, ListFilter, Ogc};
 use dix_common::params;
 use dix_common::schema::Schemas;
-use dix_common::sql::event_date_expr;
+use dix_common::sql::{GUUID_SEGMENT, event_date_expr};
 use dix_common::web::{ApiError, ApiResult, Q, ok};
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -591,7 +591,7 @@ fn api(core: Arc<Core>) -> Router {
 
 /// Port of DIX_4 ogc.py: assets (damages), human, sectors (disruption days) and economic, one
 /// feature per record x item x place x hazard with the geometry of the place.
-fn ogc_api(core: &Core) -> Router {
+fn ogc_api(core: &Arc<Core>) -> Router {
     let cat = cat(core);
     let ed = event_date_expr();
     let place_hazard = format!(
@@ -656,6 +656,7 @@ fn ogc_api(core: &Core) -> Router {
             filters: all,
             date_expr: Some(ed.clone()),
             year_range: None,
+            rows: None,
         }
     };
     let collections = vec![
@@ -737,6 +738,8 @@ fn ogc_api(core: &Core) -> Router {
             vec![],
         ),
     ];
+    let mut collections = collections;
+    collections.extend(analysis::TARGETS.iter().map(|t| map_collection(core, t)));
     ogc::router(
         INFO.prefix,
         Arc::new(Ogc {
@@ -750,6 +753,98 @@ Reference (/ref/v1/ogc)."
             db: core.db.clone(),
         }),
     )
+}
+
+/// The dashboard map as OGC features: one per admin unit (and item) with the target's totals computed as
+/// the map does (by-geography: headline rules, period, geography level, filters, metric, max/avg), from
+/// the same query parameters, `datetime` taking the place of date_from / date_to.
+fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
+    let c = core.clone();
+    let rows: ogc::RowsFn = Arc::new(move |_db, query| {
+        let c = c.clone();
+        Box::pin(async move {
+            let mut qs = Q::parse(&query);
+            let gl = geo_level(&qs)?;
+            let datetime = qs.opt_str("datetime");
+            let mut aq = analysis_query(&c, &mut qs);
+            qs.finish()?;
+            if let Some(dt) = datetime.filter(|d| !d.is_empty()) {
+                let (a, b) = dt.split_once('/').unwrap_or((&dt, &dt));
+                for (v, slot) in [(a, &mut aq.filters.date_from), (b, &mut aq.filters.date_to)] {
+                    if v != ".." && !v.is_empty() {
+                        if chrono::NaiveDate::parse_from_str(v, "%Y-%m-%d").is_err() {
+                            return Err(ApiError::bad_request("datetime must be YYYY-MM-DD or an interval of them (.. for open)"));
+                        }
+                        *slot = Some(v.to_string());
+                    }
+                }
+            }
+            let k = cat(&c);
+            let a = An::new(&c.db, &k).await.map_err(an_err)?;
+            let mut rows = a.by_geography(target, &aq.reg_id, &aq.filters, gl, None, &aq.metric, &aq.currency).await.map_err(an_err)?;
+            // as the map: a record located only at a coarser unit (the country when departments are asked)
+            // comes back keyed by that unit, whose polygon would lie under the others
+            if let Some(lv) = gl {
+                let len = ((lv + 1) * GUUID_SEGMENT as i64) as usize;
+                rows.retain(|r| r.get("geo_id").and_then(Value::as_str).is_some_and(|g| g.len() == len));
+            }
+            for r in rows.iter_mut() {
+                r.insert("period_from".into(), json!(aq.filters.date_from));
+                r.insert("period_to".into(), json!(aq.filters.date_to));
+                r.insert("geo_level".into(), json!(gl));
+            }
+            if let Some(lang) = aq.lang.as_deref() {
+                let v = tr(&c, json!(rows), Some(lang)).await?;
+                rows = serde_json::from_value(v).unwrap_or_default();
+            }
+            Ok(rows)
+        })
+    });
+    let doc = |k: &str, d: &str| (k.to_string(), ListFilter { column: String::new(), description: d.into(), prefix: false, expand: None });
+    let mut params = vec![
+        doc("reg_id", "region"),
+        doc("datetime", "period: YYYY-MM-DD/YYYY-MM-DD (.. for open), on the cleaned event date"),
+        doc("geo_level", "admin level to total at (0 = country, 1, 2...); none = the places as recorded"),
+        doc("hips_ids", "HIP ids, descendants included"),
+        doc("geo_ids", "geo_ids, descendants included"),
+        doc("agg", "sum (default), max or avg of the per-record values"),
+        doc("lang", "language of the names"),
+    ];
+    match target {
+        "assets" => params.extend([
+            doc("sector_ids", "sector ids"),
+            doc("asset_ids", "asset ids"),
+            doc("metric", "total, damaged, destroyed, damaged_destroyed or economic"),
+            doc("combine", "true: the selected assets added into one value"),
+        ]),
+        "human" => params.extend([doc("humaneff_ids", "human effect ids"), doc("combine", "true: the selected effects added into one value")]),
+        "sectors" => params.push(doc("sector_ids", "sector ids")),
+        "economic" => params.push(doc("currency", "usd (default) or lcu")),
+        _ => {}
+    }
+    let item = analysis::id_field(target);
+    Collection {
+        id: format!("map-{target}"),
+        title: format!("Map: {target} by admin unit"),
+        description: format!(
+            "The dashboard map of {target}: one feature per admin unit (and item) with its totals, computed with the \
+             same rules and parameters as /analysis/{target}/by-geography (headline values, period, geography level)"
+        ),
+        from_sql: String::new(),
+        where_sql: String::new(),
+        select_sql: String::new(),
+        id_columns: vec!["geo_id".into(), item.into()],
+        region_sql: String::new(),
+        fields: ["geo_id", "geo_name", item, "value", "records_count", "period_from", "period_to", "geo_level"]
+            .iter()
+            .map(|f| (f.to_string(), String::new()))
+            .collect(),
+        order_by: String::new(),
+        filters: params,
+        date_expr: None,
+        year_range: None,
+        rows: Some(rows),
+    }
 }
 
 // ----------------------------------------------------------------- MCP
