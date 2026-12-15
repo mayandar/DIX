@@ -167,7 +167,8 @@ fn at_least_breakdowns(base: &str) -> String {
 
 /// Headline human values per record and standard effect (migration 012): totals at least their
 /// breakdowns (H2), b3/b4/b5 only for what exceeds what they overlap (H1). Same formulas as
-/// dmg.record_impacts.
+/// dmg.record_impacts. `v` is MATERIALIZED: the planner expects 1 standard effect (regex) instead of ~10
+/// and otherwise recomputes the per-record aggregate once per effect (COL human total: 15.5 s -> 3 s).
 fn headline_human_sql(src: &str) -> String {
     let pn = |k: &str| n(k).replace("v.j", "p.j");
     format!(
@@ -175,7 +176,7 @@ fn headline_human_sql(src: &str) -> String {
 WITH p AS (
     SELECT s.rec_uuid, s.event_date, jsonb_object_agg(s.humaneff_id, s.value) AS j
     FROM ({src}) s GROUP BY s.rec_uuid, s.event_date
-), v AS (
+), v AS MATERIALIZED (
     SELECT p.*, CASE WHEN {b4} + {b5} > 0
                      THEN GREATEST({b4} + {b5}
                                    - {vic}, 0)
@@ -446,7 +447,7 @@ impl An<'_> {
         Ok((
             format!(
                 "fr AS MATERIALIZED (
-                 SELECT r.rec_uuid, r.duration, r.eff_econusd, r.eff_econlcu, {ed} AS event_date
+                 SELECT r.rec_uuid, r.serial, r.duration, r.eff_econusd, r.eff_econlcu, {ed} AS event_date
                  FROM dmg.records r WHERE {})",
                 wh.join(" AND ")
             ),
@@ -1210,8 +1211,11 @@ impl An<'_> {
             .all(
                 &format!(
                     "WITH {cte}, facts AS ({facts_sql}),
-                 per AS (SELECT k.rec_uuid, {value}::float8 AS value FROM facts k GROUP BY k.rec_uuid)
-            SELECT r.rec_uuid, r.serial, fr.event_date, r.sources, per.value,
+                 per AS (SELECT k.rec_uuid, {value}::float8 AS value FROM facts k GROUP BY k.rec_uuid),
+                 -- the page first, then its details: joining every record before the LIMIT took 10 s for COL
+                 pg AS (SELECT per.rec_uuid, per.value, fr.event_date, fr.serial FROM per JOIN fr ON fr.rec_uuid = per.rec_uuid
+                        ORDER BY fr.event_date DESC NULLS LAST, fr.serial LIMIT %s OFFSET %s)
+            SELECT r.rec_uuid, r.serial, pg.event_date, r.sources, pg.value,
                    (SELECT string_agg(g.name, '; ' ORDER BY g.name) FROM dmg.groupsrecord gr
                       JOIN dmg.groups g ON g.id = gr.grp_id WHERE gr.record_id = r.rec_uuid) AS hazards,
                    (SELECT array_agg(g.id ORDER BY g.name) FROM dmg.groupsrecord gr
@@ -1221,11 +1225,9 @@ impl An<'_> {
                    i.deaths::float8 AS deaths, i.missing::float8 AS missing, i.injured::float8 AS injured,
                    (i.directaffected + i.indirectaffected)::float8 AS affected, i.displaced::float8 AS displaced,
                    (SELECT count(*) FROM per) AS total_count
-            FROM per JOIN fr ON fr.rec_uuid = per.rec_uuid
-            JOIN dmg.records r ON r.rec_uuid = per.rec_uuid
-            LEFT JOIN dmg.record_impacts i ON i.record_id = per.rec_uuid
-            ORDER BY fr.event_date DESC NULLS LAST, r.serial
-            LIMIT %s OFFSET %s"
+            FROM pg JOIN dmg.records r ON r.rec_uuid = pg.rec_uuid
+            LEFT JOIN dmg.record_impacts i ON i.record_id = pg.rec_uuid
+            ORDER BY pg.event_date DESC NULLS LAST, pg.serial"
                 ),
                 &p,
             )
