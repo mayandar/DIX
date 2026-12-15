@@ -10,6 +10,7 @@ mod csvimp;
 mod queries;
 
 use std::path::PathBuf;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use axum::Router;
@@ -754,14 +755,51 @@ fn map_reference(core: &Core) -> Collection {
             let datetime = qs.opt_str("datetime");
             let reg_id = qs.opt_str("reg_id").filter(|r| !r.is_empty()).unwrap_or(default_reg);
             qs.finish()?;
-            // datetime=YYYY[-MM-DD] (a reference year): the year of its start
-            let year = match year.or_else(|| datetime.as_deref().and_then(|d| d.get(..4)).and_then(|y| y.parse().ok())) {
-                Some(y) => y,
-                None => return Err(ApiError::bad_request("year (or datetime=YYYY) is required")),
+            // datetime=YYYY[/YYYY]: its years bound the series; `value` is `year`, else the interval's last year
+            let yr = |s: &str| s.get(..4).and_then(|y| y.parse::<i64>().ok());
+            let (from, to) = match datetime.as_deref().filter(|d| !d.is_empty()) {
+                Some(d) => {
+                    let (a, b) = d.split_once('/').unwrap_or((d, d));
+                    (yr(a), yr(b))
+                }
+                None => (None, None),
             };
-            let agg = q::aggregate(&db, &ref_id, &reg_id, level, year).await?;
-            if let Some(e) = agg.get("error").and_then(Value::as_str) {
-                return Err(ApiError::not_found(format!("Reference '{ref_id}': {e}")));
+            let Some(name) = db.scalar("SELECT name FROM ref.reference WHERE ref_id = %s", &[dix_common::P::from(ref_id.as_str())]).await?.as_str().map(str::to_string)
+            else {
+                return Err(ApiError::not_found(format!("Reference '{ref_id}': not found")));
+            };
+            let years: Vec<i64> = db
+                .all(
+                    "SELECT DISTINCT i.year_ini AS y FROM ref.ref_items i JOIN geo.layer_data gg ON gg.guuid = i.geogra_id
+                     JOIN geo.layers l ON l.lay_id = gg.lay_id
+                     WHERE i.ref_id = %s AND l.reg_id = %s AND i.value IS NOT NULL ORDER BY 1",
+                    &[dix_common::P::from(ref_id.as_str()), dix_common::P::from(reg_id.as_str())],
+                )
+                .await?
+                .iter()
+                .filter_map(|r| r.get("y").and_then(Value::as_i64))
+                .filter(|y| from.is_none_or(|f| *y >= f) && to.is_none_or(|t| *y <= t))
+                .collect();
+            let Some(year) = year.or(to).or_else(|| years.last().copied()) else {
+                return Err(ApiError::not_found(format!("Reference '{ref_id}' has no values for {reg_id} in that period")));
+            };
+            // the series, always by year: each year totalled as the map's value is (one aggregate per year)
+            let mut wanted = years.clone();
+            if !wanted.contains(&year) {
+                wanted.push(year);
+            }
+            let aggs = futures::future::join_all(wanted.iter().map(|y| q::aggregate(&db, &ref_id, &reg_id, level, *y))).await;
+            let mut series: HashMap<String, std::collections::BTreeMap<i64, Value>> = HashMap::new();
+            let mut agg = Map::new();
+            for (y, a) in wanted.iter().zip(aggs) {
+                let a = a?;
+                for u in a.get("units").and_then(Value::as_array).into_iter().flatten() {
+                    let g = u.get("geo_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    series.entry(g).or_default().insert(*y, u.get("value").cloned().unwrap_or(Value::Null));
+                }
+                if *y == year {
+                    agg = a;
+                }
             }
             let rule = agg.get("aggre_function").cloned().unwrap_or(Value::Null);
             let units = agg.get("units").and_then(Value::as_array).cloned().unwrap_or_default();
@@ -769,11 +807,17 @@ fn map_reference(core: &Core) -> Collection {
                 .into_iter()
                 .filter_map(|u| {
                     let mut r = u.as_object()?.clone();
-                    if r.get("value").is_none_or(Value::is_null) {
+                    let g = r.get("geo_id").and_then(Value::as_str).unwrap_or_default().to_string();
+                    // a unit without a value in `year` stays when the series has some
+                    if r.get("value").is_none_or(Value::is_null) && series.get(&g).is_none_or(|m| m.values().all(Value::is_null)) {
                         return None;
                     }
                     r.insert("ref_id".into(), json!(ref_id));
+                    r.insert("variable".into(), json!(name));
                     r.insert("year".into(), json!(year));
+                    for y in &years {
+                        r.insert(format!("y{y}"), series.get(&g).and_then(|m| m.get(y)).cloned().unwrap_or(Value::Null));
+                    }
                     r.insert("geo_level".into(), json!(level));
                     r.insert("aggre_function".into(), rule.clone());
                     Some(r.into_iter().collect())
@@ -793,7 +837,7 @@ fn map_reference(core: &Core) -> Collection {
         select_sql: String::new(),
         id_columns: vec!["ref_id".into(), "geo_id".into(), "year".into()],
         region_sql: String::new(),
-        fields: ["ref_id", "geo_id", "geo_name", "value", "source", "n_items", "year", "geo_level", "aggre_function"]
+        fields: ["ref_id", "variable", "geo_id", "geo_name", "value", "source", "n_items", "year", "yYYYY (one per year)", "geo_level", "aggre_function"]
             .iter()
             .map(|f| (f.to_string(), String::new()))
             .collect(),
@@ -802,7 +846,8 @@ fn map_reference(core: &Core) -> Collection {
             doc("ref_id", "reference dataset id (required)"),
             doc("reg_id", "region"),
             doc("geo_level", "admin level (default 1)"),
-            doc("year", "year (or datetime=YYYY)"),
+            doc("year", "year of `value` (default: the period's last year, else the latest)"),
+            doc("datetime", "YYYY[/YYYY]: the years of the series (y<YYYY> properties, always by year)"),
         ],
         date_expr: None,
         year_range: None,

@@ -781,14 +781,71 @@ fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
             }
             let k = cat(&c);
             let a = An::new(&c.db, &k).await.map_err(an_err)?;
-            let mut rows = a.by_geography(target, &aq.reg_id, &aq.filters, gl, None, &aq.metric, &aq.currency).await.map_err(an_err)?;
+            // the totals and, always, the same totals by year (one query each, run together)
+            let yd = analysis::Dims { geo_level: gl, temporal_bucket: "year".into(), metric: aq.metric.clone(), currency: aq.currency.clone(), ..Default::default() };
+            let (rows, yearly) = futures::join!(
+                a.by_geography(target, &aq.reg_id, &aq.filters, gl, None, &aq.metric, &aq.currency),
+                a.aggregate(target, &aq.reg_id, &aq.filters, &["geography", "time"], &yd)
+            );
+            let (mut rows, yearly) = (rows.map_err(an_err)?, yearly.map_err(an_err)?);
             // as the map: a record located only at a coarser unit (the country when departments are asked)
             // comes back keyed by that unit, whose polygon would lie under the others
             if let Some(lv) = gl {
                 let len = ((lv + 1) * GUUID_SEGMENT as i64) as usize;
                 rows.retain(|r| r.get("geo_id").and_then(Value::as_str).is_some_and(|g| g.len() == len));
             }
+            let item = analysis::id_field(target);
+            let key = |r: &dix_common::Row| {
+                let s = |k: &str| r.get(k).map(|v| v.as_str().map(str::to_string).unwrap_or_else(|| v.to_string())).unwrap_or_default();
+                (s("geo_id"), s(item))
+            };
+            let mut series: std::collections::HashMap<(String, String), std::collections::BTreeMap<i64, Value>> = Default::default();
+            for y in &yearly {
+                if let Some(yr) = y.get("bucket").and_then(|b| b.as_str().map(str::to_string).or_else(|| b.as_i64().map(|n| n.to_string()))).and_then(|b| b.get(..4)?.parse::<i64>().ok()) {
+                    series.entry(key(y)).or_default().insert(yr, y.get("value").cloned().unwrap_or(Value::Null));
+                }
+            }
+            // every feature gets the same year columns (GIS attribute tables): the period's years, else the
+            // data's; a year without records is 0 when values add up, null for max / avg
+            let year_of = |d: &Option<String>| d.as_deref().and_then(|d| d.get(..4)?.parse::<i64>().ok());
+            let seen: Vec<i64> = series.values().flat_map(|m| m.keys().copied()).collect();
+            let (y0, y1) = (
+                year_of(&aq.filters.date_from).or_else(|| seen.iter().min().copied()),
+                year_of(&aq.filters.date_to).or_else(|| seen.iter().max().copied()),
+            );
+            let empty = if aq.filters.agg.as_deref().unwrap_or("sum") == "sum" { json!(0) } else { Value::Null };
+            // items added into one value (combine) come back without a name: theirs, joined
+            let combined = match (target, aq.filters.combine) {
+                ("human", true) => Some(("dmg.humaneff", aq.filters.humaneff_ids.clone())),
+                ("assets", true) => Some(("dmg.assets", aq.filters.asset_ids.clone())),
+                _ => None,
+            };
+            let combined_name = match combined {
+                Some((table, Some(ids))) => c
+                    .db
+                    .scalar(&format!("SELECT string_agg(COALESCE(t.name, t.id), ' + ' ORDER BY x.n) FROM unnest(%s::text[]) WITH ORDINALITY x(id, n) JOIN {table} t ON t.id = x.id"), &[dix_common::db::P::TextArr(ids)])
+                    .await?
+                    .as_str()
+                    .map(str::to_string),
+                _ => None,
+            };
+            let variable = |r: &dix_common::Row| {
+                let name = r.get("asset").and_then(Value::as_str).map(str::to_string).or_else(|| combined_name.clone()).unwrap_or_else(|| target.to_string());
+                match target {
+                    "assets" => format!("{name} ({})", aq.metric),
+                    "economic" => format!("{name} ({})", aq.currency.to_uppercase()),
+                    _ => name,
+                }
+            };
             for r in rows.iter_mut() {
+                r.insert("target".into(), json!(target));
+                r.insert("variable".into(), json!(variable(r)));
+                if let (Some(y0), Some(y1)) = (y0, y1) {
+                    let s = series.get(&key(r));
+                    for y in y0..=y1 {
+                        r.insert(format!("y{y}"), s.and_then(|m| m.get(&y)).cloned().unwrap_or_else(|| empty.clone()));
+                    }
+                }
                 r.insert("period_from".into(), json!(aq.filters.date_from));
                 r.insert("period_to".into(), json!(aq.filters.date_to));
                 r.insert("geo_level".into(), json!(gl));
@@ -835,7 +892,7 @@ fn map_collection(core: &Arc<Core>, target: &'static str) -> Collection {
         select_sql: String::new(),
         id_columns: vec!["geo_id".into(), item.into()],
         region_sql: String::new(),
-        fields: ["geo_id", "geo_name", item, "value", "records_count", "period_from", "period_to", "geo_level"]
+        fields: ["geo_id", "geo_name", item, "target", "variable", "value", "records_count", "yYYYY (one per year)", "period_from", "period_to", "geo_level"]
             .iter()
             .map(|f| (f.to_string(), String::new()))
             .collect(),
