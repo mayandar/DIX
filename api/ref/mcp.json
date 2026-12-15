@@ -16,11 +16,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "reftype": {
       "anyOf": [
@@ -68,11 +75,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\". Several regions give one result per region, keyed by region id."
      },
      "geo_ids": {
       "anyOf": [
@@ -151,11 +165,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "lang": {
       "anyOf": [
@@ -231,11 +252,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "year": {
       "anyOf": [
@@ -316,11 +344,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "within_geo_id": {
       "anyOf": [
@@ -426,11 +461,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "limit": {
       "default": 20,
@@ -543,11 +585,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\". Several regions give one result per region, keyed by region id."
      },
      "lulc_year": {
       "anyOf": [

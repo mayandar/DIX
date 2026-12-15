@@ -15,6 +15,17 @@ pub fn ancestor_ids(guuid: &str) -> Vec<String> {
     (1..len / GUUID_SEGMENT).map(|i| chars[..i * GUUID_SEGMENT].iter().collect()).collect()
 }
 
+/// One region id or a comma separated list ('ETH, ken,ETH') -> ['ETH', 'KEN'], in order, no repeats.
+pub fn regions_of(reg_id: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for r in reg_id.split(',').map(|r| r.trim().to_uppercase()).filter(|r| !r.is_empty()) {
+        if !out.contains(&r) {
+            out.push(r);
+        }
+    }
+    out
+}
+
 /// 0 = country, 1 = first admin level, ... (from the guuid length).
 pub fn admin_level(guuid: &str) -> i64 {
     (guuid.chars().count() / GUUID_SEGMENT) as i64 - 1
@@ -48,5 +59,11 @@ mod tests {
         assert_eq!(ancestor_ids("000460000100011"), vec!["00046", "0004600001"]);
         assert!(ancestor_ids("0004").is_empty());
         assert_eq!(admin_level("0004600001"), 1);
+    }
+
+    #[test]
+    fn region_lists() {
+        assert_eq!(regions_of(" col, ECU ,COL,,"), vec!["COL", "ECU"]);
+        assert!(regions_of("").is_empty());
     }
 }

@@ -1005,6 +1005,11 @@ Every service serves MCP (Streamable HTTP) at `http://localhost:<port>/mcp`.
 | Dasymetric | `list_dasymetric_layers`, `distribute_values`, `distribute_values_auto`, `dasymetric_cell`, `dasymetric_presets` |
 | Hazards | `list_hazard_events`, `get_hazard_event` |
 
+Every tool with a `reg_id` takes one region or several: `"COL"`, `"COL,ECU"` or `["COL", "ECU"]` (Hazards'
+`country` too; Reports' `run_analysis` in `params.reg_id`). Lists, searches, records, impacts, analyses and
+reference values come back combined; `references_with_data`, `dasymetric_estimate`, `distribute_values_auto`
+and `run_analysis`, computed per region, give one result per region keyed by region id.
+
 How the tools answer (`dix_common/mcp_tools.py`, the `@tool()` decorator of every `mcp_server.py`):
 
 - One text block of compact JSON per call: no indentation, fields without a value left out, whole

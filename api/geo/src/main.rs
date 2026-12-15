@@ -279,9 +279,9 @@ impl Tools for GeoTools {
             let e = |e: dix_common::db::DbError| e.0;
             Ok(match name {
                 "list_regions" => json!(q::list_regions(db, true).await.map_err(e)?),
-                "get_region_levels" => json!(q::region_levels(db, &a.str("reg_id")).await.map_err(e)?),
+                "get_region_levels" => json!(q::region_levels(db, &a.regions("reg_id").unwrap_or_default()).await.map_err(e)?),
                 "search_geography" => {
-                    let reg = a.opt_str("reg_id").filter(|r| !r.is_empty()).unwrap_or_else(|| c.settings.default_reg_id.clone());
+                    let reg = a.regions("reg_id").unwrap_or_else(|| c.settings.default_reg_id.clone());
                     let rows = q::search(db, &a.str("query"), Some(&reg), a.opt_i64("level"), a.i64("limit").min(100)).await.map_err(e)?;
                     without(rows, &extra(&["match_rank"]))
                 }
@@ -289,7 +289,7 @@ impl Tools for GeoTools {
                 "get_children" => without(q::children(db, &a.str("geo_id")).await.map_err(e)?, &extra(&["reg_id", "parent_id", "fullname"])),
                 "get_ancestors" => without(q::ancestors(db, &a.str("geo_id")).await.map_err(e)?, LIST_EXTRA),
                 "locate_point" => {
-                    without(q::locate_point(db, a.f64("lon"), a.f64("lat"), a.opt_str("reg_id").as_deref()).await.map_err(e)?, LIST_EXTRA)
+                    without(q::locate_point(db, a.f64("lon"), a.f64("lat"), a.regions("reg_id").as_deref()).await.map_err(e)?, LIST_EXTRA)
                 }
                 "units_intersecting" => {
                     without(q::intersecting(db, &a.value("geometry"), &a.str("lay_id"), 5000).await.map_err(e)?, LIST_EXTRA)

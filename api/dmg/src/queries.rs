@@ -206,16 +206,7 @@ pub async fn search_hips(db: &Db, cat: &str, q: &str, limit: i64) -> DbResult<Ve
     .await
 }
 
-/// One region id, a comma separated list ('ETH,KEN') -> ['ETH', 'KEN'], in order, no repeats.
-pub fn regions_of(reg_id: &str) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for r in reg_id.split(',').map(str::trim).filter(|r| !r.is_empty()) {
-        if !out.iter().any(|x| x == r) {
-            out.push(r.to_string());
-        }
-    }
-    out
-}
+pub use dix_common::sql::regions_of;
 
 /// HIPs as a tree; with reg_id (one or several regions), each node carries the number of published
 /// records using it (own + descendants).
@@ -510,8 +501,8 @@ pub struct RecordFilters {
 }
 
 async fn record_where(db: &Db, cat: &str, reg_id: &str, f: &RecordFilters, status: Option<&str>) -> DbResult<(String, Vec<P>)> {
-    let mut wh = vec!["r.reg_id = %s".to_string()];
-    let mut p = params![reg_id];
+    let mut wh = vec!["r.reg_id = ANY(%s)".to_string()];
+    let mut p = params![regions_of(reg_id)];
     if let Some(st) = status.filter(|s| !s.is_empty()) {
         wh.push("r.status = %s::dmg.rec_status".into());
         p.push(P::from(st));

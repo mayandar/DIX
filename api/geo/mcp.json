@@ -26,8 +26,19 @@
    "inputSchema": {
     "properties": {
      "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ],
       "title": "Reg Id",
-      "type": "string"
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      }
     },
     "required": [
@@ -58,11 +69,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "level": {
       "anyOf": [
@@ -183,11 +201,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      }
     },
     "required": [

@@ -10,7 +10,7 @@ use std::collections::{BTreeSet, HashSet};
 use dix_common::db::{Db, DbError, DbResult, P, Row, execute_on, named, one_on};
 use dix_common::i18n::{self, Names};
 use dix_common::params;
-use dix_common::sql::ancestor_ids;
+use dix_common::sql::{ancestor_ids, regions_of};
 use serde_json::{Map, Value, json};
 use unicode_normalization::UnicodeNormalization;
 
@@ -73,8 +73,10 @@ fn lower(v: Option<&Value>) -> String {
 }
 
 pub async fn list_references(db: &Db, reg_id: &str, reftype: Option<&str>) -> DbResult<Vec<Row>> {
-    let mut sql = format!("SELECT {REF_COLUMNS} FROM ref.reference r WHERE {REGION_FILTER}");
-    let mut p = params![reg_id];
+    // one region or several ('COL,ECU'): references of any of them, or of every region
+    let filter = REGION_FILTER.replace("rr.region_id = %s", "rr.region_id = ANY(%s)");
+    let mut sql = format!("SELECT {REF_COLUMNS} FROM ref.reference r WHERE {filter}");
+    let mut p = params![regions_of(reg_id)];
     if let Some(t) = reftype.filter(|t| !t.is_empty()) {
         sql += " AND r.reftype = %s";
         p.push(P::from(t));
@@ -261,8 +263,8 @@ pub async fn get_reference(db: &Db, ref_id: &str, reg_id: Option<&str>) -> DbRes
     );
     let mut p = params![ref_id];
     if let Some(r) = reg_id.filter(|r| !r.is_empty()) {
-        sql += " AND l.reg_id = %s";
-        p.push(P::from(r));
+        sql += " AND l.reg_id = ANY(%s)";
+        p.push(P::TextArr(regions_of(r)));
     }
     row.insert("coverage".into(), db.one(&sql, &p).await?.map(Value::Object).unwrap_or(Value::Null));
     let periods = series_coverage(db, ref_id, None).await?;
@@ -275,8 +277,8 @@ pub async fn get_reference(db: &Db, ref_id: &str, reg_id: Option<&str>) -> DbRes
 }
 
 pub async fn items(db: &Db, ref_id: &str, reg_id: &str, year: Option<i64>, geo_id: Option<&str>, level: Option<i64>, limit: i64) -> DbResult<Vec<Row>> {
-    let mut wh = vec!["i.ref_id = %s", "l.reg_id = %s"];
-    let mut p = params![ref_id, reg_id];
+    let mut wh = vec!["i.ref_id = %s", "l.reg_id = ANY(%s)"];
+    let mut p = params![ref_id, regions_of(reg_id)];
     if let Some(y) = year {
         wh.push("%s BETWEEN i.year_ini AND COALESCE(i.year_end, i.year_ini)");
         p.push(P::Int(y));
@@ -619,11 +621,11 @@ pub async fn top_values(db: &Db, ref_id: &str, reg_id: &str, limit: i64, ascendi
             "SELECT i.geogra_id AS geo_id, COALESCE(ld.label, ld.fullname, ld.name) AS geo_name,
                    length(i.geogra_id) / 5 - 1 AS level, i.year_ini, i.year_end, i.value
             {ITEMS_FROM}
-            WHERE i.ref_id = %s AND l.reg_id = %s AND i.value IS NOT NULL
+            WHERE i.ref_id = %s AND l.reg_id = ANY(%s) AND i.value IS NOT NULL
             ORDER BY i.value {} , i.year_ini DESC LIMIT %s",
             if ascending { "ASC" } else { "DESC" }
         ),
-        &params![ref_id, reg_id, limit],
+        &params![ref_id, regions_of(reg_id), limit],
     )
     .await
 }

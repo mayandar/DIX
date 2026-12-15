@@ -8,7 +8,7 @@ use std::collections::HashMap;
 
 use dix_common::db::{Db, DbError, DbResult, P, Row, all_on, execute_on, one_on};
 use dix_common::params;
-use dix_common::sql::ancestor_ids;
+use dix_common::sql::{ancestor_ids, regions_of};
 use serde_json::{Map, Value, json};
 
 /// Level of an admin layer from DIX's lay_id convention: <REG>_country = 0, <REG>_levN = N.
@@ -50,13 +50,13 @@ pub async fn get_region(db: &Db, reg_id: &str) -> DbResult<Option<Row>> {
 pub async fn region_levels(db: &Db, reg_id: &str) -> DbResult<Vec<Row>> {
     db.all(
         &format!(
-            "SELECT {LEVEL_EXPR} AS level, l.lay_id, l.label, l.name, l.description,
+            "SELECT l.reg_id, {LEVEL_EXPR} AS level, l.lay_id, l.label, l.name, l.description,
                    (SELECT count(*) FROM geo.layer_data ld WHERE ld.lay_id = l.lay_id) AS units
             FROM geo.layers l
-            WHERE l.reg_id = %s AND l.laytype_id = 'admin'
-            ORDER BY 1 NULLS LAST, l.lay_id"
+            WHERE l.reg_id = ANY(%s) AND l.laytype_id = 'admin'
+            ORDER BY l.reg_id, 2 NULLS LAST, l.lay_id"
         ),
-        &params![reg_id],
+        &params![regions_of(reg_id)],
     )
     .await
 }
@@ -112,8 +112,8 @@ pub async fn search(db: &Db, q: &str, reg_id: Option<&str>, level: Option<i64>, 
     let mut p = params![exact.clone(), exact.clone(), exact.clone(), exact.clone(), like.clone(), like.clone()];
     p.extend(params![exact.clone(), exact.clone(), like.clone(), like.clone(), like.clone()]);
     if let Some(r) = reg_id.filter(|r| !r.is_empty()) {
-        wh.push("l.reg_id = %s".into());
-        p.push(P::from(r));
+        wh.push("l.reg_id = ANY(%s)".into());
+        p.push(P::TextArr(regions_of(r)));
     }
     if let Some(lv) = level {
         wh.push(format!("({LEVEL_EXPR}) = %s"));
@@ -145,8 +145,8 @@ pub async fn locate_point(db: &Db, lon: f64, lat: f64, reg_id: Option<&str>) -> 
     );
     let mut p = params![lon, lat];
     if let Some(r) = reg_id.filter(|r| !r.is_empty()) {
-        sql += " AND l.reg_id = %s";
-        p.push(P::from(r));
+        sql += " AND l.reg_id = ANY(%s)";
+        p.push(P::TextArr(regions_of(r)));
     }
     db.all(&(sql + " ORDER BY length(ld.guuid)"), &p).await
 }

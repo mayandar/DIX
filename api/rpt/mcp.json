@@ -16,11 +16,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      }
     },
     "type": "object",
@@ -195,7 +202,8 @@
      "params": {
       "additionalProperties": true,
       "title": "Params",
-      "type": "object"
+      "type": "object",
+      "description": "params.reg_id may name several regions ([\"COL\", \"ECU\"] or \"COL,ECU\"): one result per region, keyed by region id."
      }
     },
     "required": [

@@ -931,7 +931,7 @@ impl Tools for DmgTools {
             let cat = cat(c);
             let e = |e: dix_common::db::DbError| e.0;
             let lang = a.opt_str("lang");
-            let reg_id = reg(c, a.opt_str("reg_id"));
+            let reg_id = reg(c, a.regions("reg_id"));
             let v = match name {
                 "search_hips" => json!(q::search_hips(db, &cat, &a.str("query"), a.i64("limit").min(100)).await.map_err(e)?),
                 "hips_network" => q::hips_network(db, &cat).await.map_err(e)?,

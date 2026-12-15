@@ -16,11 +16,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      }
     },
     "type": "object",
@@ -81,8 +88,19 @@
    "inputSchema": {
     "properties": {
      "reg_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       }
+      ],
       "title": "Reg Id",
-      "type": "string"
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\". Several regions give one result per region, keyed by region id."
      },
      "preset": {
       "title": "Preset",

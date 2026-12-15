@@ -30,6 +30,7 @@ use axum::routing::{get, post, put};
 use dix_common::app::{AppParts, Core, Peers as AppPeers, ServiceInfo, mcp_server, run};
 use dix_common::auth::Caller;
 use dix_common::mcp::{Args, ToolResult, Tools, template_var};
+use dix_common::sql::regions_of;
 use dix_common::schema::Schemas;
 use dix_common::web::{ApiError, ApiResult, Q, body, ok};
 use futures::future::BoxFuture;
@@ -871,7 +872,7 @@ impl Tools for RptTools {
             let p = Peers::new(c, None);
             let e = |e: dix_common::db::DbError| e.0;
             Ok(match name {
-                "list_reports" => json!(q::list_reports(db, &a.opt_str("reg_id").filter(|r| !r.is_empty()).unwrap_or_else(|| c.settings.default_reg_id.clone())).await.map_err(e)?),
+                "list_reports" => json!(q::list_reports(db, &a.regions("reg_id").unwrap_or_else(|| c.settings.default_reg_id.clone())).await.map_err(e)?),
                 "get_report" => q::get_report(db, &a.str("rep_id")).await.map_err(e)?.unwrap_or(Value::Null),
                 "list_functions" => json!(q::list_functions(db).await.map_err(e)?),
                 "evaluate_function" => formulas::evaluate_function(db, &p, &a.str("fnc_id"), &obj(&a.value("args")), a.get("geo_id"), a.get("year"))
@@ -886,10 +887,30 @@ impl Tools for RptTools {
                     formulas::FnError::Db(d) => d.0,
                 })?,
                 "list_analysis_methods" => analytics::list_methods(),
-                "run_analysis" => analytics::run(db, &c.settings.default_reg_id, &a.str("method"), &obj(&a.value("params")), None).await.map_err(|x| match x {
-                    analytics::AnalyticsError::Bad(m) => m,
-                    analytics::AnalyticsError::Db(d) => d.0,
-                })?,
+                "run_analysis" => {
+                    let params = obj(&a.value("params"));
+                    let msg = |x| match x {
+                        analytics::AnalyticsError::Bad(m) => m,
+                        analytics::AnalyticsError::Db(d) => d.0,
+                    };
+                    // params.reg_id may name several regions ("COL,ECU" or ["COL", "ECU"]): one run each, keyed by region
+                    let regs = Args(params.clone()).regions("reg_id").map(|r| regions_of(&r)).unwrap_or_default();
+                    if regs.len() > 1 {
+                        let mut out = Map::new();
+                        for r in regs {
+                            let mut one = params.clone();
+                            one.insert("reg_id".into(), json!(r));
+                            out.insert(r, analytics::run(db, &c.settings.default_reg_id, &a.str("method"), &one, None).await.map_err(msg)?);
+                        }
+                        Value::Object(out)
+                    } else {
+                        let mut one = params.clone();
+                        if let Some(r) = regs.first() {
+                            one.insert("reg_id".into(), json!(r));
+                        }
+                        analytics::run(db, &c.settings.default_reg_id, &a.str("method"), &one, None).await.map_err(msg)?
+                    }
+                }
                 "run_scenario" => scenarios::run(c, &p, &a.str("sce_id")).await.map_err(|x| scenarios::scenario_message(&x))?,
                 "result_data" => {
                     let id = a.str("res_id");

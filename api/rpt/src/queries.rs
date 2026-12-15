@@ -8,6 +8,7 @@ use std::collections::HashMap;
 
 use dix_common::db::{Db, DbError, DbResult, P, Row, all_on, execute_on, one_on};
 use dix_common::params;
+use dix_common::sql::regions_of;
 use indexmap::IndexMap;
 use serde_json::{Map, Value, json};
 
@@ -35,10 +36,11 @@ pub async fn list_reports(db: &Db, reg_id: &str) -> DbResult<Vec<Row>> {
             "SELECT r.rep_id, r.title, r.author, r.owner, r.summary, r.status, r.report_type, r.updated,
                    COALESCE((SELECT array_agg(x.region_id) FROM rpt.rp_report_regions x WHERE x.rep_id = r.rep_id), '{{}}') AS regions,
                    (SELECT count(*) FROM rpt.rpsections s WHERE s.rep_id = r.rep_id) AS sections
-            FROM rpt.reports r WHERE {REPORT_REGION_FILTER}
-            ORDER BY r.updated DESC NULLS LAST, r.title"
+            FROM rpt.reports r WHERE {}
+            ORDER BY r.updated DESC NULLS LAST, r.title",
+            REPORT_REGION_FILTER.replace("x.region_id = %s", "x.region_id = ANY(%s)")
         ),
-        &params![reg_id],
+        &params![regions_of(reg_id)],
     )
     .await
 }

@@ -22,6 +22,7 @@ use dix_common::app::{AppParts, Core, Peers, ServiceInfo, mcp_server, run};
 use dix_common::auth::Caller;
 use dix_common::jsonx::{py_dumps, without};
 use dix_common::mcp::{Args, ToolResult, Tools, template_var};
+use dix_common::sql::regions_of;
 use dix_common::ogc::{self, Collection, ListFilter, Ogc};
 use dix_common::web::{ApiError, ApiResult, Q, body, ok};
 use futures::future::BoxFuture;
@@ -867,7 +868,8 @@ impl Tools for RefTools {
             let c = &self.0;
             let db = &c.db;
             let e = |e: dix_common::db::DbError| e.0;
-            let reg_id = reg(c, a.opt_str("reg_id"));
+            let reg_id = reg(c, a.regions("reg_id"));
+            let regs = regions_of(&reg_id);
             let lang = a.opt_str("lang");
             Ok(match name {
                 "list_references" => {
@@ -877,8 +879,13 @@ impl Tools for RefTools {
                 }
                 "references_with_data" => {
                     let ids = a.str_list("geo_ids").filter(|g| !g.is_empty());
-                    let v = q::region_references(db, &reg_id, ids, a.opt_i64("year_from"), a.opt_i64("year_to")).await.map_err(e)?;
-                    q::translate_refs(db, v, lang.as_deref()).await.map_err(e)?
+                    let mut by_reg = Map::new();
+                    for r in &regs {
+                        // coverage is per region: several regions give one list each, keyed by region
+                        let v = q::region_references(db, r, ids.clone(), a.opt_i64("year_from"), a.opt_i64("year_to")).await.map_err(e)?;
+                        by_reg.insert(r.clone(), q::translate_refs(db, v, lang.as_deref()).await.map_err(e)?);
+                    }
+                    if regs.len() == 1 { by_reg.into_iter().next().map(|(_, v)| v).unwrap_or(Value::Null) } else { Value::Object(by_reg) }
                 }
                 "describe_reference" => {
                     let r = q::get_reference(db, &a.str("ref_id"), Some(&reg_id)).await.map_err(e)?;
@@ -892,7 +899,20 @@ impl Tools for RefTools {
                         .map_err(e)?
                 ),
                 "aggregate_reference" => {
-                    let mut out = q::aggregate(db, &a.str("ref_id"), &reg_id, a.i64("level"), a.i64("year")).await.map_err(e)?;
+                    // several regions: their units together, each region aggregated with its own levels
+                    let mut out = Map::new();
+                    let mut all_units: Vec<Value> = vec![];
+                    for r in &regs {
+                        let mut one = q::aggregate(db, &a.str("ref_id"), r, a.i64("level"), a.i64("year")).await.map_err(e)?;
+                        if let Some(Value::Array(u)) = one.remove("units") {
+                            all_units.extend(u);
+                        }
+                        if out.is_empty() {
+                            out = one;
+                        }
+                    }
+                    out.insert("reg_id".into(), json!(reg_id));
+                    out.insert("units".into(), Value::Array(all_units));
                     let within = a.opt_str("within_geo_id").filter(|w| !w.is_empty());
                     let units: Vec<Value> = out
                         .get("units")
@@ -915,15 +935,20 @@ impl Tools for RefTools {
                     json!(q::top_values(db, &a.str("ref_id"), &reg_id, a.i64("limit").min(500), a.bool("lowest")).await.map_err(e)?)
                 }
                 "dasymetric_estimate" => {
-                    let req = json!({
-                        "ref_id": a.str("ref_id"), "year": a.i64("year"), "reg_id": reg_id, "lay_id": a.value("lay_id"),
-                        "geo_ids": a.value("geo_ids"), "geojson": a.value("geojson"), "weights": a.value("weights"),
-                        "level": a.value("level"), "lulc_year": a.value("lulc_year"), "max_pixels": null, "max_targets": 50,
-                    });
-                    match run_worker(c, req).await? {
-                        Estimate::Done(v) => v,
-                        Estimate::Failed(_, m) => json!({"error": m}),
+                    let mut by_reg = Map::new();
+                    for r in &regs {
+                        let req = json!({
+                            "ref_id": a.str("ref_id"), "year": a.i64("year"), "reg_id": r, "lay_id": a.value("lay_id"),
+                            "geo_ids": a.value("geo_ids"), "geojson": a.value("geojson"), "weights": a.value("weights"),
+                            "level": a.value("level"), "lulc_year": a.value("lulc_year"), "max_pixels": null, "max_targets": 50,
+                        });
+                        let v = match run_worker(c, req).await? {
+                            Estimate::Done(v) => v,
+                            Estimate::Failed(_, m) => json!({"error": m}),
+                        };
+                        by_reg.insert(r.clone(), v);
                     }
+                    if regs.len() == 1 { by_reg.into_iter().next().map(|(_, v)| v).unwrap_or(Value::Null) } else { Value::Object(by_reg) }
                 }
                 other => return Err(format!("Unknown tool: {other}")),
             })

@@ -119,11 +119,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "year_from": {
       "anyOf": [
@@ -262,11 +269,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "year_from": {
       "anyOf": [
@@ -355,11 +369,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      }
     },
     "type": "object",
@@ -431,11 +452,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
-      "title": "Reg Id"
+      "title": "Reg Id",
+      "description": "One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "hips_ids": {
       "anyOf": [

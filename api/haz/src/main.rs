@@ -548,8 +548,8 @@ impl Tools for HazTools {
             match name {
                 "list_hazard_events" => {
                     let f = q::Filters {
-                        reg_id: a.opt_str("reg_id"),
-                        country: a.opt_str("country"),
+                        reg_id: a.regions("reg_id"),
+                        country: a.regions("country"),
                         hip_id: a.opt_str("hip_id"),
                         date_from: iso_date(a.opt_str("date_from"), "date_from").map_err(|e| e.detail.as_str().unwrap_or_default().to_string())?,
                         date_to: iso_date(a.opt_str("date_to"), "date_to").map_err(|e| e.detail.as_str().unwrap_or_default().to_string())?,

@@ -19,12 +19,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
       "title": "Reg Id",
-      "description": "DIX region(s), comma-separated (e.g. COL)"
+      "description": "DIX region(s), comma-separated (e.g. COL) One region (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "country": {
       "anyOf": [
@@ -32,12 +38,18 @@
         "type": "string"
        },
        {
+        "type": "array",
+        "items": {
+         "type": "string"
+        }
+       },
+       {
         "type": "null"
        }
       ],
       "default": null,
       "title": "Country",
-      "description": "affected country ISO3 code(s), comma-separated"
+      "description": "affected country ISO3 code(s), comma-separated One country (ISO3) (\"COL\") or several: a list ([\"COL\", \"ECU\"]) or \"COL,ECU\"."
      },
      "hip_id": {
       "anyOf": [

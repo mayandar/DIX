@@ -58,6 +58,15 @@ impl Args {
     pub fn value(&self, k: &str) -> Value {
         self.get(k).cloned().unwrap_or(Value::Null)
     }
+    /// Regions as one comma separated string: "COL", "COL,ECU" or ["COL", "ECU"]; None when empty.
+    pub fn regions(&self, k: &str) -> Option<String> {
+        let v = match self.get(k)? {
+            Value::Array(a) => a.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(","),
+            other => other.as_str()?.to_string(),
+        };
+        let regs = crate::sql::regions_of(&v);
+        (!regs.is_empty()).then(|| regs.join(","))
+    }
     pub fn str_list(&self, k: &str) -> Option<Vec<String>> {
         self.get(k).and_then(|v| v.as_array()).map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
     }
@@ -544,6 +553,17 @@ pub fn validate(tool: &str, schema: &Value, mut raw: Map<String, Value>) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regions_from_string_or_list() {
+        let a = Args(json!({"one": "col", "csv": "COL, ecu", "list": ["ECU", "col", "ECU"], "empty": [], "none": null}).as_object().unwrap().clone());
+        assert_eq!(a.regions("one").as_deref(), Some("COL"));
+        assert_eq!(a.regions("csv").as_deref(), Some("COL,ECU"));
+        assert_eq!(a.regions("list").as_deref(), Some("ECU,COL"));
+        assert_eq!(a.regions("empty"), None);
+        assert_eq!(a.regions("none"), None);
+        assert_eq!(a.regions("missing"), None);
+    }
 
     #[test]
     fn validates_like_pydantic() {

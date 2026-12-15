@@ -20,6 +20,7 @@ use axum::routing::{get, post};
 use dix_common::app::{AppParts, Core, Peers, ServiceInfo, mcp_server, run};
 use dix_common::auth::Caller;
 use dix_common::mcp::{Args, ToolResult, Tools};
+use dix_common::sql::regions_of;
 use dix_common::web::{ApiError, ApiResult, Q, body, ok};
 use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
@@ -247,6 +248,16 @@ fn top_cells(mut out: Map<String, Value>, top: i64) -> Value {
     Value::Object(out)
 }
 
+/// The values ({geo_id: value} or [{geo_id, value}]) whose geo_id lies under `prefix` (a country guuid).
+fn values_within(values: &Value, prefix: &str) -> Value {
+    let inside = |g: Option<&str>| g.is_some_and(|g| g.starts_with(prefix));
+    match values {
+        Value::Object(m) => Value::Object(m.iter().filter(|(k, _)| inside(Some(k.as_str()))).map(|(k, v)| (k.clone(), v.clone())).collect()),
+        Value::Array(a) => Value::Array(a.iter().filter(|r| inside(r.get("geo_id").and_then(Value::as_str))).cloned().collect()),
+        v => v.clone(),
+    }
+}
+
 fn tool_err(e: DsmError) -> ToolResult {
     match e {
         DsmError::Db(e) => Err(e.0),
@@ -261,7 +272,7 @@ impl Tools for DsmTools {
             let db = &c.db;
             match name {
                 "list_dasymetric_layers" => {
-                    let rows = q::list_layers(db, a.opt_str("reg_id").as_deref()).await.map_err(|e| e.0)?;
+                    let rows = q::list_layers(db, a.regions("reg_id").as_deref()).await.map_err(|e| e.0)?;
                     let keys = ["layer_id", "name", "reg_id", "h3_res", "preset", "weights", "cells", "source", "lulc_year"];
                     Ok(Value::Array(
                         rows.into_iter()
@@ -277,9 +288,29 @@ impl Tools for DsmTools {
                     }
                 }
                 "distribute_values_auto" => {
+                    let regs = a.regions("reg_id").map(|r| regions_of(&r)).unwrap_or_default();
+                    if regs.len() > 1 {
+                        // several regions: each spreads its own places' values, results keyed by region
+                        let mut out = Map::new();
+                        for r in regs {
+                            let country = db
+                                .one("SELECT guuid FROM geo.layer_data WHERE lay_id = %s LIMIT 1", &dix_common::params![format!("{r}_country")])
+                                .await
+                                .map_err(|e| e.0)?
+                                .and_then(|row| row.get("guuid").and_then(Value::as_str).map(str::to_string))
+                                .unwrap_or_else(|| r.clone());
+                            let vals = values_within(&a.value("values"), &country);
+                            let res = spread::distribute_auto(db, &r, &a.str("preset"), &vals, &a.str("mode"), a.opt_i64("max_res"), None, false, false, Some(max_cells(c))).await;
+                            out.insert(r, match res {
+                                Ok(o) => top_cells(o, a.i64("top")),
+                                Err(e) => tool_err(e)?,
+                            });
+                        }
+                        return Ok(Value::Object(out));
+                    }
                     let r = spread::distribute_auto(
                         db,
-                        &a.str("reg_id"),
+                        &regs.first().cloned().unwrap_or_default(),
                         &a.str("preset"),
                         &a.value("values"),
                         &a.str("mode"),

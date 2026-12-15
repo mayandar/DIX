@@ -8,6 +8,7 @@
 
 use dix_common::db::{Db, DbResult, P, Row};
 use dix_common::params;
+use dix_common::sql::regions_of;
 use indexmap::IndexMap;
 use serde_json::Value;
 
@@ -22,8 +23,8 @@ pub async fn list_layers(db: &Db, reg_id: Option<&str>) -> DbResult<Vec<Row>> {
     let mut sql = format!("SELECT {LAYER_COLS} FROM {LAYER_FROM}");
     let mut p = vec![];
     if let Some(r) = reg_id.filter(|r| !r.is_empty()) {
-        sql += " WHERE g.reg_id = %s";
-        p.push(P::from(r));
+        sql += " WHERE g.reg_id = ANY(%s)";
+        p.push(P::TextArr(regions_of(r)));
     }
     db.all(&(sql + " ORDER BY g.reg_id, g.h3_res, l.preset NULLS LAST, l.layer_id"), &p).await
 }
