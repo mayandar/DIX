@@ -229,9 +229,11 @@ fn facts(target: &str, f: &Filters, currency: &str) -> (String, Vec<P>) {
                 format!(
                     "SELECT fr.rec_uuid, fr.event_date, d.asset_id AS fact_id, a.id AS item_id, a.name AS item,
                       a.measure AS item_measure, s.id AS sector_id, s.name AS sector,
-                      d.total, d.damaged, d.destroyed, d.economic,
+                      -- stored as real: summed as real they kept ~7 digits (COL economic loss 297k USD off)
+                      d.total::float8 AS total, d.damaged::float8 AS damaged, d.destroyed::float8 AS destroyed,
+                      d.economic::float8 AS economic,
                       CASE WHEN d.damaged IS NULL AND d.destroyed IS NULL THEN NULL
-                           ELSE COALESCE(d.damaged, 0) + COALESCE(d.destroyed, 0) END AS damaged_destroyed
+                           ELSE COALESCE(d.damaged, 0)::float8 + COALESCE(d.destroyed, 0) END AS damaged_destroyed
                FROM fr JOIN dmg.damages d ON d.record_id = fr.rec_uuid
                JOIN dmg.assets a ON a.id = d.asset_id
                JOIN dmg.sectors s ON s.id = a.sector_id
@@ -314,7 +316,7 @@ fn facts(target: &str, f: &Filters, currency: &str) -> (String, Vec<P>) {
             (
                 format!(
                     "SELECT fr.rec_uuid, fr.event_date, fr.rec_uuid AS fact_id,
-                      'economic' AS item_id, 'Total Economic Damage' AS item, fr.{col} AS value
+                      'economic' AS item_id, 'Total Economic Damage' AS item, fr.{col}::float8 AS value
                FROM fr WHERE fr.{col} > 0"
                 ),
                 p,
@@ -330,7 +332,7 @@ fn facts(target: &str, f: &Filters, currency: &str) -> (String, Vec<P>) {
                      COALESCE(x.crop_failure_area, 0) AS crop_failure_area,
                      COALESCE(x.collapsed_houses, 0) AS collapsed_houses,
                      COALESCE(x.damaged_houses, 0) AS damaged_houses,
-                     COALESCE(fr.eff_econusd, 0) AS direct_economic_loss
+                     COALESCE(fr.eff_econusd, 0)::float8 AS direct_economic_loss
               FROM fr LEFT JOIN dmg.record_dsi x ON x.record_id = fr.rec_uuid"
                 .into(),
             p,
@@ -523,12 +525,16 @@ impl An<'_> {
         p.extend(fp);
         let mut keys: Vec<(&str, String)> = vec![];
         let mut joins: Vec<String> = vec![];
+        // a hazard or geography level maps several links of one record to the same key: only then can rows
+        // repeat (groupsrecord / georecord are unique per record), so only then the costly DISTINCT
+        let mut coarse = false;
         if by.contains(&"hazard") {
             let cat_ids: Vec<String> = self.hips_filter(f).unwrap_or_else(|| self.hips.rows.keys().cloned().collect());
             joins.push("LEFT JOIN dmg.groupsrecord h ON h.record_id = f.rec_uuid AND h.grp_id = ANY(%s)".into());
             p.push(P::TextArr(cat_ids.clone()));
             match d.hazard_level.filter(|l| *l != 0) {
                 Some(lv) => {
+                    coarse = true;
                     let mapping: Map<String, Value> = cat_ids.iter().map(|h| (h.clone(), json!(self.hips.ancestor_at(h, lv)))).collect();
                     // one JSON object, not a joined mapping (the planner rescanned it once per row)
                     joins.push("LEFT JOIN LATERAL (SELECT %s::jsonb ->> h.grp_id AS anc) m ON true".into());
@@ -547,7 +553,10 @@ impl An<'_> {
             joins.push(j);
             let key = match d.geo_level {
                 None => "g.geogra_id".to_string(),
-                Some(lv) => format!("left(g.geogra_id, {})", (lv + 1) * GUUID_SEGMENT as i64),
+                Some(lv) => {
+                    coarse = true;
+                    format!("left(g.geogra_id, {})", (lv + 1) * GUUID_SEGMENT as i64)
+                }
             };
             keys.push(("geo_key", key));
         }
@@ -571,8 +580,10 @@ impl An<'_> {
             None => selects.extend(aggregates(target, &d.metric)),
         }
         let key_list = keys.iter().map(|(k, e)| format!("{e} AS {k}")).collect::<Vec<_>>().join(", ");
-        let mut source = if !joins.is_empty() {
+        let mut source = if coarse {
             format!("(SELECT DISTINCT {key_list}, f.*\n                      FROM facts f {}) k", joins.join(" "))
+        } else if !joins.is_empty() {
+            format!("(SELECT {key_list}, f.*\n                      FROM facts f {}) k", joins.join(" "))
         } else if !keys.is_empty() {
             format!("(SELECT {key_list}, f.* FROM facts f) k")
         } else {

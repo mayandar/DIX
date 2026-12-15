@@ -563,7 +563,7 @@ pub async fn list_records(db: &Db, cat: &str, reg_id: &str, f: &RecordFilters, s
 /// unit (Geography level `level`; 'not specified' for records without geography).
 pub async fn summary(db: &Db, cat: &str, reg_id: &str, group_by: &str, f: &RecordFilters, level: i64) -> DbResult<Value> {
     let (w, mut p) = record_where(db, cat, reg_id, f, Some("published")).await?;
-    let sums = impact_columns().iter().map(|c| format!("COALESCE(sum(i.{c}), 0)::float8 AS {c}")).collect::<Vec<_>>().join(", ");
+    let sums = impact_columns().iter().map(|c| format!("COALESCE(sum(i.{c}::float8), 0) AS {c}")).collect::<Vec<_>>().join(", ");
     let idx = hips_index(db, cat).await?;
     let (key_sql, join) = match group_by {
         "year" => (format!("extract(year FROM {})::int", event_date_expr()), String::new()),

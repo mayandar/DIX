@@ -127,7 +127,7 @@ fn filters(reg_id: &Value, year_from: &Value, year_to: &Value, hip_ids: Option<V
 async fn yearly(db: &Db, a: &Map<String, Value>) -> R<Vec<Row>> {
     let hips = hip_with_descendants(db, &opt(a, "hip_id")).await?;
     let (w, p) = filters(&opt(a, "reg_id"), &opt(a, "year_from"), &opt(a, "year_to"), hips, &opt(a, "geo_id"));
-    let cols = METRICS.iter().filter(|m| **m != "records").map(|m| format!("COALESCE(sum(i.{m}), 0)::float8 AS {m}")).collect::<Vec<_>>().join(", ");
+    let cols = METRICS.iter().filter(|m| **m != "records").map(|m| format!("COALESCE(sum(i.{m}::float8), 0) AS {m}")).collect::<Vec<_>>().join(", ");
     Ok(db
         .all(
             &format!(
@@ -253,7 +253,7 @@ async fn normalized_by_unit(db: &Db, a: &Map<String, Value>) -> R<Value> {
             &format!(
                 "WITH rk AS (SELECT DISTINCT left(g.geogra_id, %s) AS unit, r.rec_uuid
                         FROM dmg.records r JOIN dmg.georecord g ON g.record_id = r.rec_uuid WHERE {w})
-            SELECT rk.unit, count(*) AS records, COALESCE(sum(i.{metric}), 0)::float8 AS value
+            SELECT rk.unit, count(*) AS records, COALESCE(sum(i.{metric}::float8), 0) AS value
             FROM rk LEFT JOIN dmg.record_impacts i ON i.record_id = rk.rec_uuid GROUP BY 1"
             ),
             &pp,
