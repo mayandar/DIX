@@ -1121,6 +1121,11 @@ function captureCurrentQuery() {
     sector_ids: state.sectorIds.slice(),
     asset_ids: state.assetIds.slice(),
     human_effect_ids: state.humanEffectIds.slice(),
+    // several effects added together ("Sum values") or each its own variable
+    human_sum: state.humanSum,
+    // each asset's own metrics and whether an asset's Damaged and Destroyed are added together
+    asset_metrics: (syncAssetMetrics(), Object.fromEntries(state.assetIds.map(id => [id, state.assetMetrics[id].slice()]))),
+    asset_sum: state.assetSum,
     hips_ids: state.hipsIds.slice(),
     geo_ids: state.geoIds.slice(),
     date_from: state.dateFrom || null,
@@ -1163,8 +1168,20 @@ function captureViewOptions() {
 }
 
 // A query's filters, without how they were shown: what decides whether the dashboard shows the query.
+// A query stored before the multi-variable choices reads as it was drawn then: several effects added
+// together, an asset's Damaged + Destroyed added together, every asset with the query's metric.
 function queryFilters(q) {
   const { view, ...filters } = q || {};
+  const ids = filters.human_effect_ids || [], assets = filters.asset_ids || [];
+  if (!("human_sum" in filters)) filters.human_sum = ids.length > 1;
+  if (!("asset_sum" in filters)) filters.asset_sum = filters.metric === "damaged_destroyed";
+  if (!filters.asset_metrics) filters.asset_metrics = Object.fromEntries(assets.map(id => [id, metricParts(filters.metric || "total")]));
+  // only what changes the figures: one effect or asset has nothing to add together
+  if (ids.length < 2) delete filters.human_sum;
+  if (!Object.values(filters.asset_metrics).some(p => p.length === 2)) delete filters.asset_sum;
+  if (!assets.length) delete filters.asset_metrics;
+  if (resolveQueryTarget(filters) !== "human") delete filters.human_sum;
+  if (resolveQueryTarget(filters) !== "assets") { delete filters.asset_sum; delete filters.asset_metrics; delete filters.metric; }
   return filters;
 }
 
@@ -1268,6 +1285,9 @@ async function applyQueryToDashboard(qryId) {
     sector_ids: q.sector_ids || [], asset_ids: q.asset_ids || [], human_effect_ids: q.human_effect_ids || [],
     hips_ids: q.hips_ids || [], geo_ids: q.geo_ids || [], date_from: q.date_from || null, date_to: q.date_to || null,
     metric: q.metric, currency: q.currency,
+    ...("human_sum" in q ? { human_sum: q.human_sum } : {}),
+    ...(q.asset_metrics ? { asset_metrics: q.asset_metrics } : {}),
+    ...("asset_sum" in q ? { asset_sum: q.asset_sum } : {}),
     hazard_level: q.hazard_level != null ? q.hazard_level : null, geo_level: q.geo_level || null,
     temporal_bucket: q.temporal_bucket || null,
   }, { refresh: false });
@@ -1389,6 +1409,15 @@ function captureMapStyle() {
 }
 
 function captureChartStyle(kind) {
+  // By Hazard with several variables: their pies (the first's style; the variables named)
+  if (kind === "hazard" && charts.hazPies && charts.hazPies.length) {
+    const pie = charts.hazPies[0];
+    return {
+      kind, chart_type: "pie", title: document.querySelector("#hazMulti .haz-multi-title")?.textContent || null,
+      colors: (pie.data.datasets[0].backgroundColor || []).slice(), legend_display: true, legend_position: "bottom",
+      pies: charts.hazPies.map(c => c.options.plugins.title.text),
+    };
+  }
   const chart = charts.charts[RESULT_CHART_CANVAS[kind]];
   if (!chart) {
     return { kind, chart_type: null, title: null, colors: [], legend_display: null, legend_position: null };
@@ -1424,6 +1453,9 @@ function rememberAnalyticsSizes() {
     const c = document.getElementById(id);
     if (c && c.clientWidth > 0 && c.clientHeight > 0) sizes[id] = [c.clientWidth, c.clientHeight];
   });
+  // several pies: the box that holds them, at the hazard graph's place
+  const pies = document.getElementById("hazMulti");
+  if (pies && !pies.hidden && pies.clientWidth > 0 && pies.clientHeight > 0) sizes.chartByHazard = [pies.clientWidth, pies.clientHeight];
   analyticsSizes = { ...analyticsSizes, ...sizes };
 }
 
@@ -1499,7 +1531,31 @@ async function captureMapImage() {
   }
 }
 
+// By Hazard's pies with their shared legend as one image (html2canvas, as the map's legend).
+async function capturePiesImage() {
+  const box = document.getElementById("hazMulti");
+  await loadScriptOnce(HTML2CANVAS_URL);
+  const size = analyticsSizes.chartByHazard;
+  const pies = charts.hazPies || [];
+  const old = box.style.cssText;
+  try {
+    // drawn at the analytics window's size when Reports has narrowed the card
+    if (size) {
+      box.style.cssText = `width:${size[0]}px;height:${size[1]}px`;
+      pies.forEach(c => c.resize());
+    }
+    pies.forEach(c => { c.stop(); c.update("none"); });
+    const bg = getComputedStyle(box.closest(".chart-card") || document.body).backgroundColor || "#ffffff";
+    const canvas = await window.html2canvas(box, { scale: window.devicePixelRatio || 1, backgroundColor: bg, logging: false });
+    return canvas.toDataURL("image/png");
+  } finally {
+    box.style.cssText = old;
+    pies.forEach(c => c.resize());
+  }
+}
+
 async function captureChartImage(kind) {
+  if (kind === "hazard" && charts.hazPies && charts.hazPies.length) return capturePiesImage();
   const id = RESULT_CHART_CANVAS[kind];
   const chart = charts.charts[id];
   if (!chart) throw new Error("This graph is not drawn in the dashboard.");

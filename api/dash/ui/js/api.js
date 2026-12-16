@@ -468,6 +468,8 @@ const Api = {
   updateSection: (sctId, body) => apiPut(`/rpt/v1/sections/${enc(sctId)}`, body),
   deleteSection: (sctId) => apiDelete(`/rpt/v1/sections/${enc(sctId)}`),
   updateQuery: (qryId, body) => apiPut(`/rpt/v1/queries/${enc(qryId)}`, body),
+  // one view of a stored query computed by Reports (several variables drawn on their own: results.rs)
+  queryData: (qryId, kind) => apiGet(`/rpt/v1/queries/${enc(qryId)}/data`, { kind }),
   deleteQuery: (qryId) => apiDelete(`/rpt/v1/queries/${enc(qryId)}`),
   updateResult: (resId, body) => apiPut(`/rpt/v1/results/${enc(resId)}`, body),
   deleteResult: (resId) => apiDelete(`/rpt/v1/results/${enc(resId)}`),

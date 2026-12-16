@@ -80,6 +80,10 @@ pub fn flatten(kind: &str, data: &Value) -> (Vec<String>, Vec<Value>) {
         return (cols, rows.collect());
     }
     if kind == "figure" {
+        // several variables: one total each ([{asset, value}])
+        if let Some(a) = data.as_array() {
+            return (vec!["Item".to_string(), "Value".to_string()], a.iter().map(|r| json!([r.get("asset").cloned().unwrap_or(Value::Null), r.get("value").cloned().unwrap_or(Value::Null)])).collect());
+        }
         // the query's one total (Damages /total answers an object, not rows)
         return (vec!["Value".to_string()], vec![json!([data.get("value").cloned().unwrap_or(Value::Null)])]);
     }
@@ -105,7 +109,7 @@ pub fn flatten(kind: &str, data: &Value) -> (Vec<String>, Vec<Value>) {
             rows.sort_by(|a, b| (-num_key(a.as_array().unwrap().last().unwrap())).partial_cmp(&-num_key(b.as_array().unwrap().last().unwrap())).unwrap_or(std::cmp::Ordering::Equal));
             (if has_item { vec!["Place", "Item"] } else { vec!["Place"] }, rows)
         }
-        "distribution" => (vec!["Place"], data.iter().map(|r| json!([g(r, "label"), g(r, "value")])).collect()),
+        "distribution" => (if has_item { vec!["Place", "Item"] } else { vec!["Place"] }, data.iter().map(|r| with_item(g(r, "label"), r)).collect()),
         "hazard" => (if has_item { vec!["Hazard", "Item"] } else { vec!["Hazard"] }, data.iter().map(|r| with_item(or(g(r, "hips_name"), json!("not specified")), r)).collect()),
         "timeseries" => (
             if has_item { vec!["Period", "Series"] } else { vec!["Period"] },
@@ -528,7 +532,14 @@ pub fn to_markdown(rep: &Value) -> String {
                     continue;
                 }
                 if python_str(&d["kind"]) == "figure" {
-                    out.extend([format!("**{}**", num(&rows[0][0])), String::new()]);
+                    // one figure, or one per variable ([name, value])
+                    for row in &rows {
+                        match row.as_array().map(Vec::len) {
+                            Some(2) => out.push(format!("**{}** {}", num(&row[1]), cell(&row[0]))),
+                            _ => out.push(format!("**{}**", num(&row[0]))),
+                        }
+                        out.push(String::new()); // a paragraph each
+                    }
                     continue;
                 }
                 let cols: Vec<String> = d["columns"].as_array().into_iter().flatten().map(python_str).collect();
@@ -660,7 +671,12 @@ pub fn to_html(rep: &Value) -> String {
                 }
                 let kind = python_str(&d["kind"]);
                 if kind == "figure" {
-                    body.push(format!("<p class=\"figure\">{}</p>", num(&rows[0][0])));
+                    for row in &rows {
+                        match row.as_array().map(Vec::len) {
+                            Some(2) => body.push(format!("<p class=\"figure\">{} <span class=\"q\">{}</span></p>", num(&row[1]), esc(&cell(&row[0])))),
+                            _ => body.push(format!("<p class=\"figure\">{}</p>", num(&row[0]))),
+                        }
+                    }
                     continue;
                 }
                 // the map or graph as the dashboard showed it when it was added; a map is only its image

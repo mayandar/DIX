@@ -1703,3 +1703,7 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 .hzv-state.st-new { background: #e3f2e1; color: #2e6b27; }
 .hzv-state.st-imported { background: #e6eef8; color: #2f5585; }
 .hzv-state.st-edited { background: #f6ead9; color: #8a5a14; }
+
+/* a headline figure per variable (several human effects or assets not added together) */
+.rp-figures { display: flex; flex-wrap: wrap; gap: 8px 20px; justify-content: center; }
+.rp-figures > div { text-align: center; }

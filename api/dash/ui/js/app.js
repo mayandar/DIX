@@ -1377,16 +1377,18 @@ async function refreshMap() {
   if (state.concMethod && state.dsmLayer) {
     try {
       // the units' outlines come along (drawn over the hexagons); without them the hexagons still show
-      const [fc, outlines] = await Promise.all([
+      // with a reference that has values below the country level ("Multivariate"), its circles over the hexagons
+      const [fc, outlines, reference] = await Promise.all([
         // a maximum or an average is not split over the hexagons: each takes its unit's value
         Api.dsmDistribute(state.dsmLayer, filteredRows.map(r => ({ geo_id: r.geo_id, value: r.value })),
           aggParam() ? "assign" : (def.dsmMode || "spread")),
         Api.geometries(filteredRows.map(r => r.geo_id)).catch(() => ({})),
+        referenceValuesFor(filteredRows.map(r => r.geo_id), true),
       ]);
       if (myToken !== mapRefreshToken) return;
       fc.period = dsmPeriod(dsmLayers.find(l => l.layer_id === state.dsmLayer));
       map.renderHexagons(fc, def.mapTitle(filteredRows), new Map(filteredRows.map(r => [r.geo_id, r.geo_name])), outlines,
-        state.concMethod === "heatmap");
+        state.concMethod === "heatmap", reference, multivariateOn(), filteredRows);
       return;
     } catch (e) {
       if (myToken !== mapRefreshToken) return;
@@ -2113,7 +2115,10 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
   if (v.metric) state.metric = v.metric;
   // every asset of a view takes its metric; Damaged + Destroyed added together as before, unless it says
   if (Array.isArray(v.asset_ids) || v.metric) {
-    state.assetMetrics = {};
+    // a view may give each asset its own metrics
+    state.assetMetrics = v.asset_metrics && typeof v.asset_metrics === "object"
+      ? Object.fromEntries(Object.entries(v.asset_metrics).filter(([, p]) => Array.isArray(p) && p.length).map(([id, p]) => [id, p.slice()]))
+      : {};
     state.assetSum = "asset_sum" in v ? !!v.asset_sum : state.metric === "damaged_destroyed";
     document.getElementById("assetSumValues").checked = state.assetSum;
   }
@@ -2351,7 +2356,8 @@ async function refreshChartsMulti(myToken, def, tsKind, names, fetchRows) {
     fetchRows("timeseries"),
   ]);
   if (myToken !== chartsRefreshToken) return;
-  const geo = multiGeoDistribution(geoRows, names, charts._palette(names.length));
+  // the Time Series' dark colours, so a variable has the same colour in both
+  const geo = multiGeoDistribution(geoRows, names, charts._darkPalette(names.length));
   const geoIds = geo.units.map(u => u.geo_id).filter(Boolean);
   const [refValues, refSeries] = await Promise.all([referenceValuesFor(geoIds), referenceSeries()]);
   if (myToken !== chartsRefreshToken) return;

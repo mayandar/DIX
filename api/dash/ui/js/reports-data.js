@@ -156,9 +156,25 @@ function withTableTotalization(filters, q) {
 // as the live dashboard's 4th results card, app.js's refreshResultsTable())
 // - callers branch on kind (see renderResultPreview()) rather than on the
 // resolved value's own shape.
+// A stored query that draws several variables on their own (Reports results.rs variables()): several
+// human effects not added together, or more than one asset and metric.
+function queryVariables(q) {
+  const target = resolveQueryTarget(q);
+  if (target === "human") return q.human_sum === false && (q.human_effect_ids || []).length > 1 ? q.human_effect_ids.length : 0;
+  if (target !== "assets" || !q.asset_metrics) return 0;
+  const sum = "asset_sum" in q ? !!q.asset_sum : q.metric === "damaged_destroyed";
+  const n = (q.asset_ids || []).reduce((a, id) => {
+    const p = q.asset_metrics[id] || metricParts(q.metric || "total");
+    return a + (p.length === 2 && sum ? 1 : p.length);
+  }, 0);
+  return n > 1 ? n : 0;
+}
+
 function fetchResultData(query, kind) {
   const q = query.query || {};
   const target = resolveQueryTarget(q);
+  // several variables: computed by Reports, one row (or table column, or figure) per variable
+  if (queryVariables(q) && query.qry_id) return Api.queryData(query.qry_id, kind);
   const filters = previewFiltersFor(query);
   if (kind === "figure") {
     return target === "dsi"
@@ -192,6 +208,7 @@ function metricLabelFor(query) {
     return "Disruption (days)";
   }
   if (target === "economic") return `Total Economic Damage (${(q.currency || "usd").toUpperCase()})`;
+  if (queryVariables(q)) return "Value";
   if (target === "dsi") return "Disaster Severity Index";
   if (target === "records") return "Number of Records"; // legacy
   // "assets"
@@ -481,6 +498,12 @@ async function renderResultPreviewNow(container, result, query, myToken, section
   if (myToken !== previewRenderToken) return;
 
   // a headline figure: one big number, the block's title under it, then its unit
+  // several variables: one figure each, its name under it
+  if (kind === "figure" && Array.isArray(rows)) {
+    box.classList.add("rp-result-figure");
+    box.insertAdjacentHTML("afterbegin", `<div class="rp-figures">${rows.map(r => `<div><div class="rp-figure-value">${r.value != null ? formatFigure(r.value) : "—"}</div><div class="rp-figure-unit">${esc(r.asset || "")}</div></div>`).join("")}</div>`);
+    return;
+  }
   if (kind === "figure") {
     const v = rows && rows.value;
     box.classList.add("rp-result-figure");

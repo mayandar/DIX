@@ -345,8 +345,9 @@ class ChoroplethMap {
         this.baseLayer,
         this.heatLayer,
         this.vectorLayer,
-        this.circleLayer,
+        // the units' outlines under the reference's circles (both over the hexagons)
         this.boundaryLayer,
+        this.circleLayer,
         this.hazEventsLayer,
       ],
       view: new ol.View({ center: ol.proj.fromLonLat([-74.3, 4.6]), zoom: 5 }),
@@ -770,29 +771,8 @@ class ChoroplethMap {
     });
 
     this.vectorSource.addFeatures(features);
-    if (this.refCircles) {
-      const pts = [];
-      features.forEach(f => {
-        const v = f.get("__ref");
-        if (v == null || !(v > 0)) return;
-        const at = interiorPoint(f.getGeometry());
-        if (!at) return;
-        const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
-        p.setProperties({ geo_id: f.get("geo_id"), geo_name: f.get("geo_name"), __value: f.get("__value"), __ref: v, __circle: true });
-        pts.push(p);
-      });
-      // places deeper than the reference's values: one circle per coarser unit holding them (refvar.js)
-      (reference.coarse || new Map()).forEach((c, id) => {
-        if (!c.geometry || !(c.value > 0)) return;
-        const at = interiorPoint(format.readGeometry(c.geometry, { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" }));
-        if (!at) return;
-        const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
-        p.setProperties({ geo_id: id, geo_name: c.name, __ref: c.value, __circle: true, __coarse: true });
-        pts.push(p);
-      });
-      this._circleMax = pts.reduce((m, p) => Math.max(m, p.get("__ref")), 0);
-      this.circleSource.addFeatures(pts);
-    }
+    this._circleRows = rows;
+    if (this.refCircles) this._addCircles(features, reference);
     // new places and values: the spatial analysis, if its window is open, runs again
     if (typeof SpAnalysis !== "undefined") SpAnalysis.dataChanged();
 
@@ -805,18 +785,47 @@ class ChoroplethMap {
     this.renderLegend(metricLabel);
   }
 
+  // The reference's circles: one per unit with a reference value (features: the units, with geo_id,
+  // geo_name, __value, __ref), plus one per coarser unit holding deeper places (refvar.js).
+  _addCircles(features, reference) {
+    const format = new ol.format.GeoJSON();
+    const pts = [];
+    features.forEach(f => {
+      const v = f.get("__ref");
+      if (v == null || !(v > 0)) return;
+      const at = interiorPoint(f.getGeometry());
+      if (!at) return;
+      const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
+      p.setProperties({ geo_id: f.get("geo_id"), geo_name: f.get("geo_name"), __value: f.get("__value"), __ref: v, __circle: true });
+      pts.push(p);
+    });
+    (reference.coarse || new Map()).forEach((c, id) => {
+      if (!c.geometry || !(c.value > 0)) return;
+      const at = interiorPoint(format.readGeometry(c.geometry, { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" }));
+      if (!at) return;
+      const p = new ol.Feature({ geometry: new ol.geom.Point(at) });
+      p.setProperties({ geo_id: id, geo_name: c.name, __ref: c.value, __circle: true, __coarse: true });
+      pts.push(p);
+    });
+    this._circleMax = pts.reduce((m, p) => Math.max(m, p.get("__ref")), 0);
+    this.circleSource.addFeatures(pts);
+  }
+
   /**
    * The values spread over a dasymetric layer's H3 hexagons (Dasymetric service,
    * POST /dsm/v1/layers/{id}/distribute): fc is its GeoJSON FeatureCollection
    * (properties h3, value, area_ha, units), names a Map geo_id -> name of the
    * places the values came from. Same classification, ramp and legend as the
-   * admin choropleth; no reference circles (the reference is per admin unit).
+   * admin choropleth.
    * heat: drawn as a heatmap of the hexagons (one point per hexagon, weighted by its value) instead.
+   * reference, circles, units ([{geo_id, geo_name, value}], the admin units the values came from): the
+   * reference's proportional circles over the hexagons, one per unit (the reference is per admin unit),
+   * as on the multivariate admin map.
    */
-  renderHexagons(fc, metricLabel, names = new Map(), boundaries = {}, heat = false) {
+  renderHexagons(fc, metricLabel, names = new Map(), boundaries = {}, heat = false, reference = null, circles = false, units = []) {
     this.metricLabel = metricLabel;
-    this.reference = null;
-    this.refCircles = false;
+    this.reference = reference;
+    this.refCircles = !!(circles && reference);
     this.circleSource.clear();
     this.note = "";
     this.hexMode = { name: fc.name, period: fc.period || "", res: fc.h3_res, mode: fc.mode, notes: fc.notes || [], heat };
@@ -841,6 +850,17 @@ class ChoroplethMap {
     this.boundarySource.addFeatures(Object.entries(boundaries).filter(([, g]) => g).map(([id, g]) =>
       fmt.readFeature({ type: "Feature", id, geometry: g, properties: {} },
         { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" })));
+    // the reference's circles on the units' outlines
+    this._circleRows = units;
+    if (this.refCircles) {
+      const unitFeatures = units.filter(u => boundaries[u.geo_id]).map(u => {
+        const f = fmt.readFeature({ type: "Feature", geometry: boundaries[u.geo_id], properties: {} },
+          { featureProjection: "EPSG:3857", dataProjection: "EPSG:4326" });
+        f.setProperties({ geo_id: u.geo_id, geo_name: u.geo_name, __value: u.value, __ref: reference.values.get(u.geo_id) ?? null });
+        return f;
+      });
+      this._addCircles(unitFeatures, reference);
+    }
     if (typeof SpAnalysis !== "undefined") SpAnalysis.dataChanged();
     if (features.length > 0 && !this.picking) {
       this.map.getView().fit(this.vectorSource.getExtent(), { padding: [40, 40, 40, 40], maxZoom: 12 });
@@ -982,7 +1002,8 @@ class ChoroplethMap {
     const ref = this.reference;
     const coarse = ref.coarse || new Map();
     const covered = (id) => ref.values.get(id) != null || [...coarse.keys()].some(c => String(id || "").startsWith(c));
-    const missing = this._lastRows.filter(r => !covered(r.geo_id)).length;
+    const rows = this._circleRows || this._lastRows;
+    const missing = rows.filter(r => !covered(r.geo_id)).length;
     // the circles stand on coarser units: name their level
     const coarseLevel = coarse.size ? [...coarse.values()][0].level : null;
     let key = "";
@@ -999,7 +1020,7 @@ class ChoroplethMap {
       }).join("");
       key = `<svg class="ref-circle-key" width="${2 * R + 90}" height="${h}" aria-hidden="true">${circles}</svg>`;
     }
-    const both = this._lastRows
+    const both = rows
       .map(r => [r.value, ref.values.get(r.geo_id)])
       .filter(([x, y]) => x != null && !isNaN(x) && y != null && !isNaN(y));
     let corr = "";
@@ -1030,7 +1051,7 @@ class ChoroplethMap {
       html += `<div class="legend-heat" style="background:linear-gradient(to right, ${this._heatGradient().join(", ")})"></div>` +
         `<div class="legend-heat-labels"><span>${escapeHtml(t("level_low"))}</span>` +
         `<span>${escapeHtml(t("level_high"))} (≥ ${escapeHtml(max)} ${escapeHtml(t("map_conc_per_hex"))})</span></div>`;
-      this.legendEl.innerHTML = html;
+      this.legendEl.innerHTML = html + this._circleLegendHtml();
       return;
     }
     const decimals = this._legendDecimals(this.breaks[this.breaks.length - 1]);

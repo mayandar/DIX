@@ -368,7 +368,8 @@ class ChartsPanel {
     if (tsa && buckets.length) view = tsa.apply({ buckets, series: view.series, kind, reference });
     else if (tsa) tsa.last = null;
     const labels = view.labels;
-    const palette = this._palette(view.series.length).map((c, i) => (colors && colors[view.series[i].label]) || c);
+    // dark colours, so every series reads well (a colour from the cross views darkened if light)
+    const palette = this._darkPalette(view.series.length).map((c, i) => this._dark((colors && colors[view.series[i].label]) || c));
 
     // the View step's chart type: lines, filled areas, bars side by side or stacked
     let type = view.chartType || "line";
@@ -561,6 +562,29 @@ class ChartsPanel {
       // long reference names are clipped by the canvas height: shortened (full name in the legend)
       title: { display: true, text: title.length > 32 ? title.slice(0, 31) + "…" : title, color, font: { size: 10 } },
     };
+  }
+
+  // Dark, well separated colours for the Time Series (and the bars that share their colours): every
+  // series readable on the light card, none close to the reference's blue (REFERENCE_COLOR).
+  _darkPalette(n) {
+    const base = ["#1f3a93", "#b2182b", "#1b7837", "#6a3d9a", "#b35806", "#01665e",
+                  "#8e0152", "#4d4d4d", "#7f6000", "#543005", "#3f007d", "#00441b"];
+    const out = [];
+    for (let i = 0; i < n; i++) out.push(base[i % base.length]);
+    return out;
+  }
+
+  // A colour dark enough for a line or a thin bar on the light card: a light one (relative luminance
+  // over 0.3, e.g. the yellow of a hazard's slice) is scaled down to it, keeping its hue.
+  _dark(hex) {
+    const m = /^#?([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(hex || "");
+    if (!m) return hex;
+    const c = [m[1], m[2], m[3]].map(x => parseInt(x, 16));
+    const lin = (v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); };
+    const lum = 0.2126 * lin(c[0]) + 0.7152 * lin(c[1]) + 0.0722 * lin(c[2]);
+    if (lum <= 0.3) return hex;
+    const f = Math.pow(0.3 / lum, 1 / 2.2);
+    return "#" + c.map(v => Math.round(v * f).toString(16).padStart(2, "0")).join("");
   }
 
   _palette(n) {
