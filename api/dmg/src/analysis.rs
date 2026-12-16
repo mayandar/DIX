@@ -872,9 +872,12 @@ impl An<'_> {
         }
         // several human effects not added together (no combine): one row per group and effect, the
         // effect in a last column, so they are never summed into one value
-        let per_item = target == "human" && !f.combine && f.humaneff_ids.as_ref().is_some_and(|v| v.len() > 1);
+        // (assets likewise: several asset_ids, one row per group and asset)
+        let several = |ids: &Option<Vec<String>>| ids.as_ref().is_some_and(|v| v.len() > 1);
+        let per_item = !f.combine
+            && ((target == "human" && several(&f.humaneff_ids)) || (target == "assets" && several(&f.asset_ids)));
         if per_item {
-            columns.push("Human effect");
+            columns.push(if target == "human" { "Human effect" } else { "Asset" });
         }
         let d = Dims {
             hazard_level,
@@ -903,8 +906,9 @@ impl An<'_> {
                     })
                     .collect();
                 if per_item {
+                    let id = if target == "human" { "humaneff_id" } else { "asset_id" };
                     parts.push(r.get("asset").cloned().unwrap_or(Value::Null));
-                    ids.push(r.get("humaneff_id").cloned().unwrap_or(Value::Null));
+                    ids.push(r.get(id).cloned().unwrap_or(Value::Null));
                 }
                 json!({"parts": parts, "value": r.get("value"), "ids": ids}).as_object().cloned().unwrap()
             })

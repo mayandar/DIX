@@ -20,6 +20,11 @@ const state = {
   humanEffectIds: [],
   // Human effects: one at a time, or several added together ("Sum values")
   humanSum: false,
+  // Assets: the metrics checked under each selected asset ({asset_id: ["damaged", "destroyed"] | ["total"] |
+  // ["economic"] | ...}, in state.assetIds' order) and whether an asset's Damaged and Destroyed are added
+  // into one value ("Sum values" of the asset list); assets themselves are never added together
+  assetMetrics: {},
+  assetSum: false,
   dateFrom: null,
   dateTo: null,
   metric: "total",
@@ -215,8 +220,6 @@ function currentFilters() {
     reg_id: state.reg_id || undefined,
     sector_ids: state.sectorIds.length ? state.sectorIds.join(",") : undefined,
     asset_ids: state.assetIds.length ? state.assetIds.join(",") : undefined,
-    // several assets only with the Economic metric (money adds up; houses and km do not)
-    combine: state.metric === "economic" && state.assetIds.length > 1 ? true : undefined,
     hips_ids: state.hipsIds.length ? state.hipsIds.join(",") : undefined,
     geo_ids: state.geoIds.length ? state.geoIds.join(",") : undefined,
     date_from: state.dateFrom || undefined,
@@ -438,11 +441,14 @@ const TARGET_DEFS = {
     // was picked - wait for the user to settle on exactly one asset
     // (picking a metric now implies picking one too, see
     // refreshAssetList()) before showing anything.
-    ready: () => state.assetIds.length === 1 || (state.metric === "economic" && state.assetIds.length > 1),
+    ready: () => assetVariables().length > 0,
     emptyHint: () => t("select_asset_hint"),
     filters: () => ({ ...currentFilters(), metric: state.metric }),
     valueLabel: () => assetTargetLabel(),
-    mapTitle: () => assetTargetLabel(),
+    // the map draws one variable: the first
+    mapTitle: () => (assetsMulti() ? assetVariables()[0].name : assetTargetLabel()),
+    // the map's variable among the rows of several assets
+    primaryId: () => state.assetIds[0],
     byGeography: byGeographyFetch,
     byHips: byHipsFetch,
     timeseries: timeseriesFetch,
@@ -460,6 +466,7 @@ const TARGET_DEFS = {
     // needs to key off the field that's ACTUALLY populated on these
     // rows, or it silently mixes every indicator into one map.
     breakdownIdField: "humaneff_id",
+    primaryId: () => state.humanEffectIds[0],
     byGeography: humanByGeographyFetch,
     byHips: humanByHipsFetch,
     timeseries: humanTimeseriesFetch,
@@ -861,17 +868,34 @@ function metricAfterToggle(metric, option, on) {
   return parts.length === 2 ? "damaged_destroyed" : parts[0];
 }
 
-// The selected asset's metric checkboxes show state.metric; the other assets' are unchecked.
+// Each selected asset's metric checkboxes show its own metrics (state.assetMetrics).
 function syncMetricChecks() {
-  const parts = metricParts(state.metric);
-  // Economic: several assets can be picked (their loss is added up); any other metric: one asset
-  const type = state.metric === "economic" ? "checkbox" : "radio";
+  syncAssetMetrics();
   document.querySelectorAll('#assetList .asset-node').forEach(node => {
     const input = node.querySelector('input[name="assetSelect"]');
-    if (input.type !== type) input.type = type;
-    const selected = state.assetIds.includes(input.value);
-    input.checked = selected;
-    node.querySelectorAll('input[name="assetMetric"]').forEach(cb => { cb.checked = selected && parts.includes(cb.value); });
+    const parts = state.assetMetrics[input.value];
+    input.checked = !!parts;
+    node.querySelectorAll('input[name="assetMetric"]').forEach(cb => { cb.checked = !!parts && parts.includes(cb.value); });
+  });
+}
+
+// Money and counts never share an axis: Economic under one asset puts every selected asset on
+// Economic, a count (Total, Damaged, Destroyed) puts the Economic ones on Total.
+function alignAssetUnits(changedId) {
+  const money = state.assetMetrics[changedId].includes("economic");
+  state.assetIds.forEach(id => {
+    if (id !== changedId && state.assetMetrics[id].includes("economic") !== money) state.assetMetrics[id] = [money ? "economic" : "total"];
+  });
+}
+
+// "Sum values" of the asset list: an asset's Damaged and Destroyed added into one value, or two variables.
+function initAssetSumValues() {
+  const box = document.getElementById("assetSumValues");
+  box.checked = state.assetSum;
+  box.addEventListener("change", () => {
+    state.assetSum = box.checked;
+    syncAssetMetrics();
+    if (state.assetIds.some(id => state.assetMetrics[id].length === 2)) scheduleAutoApply();
   });
 }
 
@@ -888,12 +912,45 @@ let assetsById = {};
 // "Roads - Total") instead of showing the metric alone, which used to
 // read as if it applied to every asset at once.
 function assetTargetLabel() {
-  const metricLabel = metricLabels[state.metric];
-  if (state.assetIds.length === 1 && assetsById[state.assetIds[0]]) {
-    return `${assetsById[state.assetIds[0]]} - ${metricLabel}`;
+  const vars = assetVariables();
+  if (vars.length === 1) return vars[0].name;
+  if (vars.length > 1) return vars.length <= 3 ? vars.map(v => v.name).join(", ") : t("variables_n").replace("{n}", vars.length);
+  return metricLabels[state.metric];
+}
+
+// The metric for a set of checked options of one asset (Damaged and Destroyed: "damaged_destroyed").
+const partsMetric = (parts) => (parts.length === 2 ? "damaged_destroyed" : parts[0]);
+
+// Keeps state.assetMetrics in step with state.assetIds (an asset set from code - a saved view, the
+// AI - takes state.metric's options) and state.metric on the first variable's metric (the map, the
+// OGC link and the single-variable charts use it).
+function syncAssetMetrics() {
+  const m = {};
+  state.assetIds.forEach(id => { m[id] = state.assetMetrics[id] || metricParts(state.metric); });
+  state.assetMetrics = m;
+  const first = state.assetIds[0];
+  if (first) {
+    const parts = m[first];
+    state.metric = parts.length === 2 && !state.assetSum ? parts[0] : partsMetric(parts);
   }
-  if (state.assetIds.length > 1) return `${summedLabel(state.assetIds.map(id => assetsById[id]))} - ${metricLabel}`;
-  return metricLabel;
+}
+
+// The Assets target's variables, one per asset and checked metric: [{asset_id, metric, name}]. An
+// asset's Damaged and Destroyed are one variable ("damaged_destroyed") only with "Sum values".
+function assetVariables() {
+  syncAssetMetrics();
+  const out = [];
+  state.assetIds.forEach(id => {
+    const parts = state.assetMetrics[id];
+    if (parts.length === 2 && state.assetSum) out.push({ asset_id: id, metric: "damaged_destroyed" });
+    else parts.forEach(metric => out.push({ asset_id: id, metric }));
+  });
+  return out.map(v => ({ ...v, name: `${assetsById[v.asset_id] || v.asset_id} - ${metricLabels[v.metric]}` }));
+}
+
+// Several asset variables: each drawn on its own, as several human effects without "Sum values".
+function assetsMulti() {
+  return state.target === "assets" && assetVariables().length > 1;
 }
 
 async function refreshAssetList(preserveSelection = false) {
@@ -936,21 +993,22 @@ async function refreshAssetList(preserveSelection = false) {
       // picking a different asset natively replaces the previous one.
       // No selection is the default/"show all" state (matches every
       // other radio group in this panel having no explicit "clear").
+      // Several assets can be checked: each is its own variable (never added to another asset)
       const assetRadio = document.createElement("input");
-      assetRadio.type = state.metric === "economic" ? "checkbox" : "radio";
+      assetRadio.type = "checkbox";
       assetRadio.name = "assetSelect";
       assetRadio.value = asset.id;
       assetRadio.checked = state.assetIds.includes(asset.id);
       assetRadio.addEventListener("change", () => {
-        if (state.metric === "economic") {
-          // Economic: assets add to (or leave) the sum; the last one stays
-          const next = assetRadio.checked
-            ? [...new Set([...state.assetIds, asset.id])]
-            : state.assetIds.filter(id => id !== asset.id);
-          if (!next.length) { assetRadio.checked = true; return; }
-          state.assetIds = next;
+        syncAssetMetrics();
+        if (assetRadio.checked) {
+          // a new asset takes the selection's kind of value: Economic, or Total
+          const money = state.assetIds.some(id => state.assetMetrics[id].includes("economic"));
+          state.assetIds = [...state.assetIds, asset.id];
+          state.assetMetrics[asset.id] = [money ? "economic" : "total"];
         } else {
-          state.assetIds = [asset.id];
+          state.assetIds = state.assetIds.filter(id => id !== asset.id);
+          delete state.assetMetrics[asset.id];
         }
         syncMetricChecks();
         scheduleAutoApply();
@@ -969,27 +1027,15 @@ async function refreshAssetList(preserveSelection = false) {
         metricRadio.value = m.value;
         metricRadio.checked = state.assetIds.includes(asset.id) && metricParts(state.metric).includes(m.value);
         metricRadio.addEventListener("change", async () => {
-          // Picking a metric under an asset implies picking that asset
-          // too, and the metrics combine only within that asset: under
-          // another asset the choice starts again from the option clicked
-          // (Damaged + Destroyed never adds one asset's damaged to
-          // another's destroyed).
-          // Economic is already the metric: its box under an asset adds it to (or takes it out of) the sum
-          if (m.value === "economic" && state.metric === "economic") {
-            const next = metricRadio.checked
-              ? [...new Set([...state.assetIds, asset.id])]
-              : state.assetIds.filter(id => id !== asset.id);
-            if (next.length) state.assetIds = next;
-            syncMetricChecks();
-            if (next.length) await refreshDashboard();
-            return;
-          }
-          const same = state.assetIds.length === 1 && state.assetIds[0] === asset.id;
-          const next = same ? metricAfterToggle(state.metric, m.value, metricRadio.checked) : m.value;
-          const changed = next !== state.metric || !same;
-          state.metric = next;
-          state.assetIds = [asset.id];
-          assetRadio.checked = true;
+          // Picking a metric under an asset picks that asset too. Its metrics are Total, Economic, or
+          // Damaged and/or Destroyed (added together only with "Sum values"); another asset keeps its own.
+          syncAssetMetrics();
+          const cur = state.assetMetrics[asset.id];
+          const parts = cur ? metricParts(metricAfterToggle(partsMetric(cur), m.value, metricRadio.checked)) : [m.value];
+          const changed = !cur || parts.join() !== cur.join();
+          if (!cur) state.assetIds = [...state.assetIds, asset.id];
+          state.assetMetrics[asset.id] = parts;
+          alignAssetUnits(asset.id);
           syncMetricChecks();
           if (!changed) return;
           await refreshDashboard();
@@ -1306,7 +1352,9 @@ async function refreshMap() {
   // Effect keys it off `humaneff_id` instead (see TARGET_DEFS.human).
   const idField = def.breakdownIdField || "asset_id";
   const idsPresent = [...new Set(geoRows.map(r => r[idField]))];
-  const primaryId = idsPresent[0];
+  // the first selected item when several are drawn on their own (the map shows one variable)
+  const wanted = def.primaryId ? def.primaryId() : null;
+  const primaryId = idsPresent.includes(wanted) ? wanted : idsPresent[0];
   // With a geographic level picked, only that level's units are drawn: a record placed at a coarser
   // level (the country, a department when municipalities are asked) comes back keyed by that coarser unit,
   // whose polygon would lie under the others; By Geography shows its total in a last bar instead.
@@ -2063,6 +2111,12 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
   if ("date_from" in v) state.dateFrom = v.date_from || null;
   if ("date_to" in v) state.dateTo = v.date_to || null;
   if (v.metric) state.metric = v.metric;
+  // every asset of a view takes its metric; Damaged + Destroyed added together as before, unless it says
+  if (Array.isArray(v.asset_ids) || v.metric) {
+    state.assetMetrics = {};
+    state.assetSum = "asset_sum" in v ? !!v.asset_sum : state.metric === "damaged_destroyed";
+    document.getElementById("assetSumValues").checked = state.assetSum;
+  }
   if (v.currency && !(v.currency === "lcu" && selectedRegions().length > 1)) {
     state.currency = v.currency;
     document.querySelectorAll('input[name="currency"]').forEach(input => { input.checked = input.value === state.currency; });
@@ -2245,7 +2299,10 @@ async function refreshCharts() {
     return;
   }
 
-  if (humanMulti()) return refreshChartsMulti(myToken, def, filters, tsKind);
+  if (humanMulti()) {
+    return refreshChartsMulti(myToken, def, tsKind, humanEffectNames(), (kind, ...extra) => def[kind](filters, ...extra));
+  }
+  if (assetsMulti()) return refreshChartsMulti(myToken, def, tsKind, assetVariables().map(v => v.name), assetRowsFetcher(filters));
 
   const tsDim = crossState.timeseries;
   const [geoDist, byHips, plainTs, geoCross, tsCross] = await Promise.all([
@@ -2285,14 +2342,15 @@ async function refreshCharts() {
 // effect, the same in the Time Series), By Hazard as one pie per effect sharing the hazards' legend,
 // the Time Series as bars side by side in every period. The cross views (x Hazards...) need one
 // variable and are left out.
-async function refreshChartsMulti(myToken, def, filters, tsKind) {
+// names: the variables in order; fetchRows(kind, ...extra): the rows of def[kind] for every variable,
+// each named by its variable in `asset`.
+async function refreshChartsMulti(myToken, def, tsKind, names, fetchRows) {
   const [geoRows, byHips, tsRows] = await Promise.all([
-    def.byGeography(filters),
-    def.byHips(filters, pieHazardLevel()),
-    def.timeseries(filters),
+    fetchRows("byGeography"),
+    fetchRows("byHips", pieHazardLevel()),
+    fetchRows("timeseries"),
   ]);
   if (myToken !== chartsRefreshToken) return;
-  const names = humanEffectNames();
   const geo = multiGeoDistribution(geoRows, names, charts._palette(names.length));
   const geoIds = geo.units.map(u => u.geo_id).filter(Boolean);
   const [refValues, refSeries] = await Promise.all([referenceValuesFor(geoIds), referenceSeries()]);
@@ -2303,6 +2361,23 @@ async function refreshChartsMulti(myToken, def, filters, tsKind) {
   charts.renderByGeographyMulti(geo, valueLabel, def.chartTitlePrefix, geoRef);
   const colors = Object.fromEntries(geo.series.map(s => [s.name, s.color]));
   charts.renderTimeseries(tsRows, valueLabel, refSeries, tsKind, colors, true);
+}
+
+// The rows of several asset variables: one query per metric (the assets checked with it), each row
+// named by its variable ("Roads - Damaged").
+function assetRowsFetcher(filters) {
+  const vars = assetVariables();
+  const byMetric = new Map();
+  vars.forEach(v => (byMetric.get(v.metric) || byMetric.set(v.metric, []).get(v.metric)).push(v.asset_id));
+  const nameOf = new Map(vars.map(v => [`${v.asset_id}\u0000${v.metric}`, v.name]));
+  return async (kind, ...extra) => {
+    const lists = await Promise.all([...byMetric].map(async ([metric, ids]) => {
+      const rows = await TARGET_DEFS.assets[kind]({ ...filters, asset_ids: ids.join(","), metric }, ...extra);
+      return rows.filter(r => nameOf.has(`${r.asset_id}\u0000${metric}`))
+        .map(r => ({ ...r, asset: nameOf.get(`${r.asset_id}\u0000${metric}`) }));
+    }));
+    return lists.flat();
+  };
 }
 
 // ---------------- Results table (4th results card) ----------------
@@ -2350,7 +2425,7 @@ async function refreshResultsTable() {
   const def = TARGET_DEFS[state.target];
   const active = activeTotalizationDimensions();
   // several effects not summed: the table names each in its own column, the value column is generic
-  const valueLabel = humanMulti() ? t("tsa_value") : def.valueLabel();
+  const valueLabel = humanMulti() || assetsMulti() ? t("tsa_value") : def.valueLabel();
 
   const params = {
     ...def.filters(),
@@ -2384,7 +2459,7 @@ async function refreshResultsTable() {
 
   let result;
   try {
-    result = await def.totalsTable(params);
+    result = assetsMulti() ? await assetsMultiTable(params) : await def.totalsTable(params);
   } catch (e) {
     if (myToken !== tableRefreshToken) return;
     headEl.innerHTML = `<tr><th>${esc(valueLabel)}</th></tr>`;
@@ -2405,17 +2480,47 @@ async function refreshResultsTable() {
   // with which totalization controls are active.
   const { total_count, columns, rows } = result;
   const colCount = columns.length + 1;
-  const colKey = { "HIPS": "hips", "Geographic levels": "geographic_levels", "Temporality": "temporality", "Human effect": "target_human" };
+  const colKey = { "HIPS": "hips", "Geographic levels": "geographic_levels", "Temporality": "temporality", "Human effect": "target_human", "Variable": "variable_col" };
   headEl.innerHTML = `<tr>${columns.map(c => `<th>${esc(colKey[c] ? t(colKey[c]) : c)}</th>`).join("")}<th>${esc(valueLabel)}</th></tr>`;
   bodyEl.innerHTML = rows.length
     ? rows.map(r => `<tr>${r.parts.map(p => `<td>${esc(p)}</td>`).join("")}<td>${r.value != null ? Number(r.value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}</td></tr>`).join("")
     : `<tr><td colspan="${colCount}" class="rt-empty">${esc(t("no_results"))}</td></tr>`;
 
-  const totalPages = Math.max(1, Math.ceil(total_count / TABLE_PAGE_SIZE));
+  const totalPages = result.pages || Math.max(1, Math.ceil(total_count / TABLE_PAGE_SIZE));
   const currentPage = state.tablePage + 1;
   pageInfoEl.textContent = t("page_info").replace("{p}", currentPage).replace("{n}", totalPages).replace("{total}", Number(total_count).toLocaleString());
   prevBtn.disabled = state.tablePage <= 0;
   nextBtn.disabled = currentPage >= totalPages;
+}
+
+// The results table of several asset variables: one table per metric (the Damages table gives one
+// row per asset when several are asked), merged into one with a Variable column ("Roads - Damaged").
+// Each page holds that page of every metric's table, so the pages are as many as the longest one's.
+async function assetsMultiTable(params) {
+  const vars = assetVariables();
+  const byMetric = new Map();
+  vars.forEach(v => (byMetric.get(v.metric) || byMetric.set(v.metric, []).get(v.metric)).push(v));
+  const results = await Promise.all([...byMetric].map(async ([metric, vs]) => {
+    const r = await TARGET_DEFS.assets.totalsTable({ ...params, asset_ids: vs.map(v => v.asset_id).join(","), metric });
+    const perAsset = r.columns.includes("Asset");
+    const groupCols = r.columns.filter(c => c !== "Asset");
+    const rows = r.rows.map(row => {
+      const id = perAsset ? row.ids[row.ids.length - 1] : vs[0].asset_id;
+      const v = vs.find(x => x.asset_id === id) || vs[0];
+      return { ...row, parts: [...(perAsset ? row.parts.slice(0, -1) : row.parts), v.name] };
+    });
+    return { total_count: r.total_count, columns: groupCols, rows };
+  }));
+  const size = params.limit || TABLE_PAGE_SIZE;
+  const longest = Math.max(0, ...results.map(r => r.total_count));
+  const key = (r) => r.parts.map(p => (p == null ? "~" : String(p))).join("\u0000");
+  return {
+    // pages as the longest table's; the count says how many rows all of them hold
+    total_count: results.reduce((a, r) => a + r.total_count, 0),
+    pages: Math.max(1, Math.ceil(longest / size)),
+    columns: [...(results[0] ? results[0].columns : []), "Variable"],
+    rows: results.flatMap(r => r.rows).sort((a, b) => key(a).localeCompare(key(b))),
+  };
 }
 
 // ---------------- Matching records (count line + table) ----------------
@@ -2636,6 +2741,9 @@ async function resetFilterSelections() {
 
   state.sectorIds = [];
   state.assetIds = [];
+  state.assetMetrics = {};
+  state.assetSum = false;
+  document.getElementById("assetSumValues").checked = false;
   state.hipsIds = [];
   state.geoIds = [];
   state.humanEffectIds = [];
@@ -2714,6 +2822,7 @@ document.getElementById("resetFiltersBtn").addEventListener("click", async () =>
   await initRegionSelector();
   await initDateRangeInputs();
   initHumanSumValues();
+  initAssetSumValues();
   await Promise.all([initSectorTree(), initHipsTree(), initGeoTree(), initHumanEffectTree(), initTotalizationControls()]);
   initTargetControls();
   initCurrencyControls();

@@ -56,6 +56,10 @@
     </div>
 
     <div class="filter-block filter-block--scroll" id="assetBlock" hidden>
+      <!-- Several assets and metrics can be checked, each its own variable (app.js assetVariables); "Sum
+           values" adds an asset's Damaged and Destroyed into one value - never one asset to another -->
+      <label class="target-option human-sum" data-i18n-title="asset_sum_t"
+             title="Add each asset's Damaged and Destroyed into one value (otherwise two variables; assets are never added together)"><input type="checkbox" id="assetSumValues"> <span data-i18n="human_sum">Sum values</span></label>
       <div id="assetList" class="asset-list">
         <p class="hint" data-i18n="select_sector_hint">Select a sector to list assets.</p>
       </div>
