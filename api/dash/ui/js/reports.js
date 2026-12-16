@@ -1157,6 +1157,8 @@ function captureViewOptions() {
       base_map: document.getElementById("mapBaseSelect").value || "osm",
       concentration: state.concMethod || null,
       dsm_layer: state.concMethod ? state.dsmLayer || null : null,
+      // the layer's land cover source, for the report's citations (Reports does not read the Dasymetric schema)
+      dsm_source: state.concMethod ? dsmSourceOf(state.dsmLayer) : null,
       center: center ? ol.proj.toLonLat(center).map(x => Math.round(x * 1e5) / 1e5) : null,
       zoom: v.getZoom() != null ? Math.round(v.getZoom() * 100) / 100 : null,
     },
@@ -1164,6 +1166,18 @@ function captureViewOptions() {
     hazard_events: map.hazEventsChecked.size
       ? { ids: [...map.hazEventsChecked], transparency: Math.round((1 - map.hazEventsLayer.getOpacity()) * 100), in_query: HazEvents.inQuery() }
       : null,
+  };
+}
+
+// A dasymetric layer's land cover source as the Map options box shows it (app.js renderDsmInfo): its
+// name, years, publication and data link.
+function dsmSourceOf(layerId) {
+  const layer = dsmLayers.find(l => l.layer_id === layerId);
+  if (!layer) return null;
+  const pub = dsmMeta?.publications?.[layer.scheme];
+  return {
+    name: pub?.name || layer.source || null, period: dsmPeriod(layer) || null,
+    citation: pub?.citation || null, url: pub?.url || null, data_url: pub?.data_url || null,
   };
 }
 

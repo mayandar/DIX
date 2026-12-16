@@ -173,11 +173,14 @@ fn url_or_text(c: Option<&str>) -> (Option<String>, Option<String>) {
 
 /// Citations the report's content implies, derived every time (never stored): the DesInventar /
 /// DELTA methodology and the DIX database of each region queried, with the queries' periods, then
-/// the citation of every function and reference dataset its scenarios use.
+/// the citation of every function and reference dataset its scenarios use, the reference dataset
+/// each query is shown with (its view's second variable) and the land cover source of the dasymetric
+/// layer a query's map was spread over (the view's `map.dsm_source`, kept when it was captured).
 pub async fn auto_citations(db: &Db, rep: &Value) -> DbResult<Vec<Value>> {
     let default = rep["regions"].as_array().and_then(|a| a.first()).and_then(Value::as_str).map(str::to_string);
     let mut periods: IndexMap<String, Vec<String>> = IndexMap::new();
     let (mut fnc_ids, mut ref_ids): (Vec<String>, Vec<String>) = (vec![], vec![]);
+    let mut dsm_sources: Vec<Value> = vec![];
     for sec in rep["sections"].as_array().into_iter().flatten() {
         for x in sec["queries"].as_array().into_iter().flatten() {
             let query = x.get("query").filter(|q| q.is_object()).cloned().unwrap_or(json!({}));
@@ -187,6 +190,28 @@ pub async fn auto_citations(db: &Db, rep: &Value) -> DbResult<Vec<Value>> {
                 let list = periods.entry(reg).or_default();
                 if !list.contains(&p) {
                     list.push(p);
+                }
+            }
+            let view = query.get("view").filter(|v| v.is_object()).cloned().unwrap_or(json!({}));
+            // the reference dataset shown with the query (map circles, graphs' second axis)
+            if let Some(r) = view["reference"]["ref_id"].as_str().filter(|r| !r.is_empty()) {
+                ref_ids.push(r.into());
+            }
+            // the dasymetric layer its map was spread over
+            let m = &view["map"];
+            if crate::truthy(&m["concentration"]) && m["dsm_source"].is_object() {
+                let src = &m["dsm_source"];
+                let name = src["name"].as_str().unwrap_or("").trim();
+                let citation = src["citation"].as_str().unwrap_or("").trim();
+                if !name.is_empty() || !citation.is_empty() {
+                    let period = src["period"].as_str().filter(|p| !p.is_empty()).map(|p| format!(" ({p})")).unwrap_or_default();
+                    let text = format!("Dasymetric layer: land cover {}{period}{}", if name.is_empty() { "source" } else { name },
+                        if citation.is_empty() { String::new() } else { format!(": {citation}") });
+                    let url = src["url"].as_str().or(src["data_url"].as_str()).filter(|u| !u.is_empty()).map(|u| json!(u)).unwrap_or(Value::Null);
+                    let c = json!({"kind": "dasymetric", "url": url, "citation": text});
+                    if !dsm_sources.contains(&c) {
+                        dsm_sources.push(c);
+                    }
                 }
             }
         }
@@ -247,6 +272,7 @@ damaged and destroyed assets and economic losses, aligned with the Sendai Framew
             "Reference dataset \"{}\" ({}){}", s(&r, "name").unwrap_or_default(), s(&r, "ref_id").unwrap_or_default(),
             text.map(|t| format!(": {t}")).unwrap_or_default())}));
     }
+    out.extend(dsm_sources);
     Ok(out)
 }
 
