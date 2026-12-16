@@ -73,6 +73,7 @@ class ChartsPanel {
   renderByGeography(rows, metricLabel, titlePrefix = null, reference = null, cross = null) {
     // kept so the spatial analysis (spatial.js) can take the canvas and give it back
     this.geoInput = [rows, metricLabel, titlePrefix, reference, cross];
+    this.geoMultiInput = null;
     this._hideTitleLeft("geoCrossSelect");
     if (typeof SpAnalysis !== "undefined" && SpAnalysis.drawChart(this, metricLabel)) return;
     if (cross) return this._renderGeoCross(cross, metricLabel, titlePrefix);
@@ -181,12 +182,125 @@ class ChartsPanel {
 
   // Draw By Geography again from its last input (the spatial analysis changed or closed).
   rerenderGeography() {
-    if (this.geoInput) this.renderByGeography(...this.geoInput);
+    if (this.geoMultiInput) this.renderByGeographyMulti(...this.geoMultiInput);
+    else if (this.geoInput) this.renderByGeography(...this.geoInput);
+  }
+
+  /**
+   * By Geography with several variables not added together (Human Effect, "Sum values" off): one bar
+   * per variable in every unit, side by side, in the variable's colour (the same in the Time Series).
+   * data: {units: [{label, geo_id, other, nd}], series: [{name, color, values: [one per unit]}]}
+   * (app.js multiGeoDistribution); reference as in renderByGeography.
+   */
+  renderByGeographyMulti(data, metricLabel, titlePrefix = null, reference = null) {
+    this.geoMultiInput = [data, metricLabel, titlePrefix, reference];
+    this.geoInput = null;
+    this._hideTitleLeft("geoCrossSelect");
+    const spa = document.getElementById("spaOpenBtn");
+    if (spa) spa.hidden = true;
+    const labels = data.units.map(u => (u.nd ? t("geo_not_disaggregated") : u.other ? t("other_group") : u.label));
+    const datasets = data.series.map(s => ({ label: s.name, data: s.values, backgroundColor: s.color, yAxisID: "y" }));
+    if (reference) datasets.push(this._referenceDataset(reference.label, reference.values, false));
+    this._makeOrUpdate("chartBySector", {
+      type: "bar",
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: true, position: "bottom", labels: { boxWidth: 10, font: { size: 10 } } },
+          title: { display: true, text: `${titlePrefix || t("chart_by_geography")} - ${metricLabel}` },
+          tooltip: { mode: "index", intersect: false },
+        },
+        scales: {
+          x: { ticks: { autoSkip: false, maxRotation: 60, minRotation: 0, font: { size: 9 } } },
+          y: { beginAtZero: true },
+          ...(reference ? { y1: this._referenceAxis(reference.label) } : {}),
+        },
+      },
+    });
+  }
+
+  /**
+   * By Hazard with several variables not added together: one pie per variable, side by side, the
+   * hazards in the same colours and order in every pie, under one shared legend (a click on a hazard
+   * hides or shows it in every pie). rows: by-hips rows with `asset` (the variable's name);
+   * names: the variables in the order to draw them.
+   */
+  renderByHazardMulti(rows, metricLabel, names) {
+    this.hazInput = null;
+    this.hazMultiInput = [rows, metricLabel, names];
+    const box = document.getElementById("hazMulti");
+    const canvas = document.getElementById("chartByHazard");
+    this._clearHazMulti();
+    if (this.charts.chartByHazard) { this.charts.chartByHazard.destroy(); delete this.charts.chartByHazard; }
+    const mha = document.getElementById("mhaOpenBtn");
+    if (mha) mha.hidden = true;
+    canvas.hidden = true;
+    box.hidden = false;
+
+    const hazards = new Map();
+    rows.forEach(r => {
+      const key = r.hips_id || r.hips_name || "";
+      const h = hazards.get(key) || { key, id: r.hips_id, path: r.hips_name || "", total: 0, by: new Map() };
+      const v = Number(r.value) || 0;
+      h.total += v;
+      h.by.set(r.asset, (h.by.get(r.asset) || 0) + v);
+      hazards.set(key, h);
+    });
+    const slices = [...hazards.values()].map(h => ({ ...h, name: this.hazardName(h.id, h.path) })).sort((a, b) => b.total - a.total);
+    const palette = this._palette(slices.length);
+    this.hazardColors = new Map(slices.map((s, i) => [s.id, palette[i]]));
+    const present = new Set(rows.map(r => r.asset));
+    const vars = (names || []).filter(n => present.has(n));
+    [...present].forEach(n => { if (!vars.includes(n)) vars.push(n); });
+
+    const esc = (x) => String(x).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+    box.innerHTML = `<div class="haz-multi-title">${esc(`${t("chart_by_hazard")} - ${metricLabel}`)}</div>`
+      + `<div class="haz-multi-pies">${vars.map((_, i) => `<div class="haz-pie"><canvas id="hazPie${i}"></canvas></div>`).join("")}</div>`
+      + `<div class="haz-multi-legend">${slices.map((s, i) => `<button type="button" data-i="${i}" title="${esc(s.path)}"><span style="background:${palette[i]}"></span>${esc(s.name)}</button>`).join("")}</div>`;
+    if (!slices.length) {
+      box.querySelector(".haz-multi-pies").innerHTML = `<p class="hint">${esc(t("no_results"))}</p>`;
+      return;
+    }
+    this.hazPies = vars.map((name, i) => new Chart(document.getElementById(`hazPie${i}`).getContext("2d"), {
+      type: "pie",
+      data: { labels: slices.map(s => s.name), datasets: [{ data: slices.map(s => s.by.get(name) || 0), backgroundColor: palette, hipsPaths: slices.map(s => s.path) }] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: { display: false },
+          title: { display: true, text: name, font: { size: 11 } },
+          tooltip: { callbacks: { title: (items) => items.length ? (items[0].dataset.hipsPaths || [])[items[0].dataIndex] || items[0].label : "" } },
+        },
+      },
+    }));
+    box.querySelectorAll(".haz-multi-legend button").forEach(b => b.addEventListener("click", () => {
+      const i = Number(b.dataset.i);
+      this.hazPies.forEach(c => { c.toggleDataVisibility(i); c.update(); });
+      b.classList.toggle("off", !this.hazPies[0].getDataVisibility(i));
+    }));
+  }
+
+  _clearHazMulti() {
+    (this.hazPies || []).forEach(c => c.destroy());
+    this.hazPies = [];
+  }
+
+  // Back from several pies to the one pie.
+  _leaveHazMulti() {
+    this.hazMultiInput = null;
+    this._clearHazMulti();
+    const box = document.getElementById("hazMulti");
+    if (box) { box.hidden = true; box.innerHTML = ""; }
+    document.getElementById("chartByHazard").hidden = false;
   }
 
   renderByHazard(rows, metricLabel) {
     // kept so the multi-hazard analysis (multihazard.js) can take the card and give it back
     this.hazInput = [rows, metricLabel];
+    this._leaveHazMulti();
     if (typeof MhAnalysis !== "undefined" && MhAnalysis.onChart(metricLabel)) return;
     // hips_name is the HIPS path ("Type/Cluster/Specific Hazard"): a slice is named by the hazard's
     // own name, as in the query panel's hazard tree (a name may hold a "/" itself: "Power Outage/ or
@@ -237,10 +351,12 @@ class ChartsPanel {
   // analysis window can redraw without querying again (rerenderTimeseries).
   // kind: the period kind the rows were queried with (default: the current Temporality)
   // colors (optional): {series label: colour} - the cross view's Other and Not disaggregated
-  renderTimeseries(rows, metricLabel, reference = null, kind = null, colors = null) {
+  // preferBars: several variables not added together (Human Effect, "Sum values" off) - bars side
+  // by side in every period unless another chart type is chosen in the Time Series analysis (View)
+  renderTimeseries(rows, metricLabel, reference = null, kind = null, colors = null, preferBars = false) {
     const tsa = typeof TsAnalysis !== "undefined" ? TsAnalysis : null;
     kind = kind || (tsa ? tsa.kind() : null);
-    this.tsInput = { rows, metricLabel, reference, kind, colors };
+    this.tsInput = { rows, metricLabel, reference, kind, colors, preferBars };
     const buckets = [...new Set(rows.map(r => r.bucket))].sort();
     const assets = [...new Set(rows.map(r => r.asset))];
     const byKey = new Map(rows.map(r => [`${r.bucket}\u0000${r.asset}`, r.value]));
@@ -255,7 +371,9 @@ class ChartsPanel {
     const palette = this._palette(view.series.length).map((c, i) => (colors && colors[view.series[i].label]) || c);
 
     // the View step's chart type: lines, filled areas, bars side by side or stacked
-    const type = view.chartType || "line", bars = type === "bar" || type === "stacked";
+    let type = view.chartType || "line";
+    if (preferBars && type === "line" && view.series.length > 1) type = "bar";
+    const bars = type === "bar" || type === "stacked";
     const datasets = view.series.map((s, i) => ({
       label: s.label,
       data: s.values,
@@ -316,7 +434,7 @@ class ChartsPanel {
           ...(refSeries.length ? { y1: this._referenceAxis(refSeries.length === 1 ? refSeries[0].axisLabel : reference.axisLabel) } : {}),
         },
       },
-      plugins: [{ id: "tsaIcon", afterRender: (chart) => { this._placeTitleIcon(chart, "tsaOpenBtn"); this._placeTitleLeft(chart, "tsCrossSelect"); } }],
+      plugins: [{ id: "tsaIcon", afterRender: (chart) => { this._placeTitleIcon(chart, "tsaOpenBtn"); if (preferBars) this._hideTitleLeft("tsCrossSelect"); else this._placeTitleLeft(chart, "tsCrossSelect"); } }],
     });
     const ts = this.charts.chartTimeseries;
     if (keep && typeof ts.zoomScale === "function") ts.zoomScale("x", keep, "none");
@@ -333,7 +451,7 @@ class ChartsPanel {
 
   // Draw the Time Series again from its last input (the analysis options changed).
   rerenderTimeseries() {
-    if (this.tsInput) this.renderTimeseries(this.tsInput.rows, this.tsInput.metricLabel, this.tsInput.reference, this.tsInput.kind, this.tsInput.colors);
+    if (this.tsInput) this.renderTimeseries(this.tsInput.rows, this.tsInput.metricLabel, this.tsInput.reference, this.tsInput.kind, this.tsInput.colors, this.tsInput.preferBars);
   }
 
   // The analysis' extra lines. Patterns: trend, seasonal fit and rolling mean (dotted),
@@ -418,6 +536,7 @@ class ChartsPanel {
   // one full layout+paint pass before resizing).
   resizeAll() {
     Object.values(this.charts).forEach(c => c.resize());
+    (this.hazPies || []).forEach(c => c.resize());
   }
 
   // The reference's hue is the map's reference circles' (REFERENCE_COLOR, map.js), so

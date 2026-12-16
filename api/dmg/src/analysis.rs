@@ -870,11 +870,17 @@ impl An<'_> {
             by.push("time");
             columns.push("Temporality");
         }
+        // several human effects not added together (no combine): one row per group and effect, the
+        // effect in a last column, so they are never summed into one value
+        let per_item = target == "human" && !f.combine && f.humaneff_ids.as_ref().is_some_and(|v| v.len() > 1);
+        if per_item {
+            columns.push("Human effect");
+        }
         let d = Dims {
             hazard_level,
             geo_level,
             temporal_bucket: bucket.unwrap_or("month").into(),
-            breakdown: false,
+            breakdown: per_item,
             metric: metric.into(),
             currency: currency.into(),
         };
@@ -887,8 +893,8 @@ impl An<'_> {
         let mut keyed: Vec<Row> = rows
             .iter()
             .map(|r| {
-                let parts: Vec<Value> = by.iter().map(|dim| r.get(label(dim)).cloned().unwrap_or(Value::Null)).collect();
-                let ids: Vec<Value> = by
+                let mut parts: Vec<Value> = by.iter().map(|dim| r.get(label(dim)).cloned().unwrap_or(Value::Null)).collect();
+                let mut ids: Vec<Value> = by
                     .iter()
                     .map(|dim| match *dim {
                         "hazard" => r.get("hips_id").cloned().unwrap_or(Value::Null),
@@ -896,6 +902,10 @@ impl An<'_> {
                         _ => r.get("bucket").cloned().unwrap_or(Value::Null),
                     })
                     .collect();
+                if per_item {
+                    parts.push(r.get("asset").cloned().unwrap_or(Value::Null));
+                    ids.push(r.get("humaneff_id").cloned().unwrap_or(Value::Null));
+                }
                 json!({"parts": parts, "value": r.get("value"), "ids": ids}).as_object().cloned().unwrap()
             })
             .collect();

@@ -62,10 +62,11 @@
     </div>
 
     <div class="filter-block filter-block--scroll" id="humanEffectBlock" hidden>
-      <!-- One effect at a time; "Sum values" lets several be checked, added into one value (app.js
-           humanEffectConflicts, Damages ?combine=true) -->
+      <!-- Several effects can be checked: with "Sum values" they are added into one value (app.js
+           humanEffectConflicts, Damages ?combine=true); without it each is drawn on its own (grouped
+           bars by geography and in the time series, one pie each by hazard) -->
       <label class="target-option human-sum" data-i18n-title="human_sum_t"
-             title="Check several effects and add their values together"><input type="checkbox" id="humanSumValues"> <span data-i18n="human_sum">Sum values</span></label>
+             title="Add the checked effects together into one value (otherwise each is shown on its own)"><input type="checkbox" id="humanSumValues"> <span data-i18n="human_sum">Sum values</span></label>
       <div id="humanEffectTree" class="tree"></div>
     </div>
 
@@ -533,6 +534,8 @@
          (#mhaPanel, multihazard.js); its graph (#mhaView) takes the card while it is open. -->
     <div class="chart-card mh-card" data-focus="hazard">
       <canvas id="chartByHazard"></canvas>
+      <!-- several human effects not summed: one pie per effect under a shared legend (charts.js renderByHazardMulti) -->
+      <div id="hazMulti" class="haz-multi" hidden></div>
       <div id="mhaView" class="mha-view" hidden></div>
       <button type="button" id="mhaOpenBtn" class="tsa-open-btn" data-i18n-title="mha_open" title="Multi-hazard analysis" hidden>
         <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden="true"><path d="M6 6l6 5 6-5M12 11v7M12 18l-5-2M12 18l5-2" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="6" cy="6" r="2.4" fill="currentColor"/><circle cx="18" cy="6" r="2.4" fill="currentColor"/><circle cx="12" cy="11" r="2.4" fill="currentColor"/><circle cx="12" cy="18.5" r="2.4" fill="currentColor"/></svg>

@@ -105,6 +105,16 @@ function findTreeNodeLabel(nodes, id) {
   return null;
 }
 
+// A tree node by id, at any depth; null when absent.
+function findTreeNode(nodes, id) {
+  for (const n of nodes || []) {
+    if (n.id === id) return n;
+    const found = findTreeNode(n.children, id);
+    if (found) return found;
+  }
+  return null;
+}
+
 // Human mode's equivalent of metricLabels[state.metric]: with exactly
 // one human-effect indicator selected, that indicator IS the target
 // variable (e.g. "Deaths"), so chart titles should say so instead of
@@ -122,7 +132,61 @@ function humanTargetLabel() {
   if (state.humanSum && state.humanEffectIds.length > 1 && humanEffectTreeControl) {
     return summedLabel(state.humanEffectIds.map(id => findTreeNodeLabel(humanEffectTreeControl.nodes, id)));
   }
+  // several side by side: their names, or how many
+  if (humanMulti() && humanEffectTreeControl) {
+    const names = state.humanEffectIds.map(id => findTreeNodeLabel(humanEffectTreeControl.nodes, id)).filter(Boolean);
+    return names.length && names.length <= 3 ? names.join(", ") : t("effects_n").replace("{n}", state.humanEffectIds.length);
+  }
   return humanMetricLabel();
+}
+
+// Several human effects checked without "Sum values": each is drawn on its own (grouped bars by
+// geography and in the time series, one pie each by hazard), never added together.
+function humanMulti() {
+  return state.target === "human" && !state.humanSum && state.humanEffectIds.length > 1;
+}
+
+// The human effects' names in the order they were checked (the charts' series order).
+function humanEffectNames() {
+  return state.humanEffectIds.map(id => (humanEffectTreeControl && findTreeNodeLabel(humanEffectTreeControl.nodes, id)) || id);
+}
+
+// By Geography for several variables from the by-geography rows (one per unit and variable): the
+// same units for every variable - the 10 largest by their values together, then one 'Other' and, with
+// a geographic level, one 'Not disaggregated' (what is recorded at a coarser level), as the Damages
+// geography-distribution does for one variable. Values in a merged group combine with the
+// totalization function (sum, max, mean).
+function multiGeoDistribution(rows, names, palette, top = 10) {
+  const level = geoLevelNumber(state.geoLevel);
+  const width = level == null ? null : (level + 1) * GUUID_SEGMENT;
+  const keyOf = (r) => (width != null && !(typeof r.geo_id === "string" && r.geo_id.length === width) ? "_nd" : r.geo_id || "");
+  const units = new Map();
+  rows.forEach(r => {
+    const k = keyOf(r);
+    const u = units.get(k) || { key: k, geo_id: k.startsWith("_") ? null : r.geo_id, label: r.geo_name || "—", total: 0 };
+    u.total += Number(r.value) || 0;
+    units.set(k, u);
+  });
+  const ranked = [...units.values()].filter(u => u.key !== "_nd").sort((a, b) => b.total - a.total);
+  const kept = new Set(ranked.slice(0, top).map(u => u.key));
+  const groupOf = (r) => { const k = keyOf(r); return k === "_nd" || kept.has(k) ? k : "_other"; };
+  const order = ranked.slice(0, top).map(u => u.key);
+  if (ranked.length > top) order.push("_other");
+  if (units.has("_nd")) order.push("_nd");
+  const cells = new Map();
+  rows.forEach(r => {
+    const c = `${groupOf(r)}\u0000${r.asset}`;
+    (cells.get(c) || cells.set(c, []).get(c)).push(Number(r.value) || 0);
+  });
+  const fn = aggParam();
+  const combine = (v) => (!v || !v.length ? null : fn === "max" ? Math.max(...v) : fn === "avg" ? v.reduce((a, b) => a + b, 0) / v.length : v.reduce((a, b) => a + b, 0));
+  const present = new Set(rows.map(r => r.asset));
+  const vars = names.filter(n => present.has(n));
+  [...present].forEach(n => { if (!vars.includes(n)) vars.push(n); });
+  return {
+    units: order.map(k => (k === "_other" ? { other: true } : k === "_nd" ? { nd: true } : units.get(k))),
+    series: vars.map((n, i) => ({ name: n, color: palette[i % palette.length], values: order.map(k => combine(cells.get(`${k}\u0000${n}`))) })),
+  };
 }
 
 // "A + B + C", or "N items (sum)" past three names.
@@ -596,8 +660,8 @@ async function initGeoTree() {
 // the same people, so one headline family keeps either the headline or the breakdowns of ONE
 // dimension (age, sex, disability or poverty) - checking another drops the rest of the family.
 function humanEffectConflicts(node) {
-  // one effect at a time unless "Sum values" is on
-  if (!state.humanSum) return [...humanEffectTreeControl.checked].filter(id => id !== node.id);
+  // not summed, every effect is drawn on its own: any can be checked together
+  if (!state.humanSum) return [];
   const fam = node.extra && node.extra.family;
   if (!fam || !humanEffectTreeControl) return [];
   const out = [];
@@ -609,19 +673,26 @@ function humanEffectConflicts(node) {
   return out;
 }
 
-// "Sum values": on, several effects can be checked and are added together; off, only the first
-// checked one stays.
+// "Sum values": on, the checked effects are added together into one value (a headline and its
+// breakdowns of another dimension count the same people: turning it on keeps the first checked of
+// those); off, each checked effect is drawn on its own.
 function initHumanSumValues() {
   const box = document.getElementById("humanSumValues");
   box.checked = state.humanSum;
   box.addEventListener("change", () => {
     state.humanSum = box.checked;
-    if (!state.humanSum && state.humanEffectIds.length > 1) {
-      state.humanEffectIds = state.humanEffectIds.slice(0, 1);
-      humanEffectTreeControl.checked = new Set(state.humanEffectIds);
+    if (state.humanSum && state.humanEffectIds.length > 1) {
+      const keep = [];
+      state.humanEffectIds.forEach(id => {
+        const node = findTreeNode(humanEffectTreeControl.nodes, id);
+        const clash = node && humanEffectConflicts(node).some(c => keep.includes(c));
+        if (!clash) keep.push(id);
+      });
+      state.humanEffectIds = keep;
+      humanEffectTreeControl.checked = new Set(keep);
       humanEffectTreeControl.updateNodes(humanEffectTreeControl.nodes);
-      scheduleAutoApply();
     }
+    if (state.humanEffectIds.length > 1) scheduleAutoApply();
   });
 }
 
@@ -2017,7 +2088,8 @@ async function applyAnalysisView(v, { refresh = true } = {}) {
   geoTreeControl.updateNodes(geoNodes);
   humanEffectTreeControl.checked = new Set(state.humanEffectIds);
   humanEffectTreeControl.updateNodes(humanEffectNodes);
-  state.humanSum = state.humanEffectIds.length > 1;
+  // a view says whether its effects are added together; one from before "Sum values" was optional did
+  state.humanSum = "human_sum" in v ? !!v.human_sum : state.humanEffectIds.length > 1;
   document.getElementById("humanSumValues").checked = state.humanSum;
   syncDateInputs();
   // Metric radios are rendered per-asset (see refreshAssetList()) - this
@@ -2173,6 +2245,8 @@ async function refreshCharts() {
     return;
   }
 
+  if (humanMulti()) return refreshChartsMulti(myToken, def, filters, tsKind);
+
   const tsDim = crossState.timeseries;
   const [geoDist, byHips, plainTs, geoCross, tsCross] = await Promise.all([
     def.geographyDistribution(filters),
@@ -2205,6 +2279,30 @@ async function refreshCharts() {
   const geoColors = new Map(geoDist.map((r, i) => [r.geo_id, geoPalette[i]]).filter(([id]) => id));
   const tsx = tsCross ? crossSeries(tsCross, tsDim, (id) => (tsDim === "hazard" ? charts.hazardColors?.get(id) : geoColors.get(id))) : null;
   charts.renderTimeseries(tsx ? tsx.rows : plainTs, valueLabel, refSeries, tsKind, tsx ? tsx.colors : null);
+}
+
+// The charts for several human effects not summed: By Geography as grouped bars (one colour per
+// effect, the same in the Time Series), By Hazard as one pie per effect sharing the hazards' legend,
+// the Time Series as bars side by side in every period. The cross views (x Hazards...) need one
+// variable and are left out.
+async function refreshChartsMulti(myToken, def, filters, tsKind) {
+  const [geoRows, byHips, tsRows] = await Promise.all([
+    def.byGeography(filters),
+    def.byHips(filters, pieHazardLevel()),
+    def.timeseries(filters),
+  ]);
+  if (myToken !== chartsRefreshToken) return;
+  const names = humanEffectNames();
+  const geo = multiGeoDistribution(geoRows, names, charts._palette(names.length));
+  const geoIds = geo.units.map(u => u.geo_id).filter(Boolean);
+  const [refValues, refSeries] = await Promise.all([referenceValuesFor(geoIds), referenceSeries()]);
+  if (myToken !== chartsRefreshToken) return;
+  const valueLabel = def.valueLabel();
+  const geoRef = refValues && { label: refValues.label, values: geo.units.map(u => (u.geo_id ? refValues.values.get(u.geo_id) ?? null : null)) };
+  charts.renderByHazardMulti(byHips, valueLabel, names);
+  charts.renderByGeographyMulti(geo, valueLabel, def.chartTitlePrefix, geoRef);
+  const colors = Object.fromEntries(geo.series.map(s => [s.name, s.color]));
+  charts.renderTimeseries(tsRows, valueLabel, refSeries, tsKind, colors, true);
 }
 
 // ---------------- Results table (4th results card) ----------------
@@ -2251,7 +2349,8 @@ async function refreshResultsTable() {
   const myToken = ++tableRefreshToken;
   const def = TARGET_DEFS[state.target];
   const active = activeTotalizationDimensions();
-  const valueLabel = def.valueLabel();
+  // several effects not summed: the table names each in its own column, the value column is generic
+  const valueLabel = humanMulti() ? t("tsa_value") : def.valueLabel();
 
   const params = {
     ...def.filters(),
@@ -2306,7 +2405,7 @@ async function refreshResultsTable() {
   // with which totalization controls are active.
   const { total_count, columns, rows } = result;
   const colCount = columns.length + 1;
-  const colKey = { "HIPS": "hips", "Geographic levels": "geographic_levels", "Temporality": "temporality" };
+  const colKey = { "HIPS": "hips", "Geographic levels": "geographic_levels", "Temporality": "temporality", "Human effect": "target_human" };
   headEl.innerHTML = `<tr>${columns.map(c => `<th>${esc(colKey[c] ? t(colKey[c]) : c)}</th>`).join("")}<th>${esc(valueLabel)}</th></tr>`;
   bodyEl.innerHTML = rows.length
     ? rows.map(r => `<tr>${r.parts.map(p => `<td>${esc(p)}</td>`).join("")}<td>${r.value != null ? Number(r.value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : "—"}</td></tr>`).join("")
