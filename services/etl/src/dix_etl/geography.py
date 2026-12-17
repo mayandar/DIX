@@ -48,22 +48,76 @@ def shared_database(region_id: str, di_geo: dict) -> bool:
 
 
 class Places:
-    """Datacard codes -> geo_ids (DIX_4 getGeo: level 3 by geo_cod2, else level 2 by geo_cod1, level 1 by geo_cod0, else the country)."""
+    """Datacard codes -> geo_ids (DIX_4 getGeo: level 3 by geo_cod2, else level 2 by geo_cod1, level 1 by geo_cod0, else the country).
+    An extra source (etl.sources) starts at its base level and its code map names existing DIX units."""
 
-    def __init__(self, region_id: str):
+    def __init__(self, region_id: str, source: dict | None = None):
+        self.base = (source or {}).get("base_level") or 1
         self.by_level: dict[int, dict[str, str]] = {}
-        for level in range(4):
+        for level in range(self.base + 3):
             codes: dict[str, str] = {}
             for u in sorted(level_units(region_id, level), key=lambda u: u["geo_id"]):
                 codes.setdefault(str(u["code"]), u["geo_id"])
             self.by_level[level] = codes
         self.country = next(iter(self.by_level[0].values()), None)
+        # source code -> geo_id of the DIX unit it was mapped to (at any level)
+        self.alias = {}
+        for src, dix_code in ((source or {}).get("code_map") or {}).items():
+            geo = next((c[str(dix_code)] for c in self.by_level.values() if str(dix_code) in c), None)
+            if geo:
+                self.alias[str(src)] = geo
 
     def find(self, cod0, cod1, cod2) -> str | None:
-        for level, code in ((3, cod2), (2, cod1), (1, cod0)):
-            if code is not None and str(code) in self.by_level.get(level, {}):
-                return self.by_level[level][str(code)]
+        for offset, code in ((2, cod2), (1, cod1), (0, cod0)):
+            if code is None or code == "":
+                continue
+            code = str(code)
+            if code in self.alias:
+                return self.alias[code]
+            if code in self.by_level.get(self.base + offset, {}):
+                return self.by_level[self.base + offset][code]
         return self.country
+
+
+def import_source_geography(region: dict, source: dict, di_geo: dict, only_missing: bool = False,
+                            source_crs: str | None = None) -> dict:
+    """An extra DesInventar database of the region (a state, a city): its levels go from the source's base
+    level down, added to the region's existing units. Codes in its map are existing DIX units - not created
+    again, their children hang from them; geometries come from <maps_dir>/<REG>_<source>.zip and are set
+    only on the units this source adds."""
+    reg, base = region["region_id"], source["base_level"]
+    code_map = {str(k): str(v) for k, v in (source.get("code_map") or {}).items()}
+    out = {"source": source["di_country"], "base_level": base, "levels": {}, "mapped": len(code_map)}
+    shapefiles = []
+    for index in sorted(di_geo, key=int):
+        val = di_geo[index]
+        level = base + int(index)
+        items = val.get("items") or {}
+        if not items:
+            continue
+        units = [{"code": str(code), "name": u["name"],
+                  "label": strip_accents(u.get("label") or u["name"]).upper(),
+                  "parent_code": code_map.get(str(u.get("parent") or ""), u.get("parent") or None)}
+                 for code, u in items.items() if isinstance(u.get("name"), str) and str(code) not in code_map]
+        if not units:
+            out["levels"][level] = {"mapped_only": len(items)}
+            continue
+        if level == 1:  # under the country: no parent code
+            for u in units:
+                u["parent_code"] = None
+        res = dix.put_level_units(reg, level, units)
+        out["levels"][level] = {"created": len(res["created"]), "updated": res["updated"],
+                                "missing_parent": len(res["missing_parent"]),
+                                "mapped": len(items) - len(units)}
+        if res["missing_parent"]:
+            log.warning("GEO: [%s] %s level %s units without their parent (e.g. %s)", reg, len(res["missing_parent"]),
+                        level, res["missing_parent"][:5])
+        if isinstance(val.get("filename"), str) and val.get("col_code"):
+            shapefiles.append({"level": level, "file": val["filename"].replace("\\", "/").split("/")[-1],
+                               "colcode": val["col_code"], "skip": set(code_map)})
+    out["geometries"] = import_shapes(reg, shapefiles, only_missing, source_crs,
+                                      archive_name=f"{reg}_{source['di_country']}.zip")
+    return out
 
 
 def import_geography(region: dict, di_geo: dict, force: bool = False, only_missing: bool = False,
@@ -161,11 +215,11 @@ def in_wgs84(geom: dict) -> bool:
 
 
 def import_shapes(region_id: str, shapefiles: list[dict], only_missing: bool = False,
-                  source_crs: str | None = None) -> dict:
+                  source_crs: str | None = None, archive_name: str | None = None) -> dict:
     """Geometries from <maps_dir>/<REG>.zip (DesInventar maps), matched to units by the level's code column;
     with only_missing, units that already have a geometry are left as they are; source_crs (e.g. EPSG:32733)
     replaces the shapefiles' .prj when that one is wrong."""
-    archive = Path(settings.etl_maps_dir) / f"{region_id}.zip"
+    archive = Path(settings.etl_maps_dir) / (archive_name or f"{region_id}.zip")
     if not shapefiles:
         return {"skipped": "no shapefiles in the geography list"}
     if not archive.is_file():
@@ -211,6 +265,8 @@ def import_shapes(region_id: str, shapefiles: list[dict], only_missing: bool = F
                 except Exception as e:  # noqa: BLE001 - pyshp raises KeyError/struct errors on broken records
                     unreadable += 1
                     log.warning("GEO: level %s shape %s unreadable (%s: %s)", spec["level"], i, type(e).__name__, e)
+            for c in spec.get("skip") or ():  # an extra source's mapped units keep their own outline
+                geometries.pop(c, None)
             bad = [c for c, g in geometries.items() if not in_wgs84(g)]
             if bad:
                 out[spec["level"]] = {"skipped": f"{len(bad)} geometries outside longitude/latitude after "

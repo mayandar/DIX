@@ -6,6 +6,8 @@
 #   dix-etl -c COL -d reclassify [--dry-run]                      re-match records after HIPs rules change
 #   dix-etl -c COL -u geofiles | setup | disrecords | resendDR | deleteDR | syncDR   DIX -> DTS/DELTA
 #   dix-etl -c COL -u geofiles [--dry-run]   geography files, zipped and sent to DELTA division/upload
+#   dix-etl -c IND --add-source 033 [--base-level 1] [--map 019=021,...]   an extra (subnational) database
+#   dix-etl -c IND --source 033 -d geography | effects | hazards | datacards   imported into the region
 # Without -c every registered region runs. A region must be registered
 # before anything runs on it; two runs never work on the same region at
 # once (advisory lock). Each command is recorded in etl.runs. DIX is read
@@ -53,9 +55,44 @@ def register(region_id: str, di_country: str | None) -> None:
     log.info("[%s] registered (DesInventar '%s', %s admin levels)", region_id, country, len(geo))
 
 
+def parse_map(text: str | None) -> dict | None:
+    """--map 019=021,IND005=005 -> {"019": "021", "IND005": "005"}."""
+    if not text:
+        return None
+    out = {}
+    for pair in text.split(","):
+        if "=" not in pair:
+            raise SystemExit(f"--map {pair!r}: give SOURCE_CODE=DIX_CODE")
+        k, v = pair.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def add_source(region_id: str, di_country: str, base_level: int | None, code_map: dict | None) -> None:
+    """Adds an extra DesInventar database to a region after checking DesInventar has it and that its mapped
+    codes are DIX units of the region; the region is registered when it is not (with no database of its own)."""
+    di_country = di_country.lower()
+    geo = peers.di_get(f"geographylist?country={di_country}").get("geo")
+    if not geo:
+        raise SystemExit(f"DesInventar has no geography for '{di_country}' - source not added")
+    for src, code in (code_map or {}).items():
+        if not dix.unit_by_code(region_id, code):
+            raise SystemExit(f"--map {src}={code}: {region_id} has no admin unit with code {code}")
+    if not store.regions(region_id):
+        dix.put_region(region_id, sources="DI.net")
+        store.set_region(region_id)
+    store.set_source(region_id, di_country, base_level, code_map)
+    log.info("[%s] source '%s' added (%s levels from admin level %s, %s mapped codes)", region_id, di_country,
+             len(geo), base_level or 1, len(code_map or {}))
+
+
 def run_command(region: dict, command: str, args) -> dict:
     reg = region["region_id"]
     country = (region.get("di_country") or reg).lower()
+    source = region.get("source")
+    if source and command == "geography":
+        return geography.import_source_geography(region, source, peers.di_get(f"geographylist?country={country}").get("geo") or {},
+                                                 only_missing=args.only_missing, source_crs=args.source_crs)
     if command == "geography":
         return geography.import_geography(region, peers.di_get(f"geographylist?country={country}").get("geo") or {},
                                           force=args.force, only_missing=args.only_missing,
@@ -72,10 +109,16 @@ def run_command(region: dict, command: str, args) -> dict:
         return hazards.learn_rules(region, peers.di_get(f"hazardslist?country={country}").get("hazards") or {},
                                    Translator(region.get("lang")))
     if command == "reclassify":
-        return hazards.reclassify(region, peers.di_get(f"hazardslist?country={country}").get("hazards") or {},
-                                  dry_run=args.dry_run)
+        # the region's own database and its extra ones: every record's event code is known
+        di_hazards = {}
+        for code in [country] + [s["di_country"] for s in store.sources(reg)]:
+            try:
+                di_hazards.update(peers.di_get(f"hazardslist?country={code}").get("hazards") or {})
+            except Exception as e:  # noqa: BLE001 - a region made only of extra sources has no database of its own
+                log.info("[%s] no hazards list for '%s' (%s)", reg, code, type(e).__name__)
+        return hazards.reclassify(region, di_hazards, dry_run=args.dry_run)
     if command == "datacards":
-        completed = store.completed_import(reg)
+        completed = store.completed_import(reg, source["di_country"] if source else None)
         if not completed:
             # the codes of the cards must have their HIPs rules before the cards are matched
             hazards.learn_rules(region, peers.di_get(f"hazardslist?country={country}").get("hazards") or {},
@@ -116,6 +159,10 @@ def main(argv=None) -> int:
     parser.add_argument("--register", action="store_true", help="Add the region (-c) after checking DesInventar has it")
     parser.add_argument("--di-country", help="--register: DesInventar country code when it differs from the region id")
     parser.add_argument("--setup", help="Region's DTS/DELTA API: URL=myurl,KEY=mykey (either may be left out)")
+    parser.add_argument("--add-source", metavar="DI_CODE", help="Add an extra DesInventar database (a state, a city) to the region (-c)")
+    parser.add_argument("--base-level", type=int, help="--add-source: DIX admin level of the source's first level (default 1)")
+    parser.add_argument("--map", help="--add-source: source codes that are existing DIX units, SOURCE=DIX,... (e.g. 019=021)")
+    parser.add_argument("--source", metavar="DI_CODE", help="-d geography|effects|hazards|datacards from this extra database of the region")
     parser.add_argument("--max-pages", type=int, help="datacards: stop after N pages (testing; the import stays unfinished)")
     parser.add_argument("--force", action="store_true", help="geography: also add/update levels that already have units; datacards: also write again the cards already in DIX (overwrites their records from DesInventar)")
     parser.add_argument("--only-missing", action="store_true", help="geography: add boundaries only to units without one")
@@ -125,14 +172,16 @@ def main(argv=None) -> int:
     args = parser.parse_args(argv)
     logging.basicConfig(format="[%(levelname)s] %(message)s", level=logging.INFO)
     logging.getLogger("httpx").setLevel(logging.WARNING)
-    if not (args.download or args.upload or args.setup or args.register):
-        parser.error("give -d, -u, --register or --setup")
+    if not (args.download or args.upload or args.setup or args.register or args.add_source):
+        parser.error("give -d, -u, --register, --add-source or --setup")
     if args.country:
         args.country = args.country.strip().upper()
         if not REGION_ID.match(args.country):
             parser.error(f"-c {args.country}: a region id is an ISO3 code (3 letters)")
-    if (args.setup or args.register) and not args.country:
-        parser.error("--register and --setup need -c")
+    if (args.setup or args.register or args.add_source or args.source) and not args.country:
+        parser.error("--register, --add-source, --source and --setup need -c")
+    if args.source and (args.upload or args.download not in ("geography", "effects", "hazards", "datacards")):
+        parser.error("--source goes with -d geography, effects, hazards or datacards")
 
     # datacards are written by ETL_WORKERS threads; the region lock keeps one more connection
     db.init_pool(settings.conninfo, 1, settings.etl_workers + 2, "dix_etl")
@@ -140,6 +189,8 @@ def main(argv=None) -> int:
     try:
         if args.register:
             register(args.country, args.di_country)
+        if args.add_source:
+            add_source(args.country, args.add_source, args.base_level, parse_map(args.map))
         if args.country and not store.regions(args.country):
             log.error("[%s] is not a registered region - add it with: dix-etl -c %s --register", args.country,
                       args.country)
@@ -151,6 +202,13 @@ def main(argv=None) -> int:
             store.set_region(args.country, fields.get("URL"), fields.get("KEY"))
             log.info("[%s] DELTA %s updated", args.country, " and ".join(k for k in ("URL", "KEY") if fields.get(k)))
         regions = store.regions(args.country)
+        if args.source:
+            found = store.sources(args.country, args.source)
+            if not found:
+                log.error("[%s] has no source '%s' - add it with: dix-etl -c %s --add-source %s", args.country,
+                          args.source, args.country, args.source)
+                return 2
+            regions = [{**r, "di_country": found[0]["di_country"], "source": found[0]} for r in regions]
         for command in [c for c in (args.download, args.upload) if c]:
             for region in regions:
                 reg = region["region_id"]

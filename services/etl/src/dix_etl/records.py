@@ -117,8 +117,9 @@ def import_datacards(region: dict, max_pages: int | None = None, completed: dict
             "DIX is now where its records are collected - DesInventar is not imported again")
     country = (region.get("di_country") or reg).lower()
     links = region_links(reg)
-    hips, places = Hips(), Places(reg)
-    own = shared_database(reg, peers.di_get(f"geographylist?country={country}").get("geo") or {})
+    source = region.get("source")  # an extra DesInventar database of the region (etl.sources)
+    hips, places = Hips(), Places(reg, source)
+    own = not source and shared_database(reg, peers.di_get(f"geographylist?country={country}").get("geo") or {})
     existing = set() if force else dix.record_ids(reg)
     stats = Counter()
     errors: dict[str, list[str]] = {}
@@ -162,5 +163,7 @@ def import_datacards(region: dict, max_pages: int | None = None, completed: dict
     if max_pages is not None and page not in ("nonext", "None"):
         stats["partial"] = 1  # stopped by --max-pages: the import is not finished
     refreshed = dix.refresh_views() if stats["sent"] else None
+    if source:
+        stats["source"] = source["di_country"]  # the run belongs to that source (store.completed_import)
     return {"source_records": total, **dict(stats), "refreshed": bool(refreshed),
             "errors": {k: v[:50] for k, v in errors.items()}}

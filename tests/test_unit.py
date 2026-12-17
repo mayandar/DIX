@@ -818,3 +818,18 @@ def test_etl_shared_database():
     assert shared_database("VUT", pacific)
     assert not shared_database("COL", {"0": {"items": {"05": {"name": "Antioquia"}}}})
     assert not shared_database("COL", {})
+
+
+def test_etl_places_extra_source(monkeypatch):
+    from dix_etl import geography
+    units = {0: [{"code": "NGA", "geo_id": "00001"}], 1: [{"code": "NGA031", "geo_id": "0000100031"}],
+             2: [{"code": "NGA031005", "geo_id": "000010003100005"}],
+             3: [{"code": "EGB01", "geo_id": "00001000310000500001"}]}
+    monkeypatch.setattr(geography, "level_units", lambda reg, level: units.get(level, []))
+    p = geography.Places("NGA", {"base_level": 2, "code_map": {"EGB": "NGA031005", "XXX": "NGA031"}})
+    assert p.find("EGB", "EGB01", None) == "00001000310000500001"  # ward: source level 1 -> DIX level 3
+    assert p.find("EGB", None, None) == "000010003100005"          # LGA through the map
+    assert p.find("XXX", None, None) == "0000100031"               # mapped to the state
+    assert p.find("ZZZ", None, None) == "00001"                    # unknown: the country
+    plain = geography.Places("NGA")
+    assert plain.find("NGA031", None, None) == "0000100031"

@@ -129,8 +129,16 @@ def classify(index: str, val: dict, catalog: dict, region: dict, translator: Tra
                                    "codeqt_tot": f"={index}", "sector_id": sector, "kind": kind}}
 
 
+def _with_region_links(region_id: str, links: list[dict]) -> list[dict]:
+    """links plus the region's current ones: an extra source adds its effects, it never drops another's."""
+    keys = ("humaneff_id", "sector_id", "asset_id")
+    current = [{k: lk[k] for k in keys if lk.get(k)} for lk in dix.effects_catalog(region_id)["links"]]
+    return current + links
+
+
 def sync_effects(region: dict, di_effects: dict, translator: Translator) -> dict:
-    """Creates the region-defined effects and replaces the region's effect links (schema dmg)."""
+    """Creates the region-defined effects and replaces the region's effect links (schema dmg); for an
+    extra source (region["source"]) the links are added to the region's."""
     if not di_effects:
         # an empty list means the download failed: don't drop the region's effects
         return {"variables": 0, "skipped": "empty effects list"}
@@ -163,6 +171,8 @@ def sync_effects(region: dict, di_effects: dict, translator: Translator) -> dict
                 created["asset"] += 1
             links.append({"asset_id": effid})
     # one link per effect
+    if region.get("source"):
+        links = _with_region_links(region["region_id"], links)
     unique = {(lk.get("humaneff_id"), lk.get("sector_id"), lk.get("asset_id")): lk for lk in links}
     result = dix.set_region_links(region["region_id"], list(unique.values()))
     return {"variables": len(di_effects), "links": len(unique), "created": created,
@@ -178,10 +188,12 @@ def sync_base_effects(region: dict, card: dict) -> dict:
     if not fields:
         return {"variables": 0, "skipped": "empty effects list and no datacard"}
     catalog = dix.effects_catalog(region["region_id"])
-    if catalog["links"]:
+    if catalog["links"] and not region.get("source"):
         return {"variables": 0, "skipped": "empty effects list; the region's links are kept"}
     plain = {**region, "lang": "en"}  # base fields only: no translation is ever asked
     links = [out["link"] for k in fields if (out := classify(k, {}, catalog, plain, None)) and "link" in out]
+    if region.get("source"):
+        links = _with_region_links(region["region_id"], links)
     unique = {(lk.get("humaneff_id"), lk.get("sector_id"), lk.get("asset_id")): lk for lk in links}
     result = dix.set_region_links(region["region_id"], list(unique.values()))
     log.info("[%s] effects list empty: %s standard fields of the cards linked to %s base effects",

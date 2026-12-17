@@ -62,6 +62,14 @@ def put_region(reg_id: str, name: str | None = None, sources: str | None = None)
                         "WHERE region_id = %s", [*fields.values(), reg_id])
 
 
+def unit_by_code(reg_id: str, code: str) -> dict | None:
+    """The region's admin unit with this code, at any level (an extra source's --map target)."""
+    return fetch_one("""SELECT ld.guuid AS geo_id, ld.lay_id, ld.name FROM geo.layer_data ld
+                        JOIN geo.layers l ON l.lay_id = ld.lay_id
+                        WHERE l.reg_id = %s AND l.laytype_id = 'admin' AND ld.code = %s
+                        ORDER BY ld.lay_id LIMIT 1""", (reg_id, str(code)))
+
+
 def level_units(reg_id: str, level: int) -> list[dict]:
     """The region's admin units at one level (0 = country); none when the level does not exist."""
     return fetch_all(f"SELECT {GEO_COLUMNS} {GEO_FROM} WHERE ld.lay_id = %s ORDER BY ld.guuid",

@@ -133,13 +133,38 @@ def finish_run(run_id: str, status: str, stats: dict, report: str | None = None,
     )
 
 
-def completed_import(region_id: str) -> dict | None:
-    """The region's finished DesInventar datacards import (done, all pages, no card failed), if any."""
+def completed_import(region_id: str, source: str | None = None) -> dict | None:
+    """The region's finished DesInventar datacards import (done, all pages, no card failed), if any: of its
+    own database, or of one of its extra sources (etl.sources)."""
     return fetch_one(
         """SELECT run_id, finished_at FROM etl.runs WHERE region_id = %s AND command = 'datacards'
            AND status = 'done' AND COALESCE((stats->>'failed')::int, 0) = 0
            AND COALESCE((stats->>'partial')::int, 0) = 0
-           ORDER BY finished_at DESC LIMIT 1""", (region_id,))
+           AND stats->>'source' IS NOT DISTINCT FROM %s
+           ORDER BY finished_at DESC LIMIT 1""", (region_id, source))
+
+
+# ---------------------------------------------------------------- extra sources
+
+def sources(region_id: str, di_country: str | None = None) -> list[dict]:
+    """The region's extra DesInventar databases (etl.sources), or one of them."""
+    sql = "SELECT region_id, di_country, base_level, code_map FROM etl.sources WHERE region_id = %s"
+    if di_country:
+        return fetch_all(sql + " AND di_country = %s", (region_id, di_country.lower()))
+    return fetch_all(sql + " ORDER BY di_country", (region_id,))
+
+
+def set_source(region_id: str, di_country: str, base_level: int | None, code_map: dict | None) -> None:
+    """Adds or updates an extra DesInventar database of the region; None keeps a value, a map is merged."""
+    execute(
+        """INSERT INTO etl.sources (region_id, di_country, base_level, code_map)
+           VALUES (%s, %s, COALESCE(%s, 1), COALESCE(%s, '{}'::jsonb))
+           ON CONFLICT (region_id, di_country) DO UPDATE SET
+             base_level = COALESCE(%s, etl.sources.base_level),
+             code_map = etl.sources.code_map || COALESCE(%s, '{}'::jsonb), updated_at = now()""",
+        (region_id, di_country.lower(), base_level, Jsonb(code_map) if code_map else None,
+         base_level, Jsonb(code_map) if code_map else None),
+    )
 
 
 def log_transfer(run_id: str | None, region_id: str, record_id: str, log: str) -> None:
