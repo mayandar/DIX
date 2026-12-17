@@ -1642,6 +1642,9 @@ body.geo-picking .loading-overlay { pointer-events: none; background: transparen
 .public-report:hover, .public-report:focus-visible { border-color: var(--accent, #2563eb); }
 .public-report-summary { font-size: 12px; color: var(--text-muted); }
 .users-table { width: 100%; border-collapse: collapse; font-size: 12px; margin: 4px 0 12px; }
+.users-scroll { max-height: 220px; overflow-y: auto; margin: 4px 0 12px; }
+.users-scroll .users-table { margin: 0; }
+#regionsAccessFilter { width: 100%; margin: 4px 0; }
 .users-table th, .users-table td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--border, #ddd); vertical-align: top; }
 .users-revoked { opacity: .5; }
 .key-form { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }

@@ -802,6 +802,13 @@
     </table>
     <p id="resetLinkMade" class="hint" hidden><span id="resetLinkWho"></span>
       <input id="resetLinkValue" readonly></p>
+    <strong data-i18n="regions_access_title">Regions</strong>
+    <p class="hint" data-i18n="regions_access_hint">A private region is seen and queried by administrators only; public ones by everyone who may read.</p>
+    <input id="regionsAccessFilter" type="search" data-i18n-placeholder="regions_access_filter" placeholder="Filter by code or name">
+    <div class="users-scroll"><table class="users-table">
+      <thead><tr><th data-i18n="regions_access_col_region">Region</th><th data-i18n="regions_access_col_access">Access</th></tr></thead>
+      <tbody id="regionsAccessBody"></tbody>
+    </table></div>
     <strong data-i18n="keys_title">API keys (MCP clients)</strong>
     <table class="users-table">
       <thead><tr><th data-i18n="keys_col_name">Name</th><th data-i18n="keys_col_scopes">Scopes</th><th data-i18n="keys_col_expires">Expires</th><th data-i18n="keys_col_used">Last used</th><th></th></tr></thead>

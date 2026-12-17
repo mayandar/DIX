@@ -46,10 +46,28 @@ fn rows(v: Vec<dix_common::Row>) -> ApiResult<Response> {
     ok(v)
 }
 
-async fn list_regions(State(c): S, mut qs: Q) -> ApiResult<Response> {
+async fn list_regions(State(c): S, caller: Caller, mut qs: Q) -> ApiResult<Response> {
     let all = qs.bool("all", false);
     qs.finish()?;
-    rows(q::list_regions(&c.db, !all).await?)
+    rows(q::list_regions(&c.db, !all, caller.allows("sys:admin")).await?)
+}
+
+#[derive(Deserialize)]
+struct AccessIn {
+    access: String,
+}
+
+/// An administrator makes a region public (anyone who may read) or private (administrators only).
+async fn put_region_access(State(c): S, caller: Caller, Path(reg_id): Path<String>, raw: Bytes) -> ApiResult<Response> {
+    caller.require("sys:admin")?;
+    let b: AccessIn = body(&raw)?;
+    if !["public", "private"].contains(&b.access.as_str()) {
+        return Err(ApiError::bad_request("access must be public or private"));
+    }
+    match q::set_region_access(&c.db, &reg_id, &b.access).await? {
+        Some(r) => ok(r),
+        None => Err(ApiError::not_found(format!("Region '{reg_id}' not found"))),
+    }
 }
 
 async fn get_region(State(c): S, Path(reg_id): Path<String>) -> ApiResult<Response> {
@@ -245,6 +263,7 @@ fn api(core: Arc<Core>) -> Router {
     Router::new()
         .route(&format!("{p}/regions"), get(list_regions))
         .route(&format!("{p}/regions/{{reg_id}}"), get(get_region).put(put_region))
+        .route(&format!("{p}/regions/{{reg_id}}/access"), put(put_region_access))
         .route(&format!("{p}/regions/{{reg_id}}/levels"), get(region_levels))
         .route(&format!("{p}/regions/{{reg_id}}/layers"), get(region_layers))
         .route(&format!("{p}/regions/{{reg_id}}/levels/{{level}}/units"), get(level_units).put(put_level_units))
@@ -278,7 +297,7 @@ impl Tools for GeoTools {
             let db = &c.db;
             let e = |e: dix_common::db::DbError| e.0;
             Ok(match name {
-                "list_regions" => json!(q::list_regions(db, true).await.map_err(e)?),
+                "list_regions" => json!(q::list_regions(db, true, false).await.map_err(e)?),
                 "get_region_levels" => json!(q::region_levels(db, &a.regions("reg_id").unwrap_or_default()).await.map_err(e)?),
                 "search_geography" => {
                     let reg = a.regions("reg_id").unwrap_or_else(|| c.settings.default_reg_id.clone());

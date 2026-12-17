@@ -29,14 +29,34 @@ pub fn geo_columns() -> String {
 
 pub const GEO_FROM: &str = "FROM geo.layer_data ld JOIN geo.layers l ON l.lay_id = ld.lay_id";
 
-pub async fn list_regions(db: &Db, only_with_layers: bool) -> DbResult<Vec<Row>> {
-    let w = if only_with_layers { "WHERE EXISTS (SELECT 1 FROM geo.layers l WHERE l.reg_id = r.region_id)" } else { "" };
-    db.all(&format!("SELECT r.region_id, r.name, r.description, r.lang, r.tags FROM geo.region r {w} ORDER BY r.name"), &[]).await
+/// The regions; private ones (geo.region.access, migration 032) only with include_private (administrators).
+pub async fn list_regions(db: &Db, only_with_layers: bool, include_private: bool) -> DbResult<Vec<Row>> {
+    let mut w = vec!["true"];
+    if only_with_layers {
+        w.push("EXISTS (SELECT 1 FROM geo.layers l WHERE l.reg_id = r.region_id)");
+    }
+    if !include_private {
+        w.push("r.access = 'public'");
+    }
+    db.all(
+        &format!("SELECT r.region_id, r.name, r.description, r.lang, r.tags, r.access FROM geo.region r WHERE {} ORDER BY r.name", w.join(" AND ")),
+        &[],
+    )
+    .await
+}
+
+/// Sets a region's accessibility (public | private); None when the region does not exist.
+pub async fn set_region_access(db: &Db, reg_id: &str, access: &str) -> DbResult<Option<Row>> {
+    db.one(
+        "UPDATE geo.region SET access = %s, updated = now() WHERE region_id = %s RETURNING region_id, name, access",
+        &params![access, reg_id],
+    )
+    .await
 }
 
 pub async fn get_region(db: &Db, reg_id: &str) -> DbResult<Option<Row>> {
     let row = db
-        .one("SELECT region_id, name, description, lang, tags, created, updated FROM geo.region WHERE region_id = %s", &params![reg_id])
+        .one("SELECT region_id, name, description, lang, tags, access, created, updated FROM geo.region WHERE region_id = %s", &params![reg_id])
         .await?;
     let Some(mut row) = row else { return Ok(None) };
     row.insert("levels".into(), Value::Array(region_levels(db, reg_id).await?.into_iter().map(Value::Object).collect()));

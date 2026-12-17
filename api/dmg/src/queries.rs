@@ -260,12 +260,17 @@ pub async fn hips_tree(db: &Db, cat: &str, reg_id: Option<&str>) -> DbResult<Val
 // ------------------------------------------------------------ dimensions
 
 /// Regions that have published records (the dashboard's region switcher).
-pub async fn regions_with_records(db: &Db) -> DbResult<Vec<Row>> {
+/// The regions with published records; private ones (geo.region.access) only for administrators.
+pub async fn regions_with_records(db: &Db, include_private: bool) -> DbResult<Vec<Row>> {
+    let w = if include_private { "" } else { "WHERE g.access = 'public'" };
     db.all(
-        "SELECT g.region_id, g.name, x.records FROM geo.region g
+        &format!(
+            "SELECT g.region_id, g.name, g.access, x.records FROM geo.region g
            JOIN (SELECT reg_id, count(*) AS records FROM dmg.records WHERE status = 'published' GROUP BY reg_id) x
              ON x.reg_id = g.region_id
-           ORDER BY g.name",
+           {w}
+           ORDER BY g.name"
+        ),
         &[],
     )
     .await

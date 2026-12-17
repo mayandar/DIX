@@ -158,6 +158,7 @@ Master list of regions. A region is usually a country (ISO3 code); every other s
 | region_rules | text | | | Native admin structure: `lev0- code, lev1- code, ...` |
 | created, updated | timestamp | | | |
 | tags | text | | | Free tags |
+| access | text | NN | | `public` (default) or `private`: administrators only (migration 032) |
 
 #### `geo.layer_type` - kinds of layer (7 rows)
 

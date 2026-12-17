@@ -34,6 +34,13 @@ pub const API_KEY_PREFIX: &str = "dix_";
 /// spends the provider's credits) are for signed-in users only.
 pub const PRIVATE_SERVICES: &[&str] = &["rpt"];
 const KEY_CACHE_TTL: Duration = Duration::from_secs(60);
+/// How long the list of private regions (geo.region.access, migration 032) is kept.
+const PRIVATE_REGIONS_TTL: Duration = Duration::from_secs(15);
+/// Request fields that name a region (query string, MCP arguments, JSON bodies); Hazards' country is
+/// an ISO3 code, the region id of a country.
+pub const REGION_FIELDS: &[&str] = &["reg_id", "region_id", "region", "country", "countries"];
+/// Largest JSON body read for region names (bigger ones are passed on unread).
+const REGION_BODY_MAX: usize = 16 * 1024 * 1024;
 /// Most keys held at once (valid ones only: random key strings must not grow it).
 const KEY_CACHE_MAX: usize = 10_000;
 
@@ -122,6 +129,7 @@ pub struct Auth {
     pub public_prefixes: Vec<String>,
     pub db: Db,
     cache: Arc<Mutex<HashMap<String, (Instant, Principal)>>>,
+    private_regions: Arc<Mutex<Option<(Instant, HashSet<String>)>>>,
 }
 
 impl Auth {
@@ -134,7 +142,24 @@ impl Auth {
             public_prefixes,
             db,
             cache: Default::default(),
+            private_regions: Default::default(),
         }
+    }
+
+    /// The private regions (geo.region.access = 'private'), cached PRIVATE_REGIONS_TTL; none when the
+    /// column is missing (before migration 032 every region is public).
+    pub async fn private_regions(&self) -> HashSet<String> {
+        if let Some((at, set)) = self.private_regions.lock().unwrap().as_ref()
+            && at.elapsed() < PRIVATE_REGIONS_TTL
+        {
+            return set.clone();
+        }
+        let set: HashSet<String> = match self.db.all("SELECT region_id FROM geo.region WHERE access = 'private'", &[]).await {
+            Ok(rows) => rows.iter().filter_map(|r| r.get("region_id").and_then(|v| v.as_str()).map(str::to_uppercase)).collect(),
+            Err(_) => HashSet::new(),
+        };
+        *self.private_regions.lock().unwrap() = Some((Instant::now(), set.clone()));
+        set
     }
 
     async fn verify_api_key(&self, key: &str) -> Option<Principal> {
@@ -256,7 +281,12 @@ pub async fn middleware(State(auth): State<Arc<Auth>>, mut req: Request, next: N
     }
     let has_credentials = req.headers().contains_key(header::AUTHORIZATION) || req.headers().contains_key("x-api-key");
     if auth.mode == AuthMode::Public && !has_credentials && !PRIVATE_SERVICES.contains(&auth.service_key.as_str()) {
-        req.extensions_mut().insert(Principal::anonymous_read());
+        let p = Principal::anonymous_read();
+        let mut req = match check_private_regions(&auth, &p, req).await {
+            Ok(r) => r,
+            Err(resp) => return resp,
+        };
+        req.extensions_mut().insert(p);
         return next.run(req).await;
     }
     let Some(principal) = auth.authenticate(req.headers()).await else {
@@ -266,8 +296,112 @@ pub async fn middleware(State(auth): State<Arc<Auth>>, mut req: Request, next: N
     if !principal.allows(&scope) {
         return deny(StatusCode::FORBIDDEN, &format!("Token lacks scope '{scope}'"));
     }
+    let mut req = match check_private_regions(&auth, &principal, req).await {
+        Ok(r) => r,
+        Err(resp) => return resp,
+    };
     req.extensions_mut().insert(principal);
     next.run(req).await
+}
+
+/// Region ids named by a JSON value: REGION_FIELDS keys at any depth, as a string ("COL",
+/// "COL,ECU") or a list of strings.
+pub fn regions_in_json(v: &serde_json::Value, out: &mut HashSet<String>) {
+    match v {
+        serde_json::Value::Object(m) => {
+            for (k, x) in m {
+                if REGION_FIELDS.contains(&k.as_str()) {
+                    match x {
+                        serde_json::Value::String(s) => out.extend(split_regions(s)),
+                        serde_json::Value::Array(a) => a.iter().filter_map(|e| e.as_str()).for_each(|s| out.extend(split_regions(s))),
+                        _ => {}
+                    }
+                }
+                regions_in_json(x, out);
+            }
+        }
+        serde_json::Value::Array(a) => a.iter().for_each(|x| regions_in_json(x, out)),
+        _ => {}
+    }
+}
+
+fn split_regions(s: &str) -> impl Iterator<Item = String> + '_ {
+    s.split(',').map(|r| r.trim().to_uppercase()).filter(|r| !r.is_empty())
+}
+
+/// Region ids named by a request's path (.../regions/<id>/...) and query string.
+pub fn regions_in_uri(uri: &axum::http::Uri) -> HashSet<String> {
+    let mut out = HashSet::new();
+    let segs: Vec<&str> = uri.path().split('/').collect();
+    for w in segs.windows(2) {
+        if w[0] == "regions" && !w[1].is_empty() {
+            out.extend(split_regions(&percent_decode(w[1])));
+        }
+    }
+    for pair in uri.query().unwrap_or("").split('&') {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if REGION_FIELDS.contains(&percent_decode(k).as_str()) {
+            out.extend(split_regions(&percent_decode(v)));
+        }
+    }
+    out
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            b'+' => out.push(b' '),
+            b'%' if i + 2 < b.len() => {
+                match std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|h| u8::from_str_radix(h, 16).ok()).ok_or(()) {
+                    Ok(x) => {
+                        out.push(x);
+                        i += 2;
+                    }
+                    Err(_) => out.push(b'%'),
+                }
+            }
+            c => out.push(c),
+        }
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Refuses (403) a request that names a private region, unless the caller is an administrator
+/// (sys:admin); JSON bodies (MCP tool calls, Reports' analyses) are read for region names too.
+async fn check_private_regions(auth: &Auth, principal: &Principal, req: Request) -> Result<Request, Response> {
+    if principal.allows("sys:admin") {
+        return Ok(req);
+    }
+    let private = auth.private_regions().await;
+    if private.is_empty() {
+        return Ok(req);
+    }
+    let mut named = regions_in_uri(req.uri());
+    let is_json = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("json"));
+    let req = if is_json && req.method() != Method::GET {
+        let (parts, body) = req.into_parts();
+        let bytes = match axum::body::to_bytes(body, REGION_BODY_MAX).await {
+            Ok(b) => b,
+            Err(_) => return Err(deny(StatusCode::PAYLOAD_TOO_LARGE, "Request body too large")),
+        };
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&bytes) {
+            regions_in_json(&v, &mut named);
+        }
+        Request::from_parts(parts, axum::body::Body::from(bytes))
+    } else {
+        req
+    };
+    let mut hidden: Vec<&String> = named.iter().filter(|r| private.contains(*r)).collect();
+    if hidden.is_empty() {
+        return Ok(req);
+    }
+    hidden.sort();
+    let list = hidden.iter().map(|r| r.as_str()).collect::<Vec<_>>().join(", ");
+    Err(deny(StatusCode::FORBIDDEN, &format!("Region {list} is private: administrators only")))
 }
 
 /// The request's principal (handlers: `Extension(p): Extension<Principal>`).
@@ -276,6 +410,17 @@ pub type Caller = axum::Extension<Principal>;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn regions_named_by_requests() {
+        let uri: axum::http::Uri = "/geo/v1/regions/hti/levels?reg_id=COL%2Cecu&limit=5".parse().unwrap();
+        let r = regions_in_uri(&uri);
+        assert!(r.contains("HTI") && r.contains("COL") && r.contains("ECU") && r.len() == 3);
+        let mut j = HashSet::new();
+        regions_in_json(&json!({"params": {"arguments": {"reg_id": ["ind", "NGA"], "x": {"country": "PER"}}}}), &mut j);
+        assert_eq!(j, HashSet::from(["IND".to_string(), "NGA".to_string(), "PER".to_string()]));
+        assert!(regions_in_uri(&"/dmg/v1/records?limit=5".parse().unwrap()).is_empty());
+    }
 
     #[test]
     fn scopes() {

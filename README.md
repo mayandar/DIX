@@ -149,6 +149,7 @@ uv run dix-migrate
 | 027_haz_service_role | `dix_haz` joins `dix_service` (token checks against `sys`) |
 | 028_haz_one_schema | `hfp.footprints` -> `haz.footprints`, schema `hfp` dropped: Hazards owns one schema |
 | 029_haz_reads_countries | Hazards reads `geo.layer_data` (repository searches by region, countries of imported footprints) |
+| 032_region_access | `geo.region.access`: `public` (default) or `private` (administrators only) |
 
 After each data import, refresh the view and statistics: `POST /dmg/v1/admin/refresh-views`
 (`dix-etl` does it itself after `datacards` and `reclassify`).
@@ -982,6 +983,15 @@ it. Roles:
   and create / revoke API keys for MCP clients (the key is shown once; only its hash is stored).
 - **analyst**: reads every service and manages reports, functions (`rpt:write`) and references
   (`ref:write`).
+
+**Private regions** (migration 032): an administrator sets a region's access to *public* or *private*
+in Settings > Users > **Regions** (Geography `PUT /geo/v1/regions/{reg_id}/access`, needs
+`sys:admin`). A private region is left out of the region lists (Geography, Damages) for everyone but
+administrators, and every service answers 403 to a request that names it - in the path
+(`/regions/<id>/...`), the query (`reg_id`, `region_id`, `region`, `country`, `countries`) or a JSON body
+(MCP tool calls, Reports analyses) - unless the caller is an administrator. The list of private
+regions is cached 15 seconds per service. Requests that name no region (e.g. all records, all
+hazardous events, all references) still include a private region's data.
 
 A sign-in gives the browser a token naming the user and session (`user:<id>:<gen>`,
 `USER_TOKEN_HOURS`, default 12); each service reads the user's role, enabled flag and session

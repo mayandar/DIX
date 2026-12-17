@@ -122,8 +122,8 @@ async fn get_hip(State(c): S, Path(id): Path<String>, mut qs: Q) -> ApiResult<Re
 
 // ------------------------------------------------------------ dimensions
 
-async fn regions(State(c): S) -> ApiResult<Response> {
-    ok(q::regions_with_records(&c.db).await?)
+async fn regions(State(c): S, caller: Caller) -> ApiResult<Response> {
+    ok(q::regions_with_records(&c.db, caller.allows("sys:admin")).await?)
 }
 
 async fn sectors(State(c): S, mut qs: Q) -> ApiResult<Response> {

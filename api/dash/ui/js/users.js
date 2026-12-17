@@ -92,6 +92,8 @@ const UsersApi = {
   keys: () => apiRequest("GET", "/auth/keys"),
   createKey: (body) => apiRequest("POST", "/auth/keys", null, body),
   revokeKey: (keyId) => apiRequest("DELETE", `/auth/keys/${encodeURIComponent(keyId)}`),
+  regions: () => apiRequest("GET", "/geo/v1/regions", { all: true }),
+  setRegionAccess: (regId, access) => apiRequest("PUT", `/geo/v1/regions/${encodeURIComponent(regId)}/access`, null, { access }),
 };
 
 const usersEsc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -114,6 +116,19 @@ async function renderUsers() {
       <td>${usersDate(u.last_login_at)}</td>
       <td><button type="button" class="btn-secondary users-reset">${usersEsc(t("users_reset_link"))}</button></td>
     </tr>`).join("") || `<tr><td colspan="6" class="hint">${usersEsc(t("users_none"))}</td></tr>`;
+}
+
+// Regions and their access (public | private), saved at once by Geography (administrators only).
+async function renderRegionsAccess() {
+  const regions = await UsersApi.regions();
+  const filter = (document.getElementById("regionsAccessFilter").value || "").trim().toLowerCase();
+  document.getElementById("regionsAccessBody").innerHTML = regions
+    .filter(r => !filter || `${r.region_id} ${r.name || ""}`.toLowerCase().includes(filter))
+    .map(r => `<tr data-reg="${usersEsc(r.region_id)}">
+      <td>${usersEsc((r.name || "").trim() || r.region_id)} <small>${usersEsc(r.region_id)}</small></td>
+      <td><select class="regions-access">${["public", "private"].map(a =>
+        `<option value="${a}"${a === (r.access || "public") ? " selected" : ""}>${usersEsc(t(`access_${a}`))}</option>`).join("")}</select></td>
+    </tr>`).join("") || `<tr><td colspan="2" class="hint">${usersEsc(t("regions_access_none"))}</td></tr>`;
 }
 
 async function renderKeys() {
@@ -143,7 +158,7 @@ async function openAccount() {
   document.getElementById("usersDialog").showModal();
   if (!me.admin) return;
   try {
-    await Promise.all([renderUsers(), renderKeys()]);
+    await Promise.all([renderUsers(), renderKeys(), renderRegionsAccess()]);
   } catch (e) {
     usersMessage(e.message);
   }
@@ -178,6 +193,19 @@ document.getElementById("usersBody").addEventListener("click", async (e) => {
     usersMessage(err.message);
   }
 });
+
+document.getElementById("regionsAccessBody").addEventListener("change", async (e) => {
+  const row = e.target.closest("tr[data-reg]");
+  if (!row || !e.target.classList.contains("regions-access")) return;
+  try {
+    await UsersApi.setRegionAccess(row.dataset.reg, e.target.value);
+    usersMessage("");
+  } catch (err) {
+    usersMessage(err.message);
+    await renderRegionsAccess();
+  }
+});
+document.getElementById("regionsAccessFilter").addEventListener("input", () => renderRegionsAccess().catch(err => usersMessage(err.message)));
 
 document.getElementById("keysBody").addEventListener("click", async (e) => {
   const btn = e.target.closest(".keys-revoke");
