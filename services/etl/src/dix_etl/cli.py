@@ -61,8 +61,13 @@ def run_command(region: dict, command: str, args) -> dict:
                                           force=args.force, only_missing=args.only_missing,
                                           source_crs=args.source_crs)
     if command == "effects":
-        return effects.sync_effects(region, peers.di_get(f"effectslist?country={country}").get("effects") or {},
-                                    Translator(region.get("lang")))
+        di_effects = peers.di_get(f"effectslist?country={country}").get("effects") or {}
+        if not di_effects:
+            # DesInventar answers nothing for a database without extra variables (an empty dictionary):
+            # its cards' standard eff_* fields are linked to the base effects instead
+            card = next(iter((peers.di_get(f"datacards?country={country}&page=0").get("datacards") or {}).values()), None)
+            return effects.sync_base_effects(region, card or {})
+        return effects.sync_effects(region, di_effects, Translator(region.get("lang")))
     if command == "hazards":
         return hazards.learn_rules(region, peers.di_get(f"hazardslist?country={country}").get("hazards") or {},
                                    Translator(region.get("lang")))
@@ -75,7 +80,7 @@ def run_command(region: dict, command: str, args) -> dict:
             # the codes of the cards must have their HIPs rules before the cards are matched
             hazards.learn_rules(region, peers.di_get(f"hazardslist?country={country}").get("hazards") or {},
                                 Translator(region.get("lang")))
-        return records.import_datacards(region, max_pages=args.max_pages, completed=completed)
+        return records.import_datacards(region, max_pages=args.max_pages, completed=completed, force=args.force)
     if command == "geofiles":
         path = geography.export_geofiles(region)
         zipped = geography.zip_geofiles(path)
@@ -112,7 +117,7 @@ def main(argv=None) -> int:
     parser.add_argument("--di-country", help="--register: DesInventar country code when it differs from the region id")
     parser.add_argument("--setup", help="Region's DTS/DELTA API: URL=myurl,KEY=mykey (either may be left out)")
     parser.add_argument("--max-pages", type=int, help="datacards: stop after N pages (testing; the import stays unfinished)")
-    parser.add_argument("--force", action="store_true", help="geography: also add/update levels that already have units")
+    parser.add_argument("--force", action="store_true", help="geography: also add/update levels that already have units; datacards: also write again the cards already in DIX (overwrites their records from DesInventar)")
     parser.add_argument("--only-missing", action="store_true", help="geography: add boundaries only to units without one")
     parser.add_argument("--source-crs", help="geography: projection of the shapefiles (e.g. EPSG:32733) when their .prj is wrong")
     parser.add_argument("--limit", type=int, help="disrecords: upload at most N records")

@@ -103,11 +103,12 @@ def record_body(rec_id: str, card: dict, region_id: str, links: dict, hips: Hips
     }
 
 
-def import_datacards(region: dict, max_pages: int | None = None, completed: dict | None = None) -> dict:
+def import_datacards(region: dict, max_pages: int | None = None, completed: dict | None = None,
+                     force: bool = False) -> dict:
     """
     The region's datacards -> DIX records, once: only cards with no record in DIX
-    are sent. `completed` is the region's finished import (store.completed_import),
-    which refuses the run.
+    are sent (with force, those too: their records are written again from DesInventar).
+    `completed` is the region's finished import (store.completed_import), which refuses the run.
     """
     reg = region["region_id"]
     if completed:
@@ -118,7 +119,7 @@ def import_datacards(region: dict, max_pages: int | None = None, completed: dict
     links = region_links(reg)
     hips, places = Hips(), Places(reg)
     own = shared_database(reg, peers.di_get(f"geographylist?country={country}").get("geo") or {})
-    existing = dix.record_ids(reg)
+    existing = set() if force else dix.record_ids(reg)
     stats = Counter()
     errors: dict[str, list[str]] = {}
 

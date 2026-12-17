@@ -170,6 +170,26 @@ def sync_effects(region: dict, di_effects: dict, translator: Translator) -> dict
             "kept_with_data": len(result["kept_with_data"])}
 
 
+def sync_base_effects(region: dict, card: dict) -> dict:
+    """For a DesInventar database whose effects list comes back empty (no extra variables): links the
+    standard eff_* fields of one of its cards to the base effects they hold; nothing region-defined is
+    created and a region that already has links is left as it is (the empty list may be a failed download)."""
+    fields = [k for k in card if k.startswith("eff_")]
+    if not fields:
+        return {"variables": 0, "skipped": "empty effects list and no datacard"}
+    catalog = dix.effects_catalog(region["region_id"])
+    if catalog["links"]:
+        return {"variables": 0, "skipped": "empty effects list; the region's links are kept"}
+    plain = {**region, "lang": "en"}  # base fields only: no translation is ever asked
+    links = [out["link"] for k in fields if (out := classify(k, {}, catalog, plain, None)) and "link" in out]
+    unique = {(lk.get("humaneff_id"), lk.get("sector_id"), lk.get("asset_id")): lk for lk in links}
+    result = dix.set_region_links(region["region_id"], list(unique.values()))
+    log.info("[%s] effects list empty: %s standard fields of the cards linked to %s base effects",
+             region["region_id"], len(fields), len(unique))
+    return {"variables": len(fields), "source": "datacard fields", "links": len(unique),
+            "links_added": result["added"], "links_removed": result["removed"]}
+
+
 def _drop_unused(kind: str, effid: str) -> None:
     """Removes an effect created before with the other kind (asset <-> human), if nothing uses it."""
     if dix.delete_effect(kind, effid):
