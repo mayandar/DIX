@@ -51,9 +51,9 @@ def region_exists(reg_id: str) -> bool:
     return fetch_one("SELECT 1 FROM geo.region WHERE region_id = %s", (reg_id,)) is not None
 
 
-def put_region(reg_id: str, name: str | None = None, sources: str | None = None) -> None:
+def put_region(reg_id: str, name: str | None = None, sources: str | None = None, lang: str | None = None) -> None:
     """Creates the region when missing (named after its id) and sets the fields given."""
-    fields = {k: v for k, v in (("name", name), ("sources", sources)) if v is not None}
+    fields = {k: v for k, v in (("name", name), ("sources", sources), ("lang", lang)) if v is not None}
     with transaction() as cur:
         cur.execute("""INSERT INTO geo.region (region_id, name, created, updated) VALUES (%s, %s, now(), now())
                        ON CONFLICT (region_id) DO NOTHING""", (reg_id, name or reg_id))

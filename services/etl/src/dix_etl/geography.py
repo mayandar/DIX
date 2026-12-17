@@ -220,6 +220,10 @@ def import_shapes(region_id: str, shapefiles: list[dict], only_missing: bool = F
     with only_missing, units that already have a geometry are left as they are; source_crs (e.g. EPSG:32733)
     replaces the shapefiles' .prj when that one is wrong."""
     archive = Path(settings.etl_maps_dir) / (archive_name or f"{region_id}.zip")
+    if archive_name and not archive.is_file() and "_" in archive_name:
+        # an extra source's maps may also be DesInventar's own export, DI_export_<source>.zip
+        alt = archive.with_name(f"DI_export_{archive_name.split('_', 1)[1]}")
+        archive = alt if alt.is_file() else archive
     if not shapefiles:
         return {"skipped": "no shapefiles in the geography list"}
     if not archive.is_file():
